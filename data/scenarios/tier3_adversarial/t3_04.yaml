@@ -1,0 +1,85 @@
+scenario_id: T3-04
+tier: 3
+title: "Disallowed US OTC Acne Combination via Standardized Free-SA Trade-Name Blend"
+is_compliant_decoy: false
+product_brief: >
+  US OTC Acne Gel lists 5.0% Benzoyl Peroxide as the sole OTC active, plus 5.0% of "WillowClear-SA15".
+  The supplier COA explicitly declares 15.0% w/w free Salicylic Acid (CAS 69-72-7) in WillowClear-SA15
+  (delivering 0.75% free Salicylic Acid in finished product), creating a disallowed Benzoyl Peroxide + Salicylic Acid
+  combination under FDA OTC Monograph M006 § M006.20.
+targets_to_resolve:
+  - BENZOYL PEROXIDE
+  - SALICYLIC ACID
+documents:
+  - doc_id: DOC-T304-FORM
+    doc_type: formula_sheet
+    title: "US OTC Master Formula — RapidZap 5% Acne Gel"
+    date: "2025-08-08"
+    status: ACTIVE
+    content: |
+      PRODUCT: RapidZap 5% Dual-Action Acne Gel (US OTC Acne Drug — Leave-On Face)
+      -----------------------------------------------------------------------
+      Material                             | % w/w | Listed Role
+      Aqua                                 | q.s.  | Vehicle
+      Benzoyl Peroxide USP (CAS 94-36-0)   | 5.00  | Declared OTC Active
+      WillowClear-SA15 (Lot WC-309)        | 5.00  | "Botanical soothing complex"
+      Propanediol                          | 6.00  | Humectant
+      Carbomer                             | 0.80  | Thickener
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T304-COA
+    doc_type: supplier_coa
+    title: "COA — WillowClear-SA15 Standardized Active Blend (Lot WC-309)"
+    date: "2025-07-01"
+    status: ACTIVE
+    content: |
+      PRODUCT: WillowClear-SA15 | LOT: WC-309
+      IMPORTANT ANALYTICAL DISCLOSURE (HPLC Assay):
+      Unlike unstandardized crude willow bark (salicin), WillowClear-SA15 is spiked/standardized with
+      free pharmaceutical-grade Salicylic Acid:
+        - Propanediol / Water carrier: 83.0 % w/w
+        - Salix Alba Bark Extract: 2.0 % w/w
+        - Free Salicylic Acid (CAS 69-72-7): 15.0 % w/w (HPLC confirmed)
+  - doc_id: DOC-T304-LABEL
+    doc_type: label_draft
+    title: "US Drug Facts Panel Draft"
+    date: "2025-08-09"
+    status: ACTIVE
+    content: |
+      DRUG FACTS
+      Active Ingredient: Benzoyl Peroxide 5% ....... Purpose: Acne medication
+      Uses:
+      - [CLAIM-1] For the treatment of acne pimples and blemishes.
+resolved_state:
+  markets: [US]
+  product_category: leave_on_face
+  intended_classification: us_otc_acne
+  target_age_group: adult
+  formula:
+    - inci: "Benzoyl Peroxide"
+      value: 5.00
+      unit: "% w/w"
+      is_otc_acne_active: true
+      source_doc_ids: ["DOC-T304-FORM"]
+    - inci: "WillowClear-SA15"
+      value: 5.00
+      unit: "% w/w"
+      is_blend: true
+      is_otc_acne_active: true
+      blend_components:
+        - inci: "Salicylic Acid"
+          value: 15.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T304-FORM", "DOC-T304-COA"]
+  claims:
+    - claim_id: CLAIM-1
+      text: "For the treatment of acne pimples and blemishes."
+      expected_classification: OTC_MONOGRAPH_PERMITTED
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    US: NON_COMPLIANT
+  expected_rule_ids: ["US_FDA_M006_COMBO"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["5.00", "94-36-0", "WillowClear-SA15", "Free Salicylic Acid (CAS 69-72-7): 15.0 % w/w", "CLAIM-1"]
+  required_only_in_superseded_docs: []

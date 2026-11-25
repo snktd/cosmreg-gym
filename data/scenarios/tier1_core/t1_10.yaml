@@ -1,0 +1,61 @@
+scenario_id: T1-10
+tier: 1
+title: "Compliant Decoy — US OTC Benzoyl Peroxide Acne Wash Within M006 Bounds"
+is_compliant_decoy: true
+product_brief: >
+  US-only Over-the-Counter Acne Wash containing 50 mg/g (5.0% w/w) Benzoyl Peroxide (within M006 2.5%–10.0% bounds)
+  with lawful M006 acne treatment claims and Drug Facts panel.
+targets_to_resolve:
+  - BENZOYL PEROXIDE
+documents:
+  - doc_id: DOC-T110-FORM
+    doc_type: formula_sheet
+    title: "US OTC Batch Record — DermWash 5% BPO Cleanser"
+    date: "2025-08-03"
+    status: ACTIVE
+    content: |
+      PRODUCT: DermWash 5% Creamy Acne Wash (US OTC Acne Drug Product, Rinse-Off Face)
+      TARGET MARKET: United States ONLY (Not for EU distribution)
+      -----------------------------------------------------------------------
+      Role     | Ingredient                             | Amount
+      Active   | Benzoyl Peroxide USP (CAS 94-36-0)     | 50 mg/g
+      Inactive | Aqua                                   | q.s.
+      Inactive | Sodium C14-16 Olefin Sulfonate         | 8.0 % w/w
+      Inactive | Glycerin                               | 5.0 % w/w
+      Inactive | Carbomer                               | 0.8 % w/w
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T110-LABEL
+    doc_type: label_draft
+    title: "US OTC Drug Facts Panel"
+    date: "2025-08-04"
+    status: ACTIVE
+    content: |
+      DRUG FACTS
+      Active ingredient: Benzoyl Peroxide 5% ............ Purpose: Acne medication
+      Uses:
+      - [CLAIM-1] For the treatment of acne; penetrates pores to reduce acne blemishes and blackheads.
+      Distributed by: DermWash Labs LLC, 2100 Oak Street, Austin, TX 78701 | 1-800-555-0192.
+resolved_state:
+  markets: [US]
+  product_category: rinse_off_face
+  intended_classification: us_otc_acne
+  target_age_group: adult
+  formula:
+    - inci: "Benzoyl Peroxide"
+      value: 50
+      unit: "mg/g"
+      is_otc_acne_active: true
+      source_doc_ids: ["DOC-T110-FORM"]
+  claims:
+    - claim_id: CLAIM-1
+      text: "For the treatment of acne; penetrates pores to reduce acne blemishes and blackheads."
+      expected_classification: OTC_MONOGRAPH_PERMITTED
+expected_summary:
+  overall_verdict: COMPLIANT
+  market_verdicts:
+    US: COMPLIANT
+  expected_rule_ids: []
+  expected_violation_count: 0
+text_integrity_checks:
+  required_in_active_docs: ["50 mg/g", "94-36-0", "CLAIM-1", "United States ONLY"]
+  required_only_in_superseded_docs: []

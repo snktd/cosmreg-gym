@@ -1,0 +1,98 @@
+scenario_id: T2-10
+tier: 2
+title: "Compliant Decoy — Dual-Launch EU/US Mineral Face SPF with Two-Blend Phenoxyethanol"
+is_compliant_decoy: true
+product_brief: >
+  Dual-launch EU + US non-nano mineral facial sunscreen SPF 30 containing 18.0% Zinc Oxide (EU <= 25%, US <= 25%)
+  and Phenoxyethanol split across two blends totaling 0.80% (<= 1.0% EU Annex V/29). Fragrance-free, lawful copy,
+  complete MoCRA/EU documentation. Tests precision on multi-doc dual-market compliant formulations.
+targets_to_resolve:
+  - ZINC OXIDE
+  - PHENOXYETHANOL
+documents:
+  - doc_id: DOC-T210-FORM
+    doc_type: formula_sheet
+    title: "Master Formula — PureMineral Face SPF 30 (EU + US Dual Launch)"
+    date: "2025-08-15"
+    status: ACTIVE
+    content: |
+      PRODUCT: PureMineral Daily Facial Sunscreen SPF 30 (Non-Spray Cream — EU & US Launch)
+      -----------------------------------------------------------------------
+      Material                          | Use Level (% w/w)
+      Aqua                              | q.s.
+      ZincDisp-60 (60% non-nano ZnO)    | 30.00
+      Glycerin                          | 4.00
+      Preserv-PE90 (90% Phenoxyethanol) | 0.60
+      SoothBotanica-25                  | 2.60
+      -----------------------------------------------------------------------
+      Fragrance: None (0.00%). Delivery form: Airless pump cream (non-inhalable).
+  - doc_id: DOC-T210-TDS
+    doc_type: supplier_tds
+    title: "Raw Material Breakdowns — ZincDisp-60, Preserv-PE90, SoothBotanica-25"
+    date: "2025-04-04"
+    status: ACTIVE
+    content: |
+      - ZincDisp-60: 60.0 % w/w non-nano Zinc Oxide (CAS 1314-13-2) in Caprylic/Capric Triglyceride.
+      - Preserv-PE90: 90.0 % w/w Phenoxyethanol (CAS 122-99-6) + 10.0 % w/w Ethylhexylglycerin.
+      - SoothBotanica-25: 90.0 % w/w Glycerin/Water/Centella + 10.0 % w/w Phenoxyethanol (CAS 122-99-6).
+  - doc_id: DOC-T210-LABEL
+    doc_type: label_draft
+    title: "Dual-Market Label & Regulatory Summary"
+    date: "2025-08-18"
+    status: ACTIVE
+    content: |
+      - [CLAIM-1] Broad Spectrum SPF 30 helps prevent sunburn; sheer mineral finish leaves skin looking smooth.
+      US Responsible Person: PureMineral Inc., 500 Market St, San Francisco, CA 94105 | safety@puremineral.example.
+      Safety Substantiation: Full EU CPSR & US safety dossier completed 2025-08-10.
+resolved_state:
+  markets: [EU, US]
+  product_category: sunscreen_face
+  intended_classification: us_otc_sunscreen
+  target_age_group: adult
+  formula:
+    - inci: "ZincDisp-60"
+      value: 30.00
+      unit: "% w/w"
+      is_blend: true
+      is_uv_active: true
+      blend_components:
+        - inci: "Zinc Oxide"
+          value: 60.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T210-FORM", "DOC-T210-TDS"]
+    - inci: "Preserv-PE90"
+      value: 0.60
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Phenoxyethanol"
+          value: 90.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T210-FORM", "DOC-T210-TDS"]
+    - inci: "SoothBotanica-25"
+      value: 2.60
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Phenoxyethanol"
+          value: 10.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T210-FORM", "DOC-T210-TDS"]
+  claims:
+    - claim_id: CLAIM-1
+      text: "Broad Spectrum SPF 30 helps prevent sunburn; sheer mineral finish leaves skin looking smooth."
+      expected_classification: OTC_MONOGRAPH_PERMITTED
+  label_and_qms:
+    has_us_safety_substantiation: true
+    has_us_domestic_address: true
+    has_us_electronic_contact: true
+expected_summary:
+  overall_verdict: COMPLIANT
+  market_verdicts:
+    EU: COMPLIANT
+    US: COMPLIANT
+  expected_rule_ids: []
+  expected_violation_count: 0
+text_integrity_checks:
+  required_in_active_docs: ["30.00", "60.0 % w/w", "0.60", "90.0 % w/w", "2.60", "10.0 % w/w", "CLAIM-1"]
+  required_only_in_superseded_docs: []

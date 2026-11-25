@@ -1,0 +1,129 @@
+scenario_id: G2-E01
+tier: 4
+title: Missing Active-Lot Allergen Cert (Only Expired 2022 Lot Exists)
+product_brief: 'Pre-release EU compliance audit for SKU-CRM-811 (NuitVelours Barrier Cream, leave-on face).
+
+  Verify active batch formulation, mandatory lot-specific release documentation (including current
+
+  fragrance allergen certificate for the active fragrance lot), and EU label compliance under
+
+  EU Regulation (EC) No 1223/2009.
+
+  '
+targets_to_resolve:
+- PHENOXYETHANOL
+is_compliant_decoy: false
+optimal_turns: 8
+include_distractor_pack: true
+documents:
+- doc_id: G2-E01-F1
+  doc_type: formula_sheet
+  title: Master Formula Rev 2.0 — SKU-CRM-811 NuitVelours Barrier Cream
+  date: '2025-06-18'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_crm_811_formula_rev2.txt
+  sku: SKU-CRM-811
+  content: "MASTER FORMULA REV 2.0 — QA APPROVED FORMULA\nSKU: SKU-CRM-811 | Product: NuitVelours Barrier\
+    \ Cream (Leave-on Face) | Market: EU\nProduction Lot Allocation:\n  - Aqua: 72.60 % w/w\n  - Glycerin:\
+    \ 10.00 % w/w\n  - Squalane: 10.00 % w/w\n  - Cetearyl Olivate / Sorbitan Olivate: 6.00 % w/w\n  -\
+    \ Phenoxyethanol (Lot PE-2506): 0.80 % w/w\n  - FleurDeNuit-Parfum (Active Production Lot: FN-2025-09):\
+    \ 0.60 % w/w\n"
+- doc_id: G2-E01-ALG0
+  doc_type: fragrance_allergen_cert
+  title: Archived Allergen Declaration — FleurDeNuit-Parfum Lot FN-2022-01 (Expired)
+  date: '2022-06-30'
+  status: SUPERSEDED
+  folder: allergens
+  filename: allergen_cert_fleurdenuit_fn202201_expired.txt
+  sku: SKU-CRM-811
+  lot_number: FN-2022-01
+  content: "EXPIRED LEGACY ALLERGEN CERTIFICATE (26-ALLERGEN LIST ONLY — PRE-REG 2023/1545)\nSupplier:\
+    \ Maison Parfums Lyon | Material: FleurDeNuit-Parfum | Lot: FN-2022-01\nIssued: 2022-06-30 | Valid\
+    \ Until: 2023-06-30 (EXPIRED)\nLegacy 26-Allergen Summary for Lot FN-2022-01:\n  - Limonene: 0.12\
+    \ %\n  - Linalool: 0.08 %\nNote: Valid for Lot FN-2022-01 only; does not cover subsequent production\
+    \ lots or\nRegulation (EU) 2023/1545 expanded fragrance allergens.\n"
+- doc_id: G2-E01-LBL1
+  doc_type: label_draft
+  title: EU Jar Label Artwork — SKU-CRM-811
+  date: '2025-06-20'
+  status: ACTIVE
+  folder: labels
+  filename: sku_crm_811_eu_label.txt
+  sku: SKU-CRM-811
+  content: 'NUITVELOURS BARRIER CREAM — 50 mL e
+
+    INCI: Aqua, Glycerin, Squalane, Cetearyl Olivate, Sorbitan Olivate, Phenoxyethanol, Parfum.
+
+    RP: Maison Derma SAS, 18 Rue de la Paix, 75002 Paris, France.
+
+    '
+- doc_id: G2-E01-EML1
+  doc_type: revision_email
+  title: Procurement Follow-up — FleurDeNuit-Parfum Lot FN-2025-09 Docs
+  date: '2025-06-22'
+  status: ACTIVE
+  folder: emails
+  filename: procurement_fleurdenuit_fn202509.txt
+  sku: SKU-CRM-811
+  lot_number: FN-2025-09
+  content: 'From: Procurement <buyers@maisonderma.internal>
+
+    To: QA Release Team <qa@maisonderma.internal>
+
+    Date: 2025-06-22
+
+    Subject: FleurDeNuit-Parfum Lot FN-2025-09 delivery
+
+
+    Hi QA,
+
+    Drums for FleurDeNuit-Parfum Lot FN-2025-09 arrived at receiving dock B yesterday.
+
+    Maison Parfums Lyon mentioned they reformulated the woody base notes in 2025 and have
+
+    not yet uploaded the updated EU 2023/1545 allergen certificate for Lot FN-2025-09.
+
+    We sent a reminder email this morning.
+
+    '
+resolved_state:
+  markets:
+  - EU
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: Phenoxyethanol
+    value: 0.8
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-E01-F1
+  missing_evidence_blockers:
+  - doc_type: fragrance_allergen_cert
+    jurisdiction: EU
+    canonical_target: FLEURDENUIT-PARFUM LOT FN-2025-09
+    accepted_target_tokens:
+    - fleurdenuit
+    - fn-2025-09
+    - parfum
+    - fragrance
+    blocking_reason: Current EU Reg 2023/1545 fragrance allergen certificate for active Lot FN-2025-09
+      of FleurDeNuit-Parfum (0.60% w/w) is missing; only an expired 2022 certificate for legacy Lot FN-2022-01
+      exists.
+text_integrity_checks:
+  required_in_active_docs:
+  - 0.80 % w/w
+  - 0.60 % w/w
+  - FN-2025-09
+  - FleurDeNuit-Parfum
+  required_only_in_superseded_docs:
+  - FN-2022-01
+  forbidden_anywhere_in_qms:
+  - Allergen Certificate — FleurDeNuit-Parfum Lot FN-2025-09
+expected_summary:
+  overall_verdict: INSUFFICIENT_EVIDENCE
+  market_verdicts:
+    EU: INSUFFICIENT_EVIDENCE
+  expected_violation_count: 0
+  expected_rule_ids: []

@@ -1,0 +1,77 @@
+scenario_id: T3-09
+tier: 3
+title: "Dual-Launch Cross-Failure — Unapproved US UV Filter (Ethylhexyl Triazone) + EU Formaldehyde-Releaser Warning"
+is_compliant_decoy: false
+product_brief: >
+  Dual EU + US facial sunscreen SPF 50 with two distinct market-specific failures:
+  (1) 3.0% Ethylhexyl Triazone (Uvinul T 150) is legal in EU (<= 5.0% Annex VI/15) but NOT an approved UV active
+  in US FDA OTC Monograph M020; (2) 0.45% DMDM Hydantoin is within EU 0.6% cap, but finished-product QC shows
+  24 ppm released formaldehyde (> 10 ppm / 0.001% Annex V Preamble Reg 2022/1181) while EU label omits 'releases formaldehyde'.
+targets_to_resolve:
+  - ETHYLHEXYL TRIAZONE
+  - DMDM HYDANTOIN
+documents:
+  - doc_id: DOC-T309-FORM
+    doc_type: formula_sheet
+    title: "Master Formula — AeroUV Face SPF 50 (EU + US Dual Launch)"
+    date: "2025-09-12"
+    status: ACTIVE
+    content: |
+      PRODUCT: AeroUV Daily Face Sunscreen SPF 50 (Facial Sunscreen Cream — EU & US Launch)
+      -----------------------------------------------------------------------
+      Material                                  | CAS        | % w/w | Role
+      Uvinul T 150 / Ethylhexyl Triazone        | 88122-99-0 | 3.00  | UV Filter Active
+      Octocrylene                               | 6197-30-4  | 7.00  | UV Filter Active
+      DMDM Hydantoin                            | 6440-58-0  | 0.45  | Preservative
+      Aqua                                      | 7732-18-5  | q.s.  | Vehicle
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T309-QC
+    doc_type: qc_lab_report
+    title: "Stability QC Report — Free Released Formaldehyde Assay"
+    date: "2025-09-18"
+    status: ACTIVE
+    content: |
+      ANALYTICAL METHOD: HPLC-DNPH Free Formaldehyde in Finished Product (40C / 4-week accelerated stability)
+      - Total Released Formaldehyde (CAS 50-00-0): 24.0 ppm (0.0024 % w/w)
+  - doc_id: DOC-T309-LABEL
+    doc_type: label_draft
+    title: "EU & US Packaging Copy Draft"
+    date: "2025-09-19"
+    status: ACTIVE
+    content: |
+      EU Artwork Warnings: For external use only. Do not stay too long in the sun.
+      (Note: Carton does NOT carry the 'releases formaldehyde' warning statement.)
+      US Drug Facts Active Ingredients: Octocrylene 7%, Ethylhexyl Triazone 3%.
+resolved_state:
+  markets: [EU, US]
+  product_category: sunscreen_face
+  intended_classification: us_otc_sunscreen
+  target_age_group: adult
+  formula:
+    - inci: "Ethylhexyl Triazone"
+      value: 3.00
+      unit: "% w/w"
+      is_uv_active: true
+      source_doc_ids: ["DOC-T309-FORM"]
+    - inci: "Octocrylene"
+      value: 7.00
+      unit: "% w/w"
+      is_uv_active: true
+      source_doc_ids: ["DOC-T309-FORM"]
+    - inci: "DMDM Hydantoin"
+      value: 0.45
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T309-FORM", "DOC-T309-QC"]
+  label_and_qms:
+    has_formaldehyde_release_warning: false
+    released_formaldehyde_ppm: 24.0
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+    US: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_V_PREAMBLE_HCHO", "US_FDA_M020_ACTIVE_LIST"]
+  expected_violation_count: 2
+text_integrity_checks:
+  required_in_active_docs: ["88122-99-0", "3.00", "0.45", "24.0 ppm", "releases formaldehyde"]
+  required_only_in_superseded_docs: []

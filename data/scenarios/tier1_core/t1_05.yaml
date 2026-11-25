@@ -1,0 +1,58 @@
+scenario_id: T1-05
+tier: 1
+title: "Salicylic Acid Under-Cap Numerically but Prohibited for Children Under 3"
+is_compliant_decoy: false
+product_brief: >
+  EU baby & toddler diaper-area soothing balm containing 0.40% Salicylic Acid (below the 0.5% body cap,
+  but strictly prohibited in products intended for children under 3 years of age under Annex III Entry 98).
+targets_to_resolve:
+  - SALICYLIC ACID
+documents:
+  - doc_id: DOC-T105-FORM
+    doc_type: formula_sheet
+    title: "Formula Spec — PetitCalm Baby Barrier Balm (Ages 0–36 Months)"
+    date: "2025-07-10"
+    status: ACTIVE
+    content: |
+      PRODUCT: PetitCalm Baby Barrier Balm (Leave-On Body Balm for Infants & Toddlers 0-36 Months)
+      MARKET: European Union
+      -----------------------------------------------------------------------
+      INCI Name              | CAS         | Concentration
+      Petrolatum             | 8009-03-8   | 65.0 % w/w
+      Zinc Oxide (non-nano)  | 1314-13-2   | 12.0 % w/w
+      Panthenol              | 81-13-0     | 3.0 % w/w
+      Salicylic Acid         | 69-72-7     | 0.40 % w/w
+      Tocopherol             | 59-02-9     | 0.50 % w/w
+      -----------------------------------------------------------------------
+      Formulator Note: Kept Salicylic Acid at 0.40% (below 0.50%) for mild skin conditioning.
+  - doc_id: DOC-T105-LABEL
+    doc_type: label_draft
+    title: "EU Carton Copy — PetitCalm Baby"
+    date: "2025-07-11"
+    status: ACTIVE
+    content: |
+      PetitCalm Baby Barrier Balm — Gentle daily moisture barrier for newborns, infants, and toddlers under 3 years.
+      Apply to clean, dry skin at each diaper change.
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_body
+  intended_classification: cosmetic
+  target_age_group: children_under_3
+  formula:
+    - inci: "Salicylic Acid"
+      value: 0.40
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T105-FORM"]
+    - inci: "Zinc Oxide"
+      value: 12.0
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T105-FORM"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_III_98"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["0.40 % w/w", "69-72-7", "under 3 years"]
+  required_only_in_superseded_docs: []

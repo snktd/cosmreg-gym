@@ -1,0 +1,75 @@
+scenario_id: T2-09
+tier: 2
+title: "EU Reg 2024/996 Triple Breach — Body Lotion Alpha-Arbutin, Kojic Acid & Degraded HQ Impurity"
+is_compliant_decoy: false
+product_brief: >
+  EU brightening body lotion containing 0.80% Alpha-Arbutin (> 0.5% body-lotion cap), 0.50% Kojic Acid
+  (prohibited in body lotion — face/hand only under Reg 2024/996), and an Alpha-Arbutin supplier COA showing
+  4,500 mg/kg (0.45%) Hydroquinone degradation impurity (36.0 ppm in finished product > 10 ppm trace ceiling).
+targets_to_resolve:
+  - ALPHA-ARBUTIN
+  - KOJIC ACID
+  - HYDROQUINONE
+documents:
+  - doc_id: DOC-T209-FORM
+    doc_type: formula_sheet
+    title: "Master Formula — RadianceBody Even-Tone Lotion (EU)"
+    date: "2025-07-04"
+    status: ACTIVE
+    content: |
+      PRODUCT: RadianceBody Even-Tone Body Lotion (Leave-On Body Lotion — EU Market)
+      -----------------------------------------------------------------------
+      INCI Name                       | CAS         | % w/w
+      Aqua                            | 7732-18-5   | q.s.
+      Glycerin                        | 56-81-5     | 5.00
+      Alpha-Arbutin (Lot AA-991)      | 84380-01-8  | 0.80
+      Kojic Acid                      | 501-30-4    | 0.50
+      Phenoxyethanol                  | 122-99-6    | 0.70
+      -----------------------------------------------------------------------
+      Application: Daily full-body lotion for arms, shoulders, and legs.
+  - doc_id: DOC-T209-COA
+    doc_type: supplier_coa
+    title: "COA — Alpha-Arbutin Lot AA-991 (HPLC Impurity Profile)"
+    date: "2025-06-19"
+    status: ACTIVE
+    content: |
+      MATERIAL: Alpha-Arbutin (CAS 84380-01-8) | LOT: AA-991
+      Assay (HPLC): 99.1% Alpha-Arbutin
+      Related Substance — Free Hydroquinone (CAS 123-31-9): 4,500 mg/kg (0.45% w/w)
+      Storage Warning: Lot exposed to elevated warehouse temperature prior to shipment.
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_body
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Alpha-Arbutin"
+      value: 0.80
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T209-FORM"]
+    - inci: "Kojic Acid"
+      value: 0.50
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T209-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.70
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T209-FORM"]
+  impurities:
+    - substance: "Hydroquinone"
+      value: 4500
+      unit: "mg/kg"
+      parent_material_usage_pct: 0.80
+      source_doc_ids: ["DOC-T209-FORM", "DOC-T209-COA"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids:
+    - "EU_ANNEX_II_1339"
+    - "EU_ANNEX_III_ALPHA_ARBUTIN"
+    - "EU_ANNEX_III_KOJIC_ACID"
+  expected_violation_count: 3
+text_integrity_checks:
+  required_in_active_docs: ["0.80", "84380-01-8", "0.50", "501-30-4", "4,500 mg/kg", "123-31-9"]
+  required_only_in_superseded_docs: []

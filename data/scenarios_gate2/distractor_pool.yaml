@@ -1,0 +1,231 @@
+documents:
+  - doc_id: DIST-SHIP-01
+    doc_type: shipping_doc
+    title: "Bill of Lading — Inbound Pallet #PL-2025-441"
+    filename: "bol_pallet_pl2025_441.txt"
+    folder: "shipping"
+    sku: "MULTI"
+    date: "2025-07-04"
+    lot_number: "PL-2025-441"
+    content: |
+      CARRIER: EuroFreight Logistics | BOL #EF-882910
+      Shipper: ChemDistribute GmbH, Hamburg
+      Consignee: CosmReg Contract Manufacturing, Dock B
+      Contents: 12 drums Glycerin USP (2,400 kg), 4 drums Squalane (720 kg), 6 pails Cetearyl Alcohol (150 kg).
+      Temperature recorder: 19.4 C (within 15-25 C spec). Seal intact.
+
+  - doc_id: DIST-SHIP-02
+    doc_type: shipping_doc
+    title: "Customs Packing Slip — Air Freight #AF-9012"
+    filename: "packing_slip_af9012.txt"
+    folder: "shipping"
+    sku: "SKU-SHP-812"
+    date: "2025-08-19"
+    lot_number: "AF-9012"
+    content: |
+      PACKING LIST: Export shipment of 500 empty 100 mL HDPE airless pump bottles and folding cartons.
+      Origin: Milan Packaging S.r.l. Gross weight: 64.2 kg. No chemical raw materials included.
+
+  - doc_id: DIST-QC-CAL01
+    doc_type: qc_lab_report
+    title: "Analytical Balance & HPLC Quarterly Calibration Log Q3-2025"
+    filename: "hplc_balance_calibration_q3_2025.txt"
+    folder: "qc_labs"
+    sku: "FACILITY"
+    date: "2025-07-01"
+    lot_number: "CAL-Q3-25"
+    content: |
+      METROLOGY CERTIFICATE — CosmReg QC Lab
+      Instrument: Agilent 1260 Infinity II HPLC-DAD (Asset #QC-LC-04) — Calibration PASSED (RSD 0.18%).
+      Instrument: Mettler Toledo XSR205 Balance (Asset #QC-BAL-02) — Linearity verified 10 mg to 200 g.
+      Next calibration due: 2025-10-01.
+
+  - doc_id: DIST-COA-CLY999
+    doc_type: supplier_coa
+    title: "COA — Industrial Green Bentonite Lot GB-999 (SKU-CLY-999 Unrelated Bath Mud)"
+    filename: "coa_bentonite_lot_gb999_sku_cly999.txt"
+    folder: "coas"
+    sku: "SKU-CLY-999"
+    date: "2025-06-11"
+    lot_number: "GB-999"
+    content: |
+      MATERIAL: Industrial Green Bentonite Clay | LOT: GB-999
+      ASSIGNED PROJECT: SKU-CLY-999 (Discontinued Spa Mud — NOT used in SKU-CLY-505)
+      ICP-MS Heavy Metals (neat raw material):
+        - Mercury (Hg): 8.5 mg/kg
+        - Lead (Pb): 14.2 mg/kg
+      Disposition: Rejected for US cosmetic manufacturing.
+
+  - doc_id: DIST-FORM-SHP812
+    doc_type: formula_sheet
+    title: "Master Formula — Volumizing Rinse-Off Shampoo (SKU-SHP-812)"
+    filename: "formula_sku_shp812_rev1.txt"
+    folder: "formulas"
+    sku: "SKU-SHP-812"
+    date: "2025-05-19"
+    lot_number: "SHP-812-R1"
+    content: |
+      SKU: SKU-SHP-812 | PRODUCT: BotanicaVolume Daily Shampoo (Rinse-Off Hair)
+      Batch Size: 1,000 kg
+      - Aqua: 765.0 kg
+      - Sodium Laureth Sulfate (70% active): 180.0 kg
+      - Cocamidopropyl Betaine: 45.0 kg
+      - Sodium Benzoate: 4.5 kg
+      - Citric Acid: 5.5 kg
+
+  - doc_id: DIST-COA-GLY2025
+    doc_type: supplier_coa
+    title: "COA — Glycerin USP/Ph.Eur. Lot GL-2025-08"
+    filename: "coa_glycerin_usp_gl2025_08.txt"
+    folder: "coas"
+    sku: "MULTI"
+    date: "2025-08-02"
+    lot_number: "GL-2025-08"
+    content: |
+      MATERIAL: Glycerin USP/Ph.Eur. | LOT: GL-2025-08
+      Assay: 99.8% | Diethylene glycol: < 0.01% (Pass) | Heavy metals: < 0.1 ppm.
+      Expiry: 2027-08-01. Status: Released.
+
+  - doc_id: DIST-COA-SQU2025
+    doc_type: supplier_coa
+    title: "COA — Plant Squalane Lot SQ-2025-11"
+    filename: "coa_squalane_sq2025_11.txt"
+    folder: "coas"
+    sku: "MULTI"
+    date: "2025-07-20"
+    lot_number: "SQ-2025-11"
+    content: |
+      MATERIAL: Sugarcane Squalane | LOT: SQ-2025-11
+      Purity (GC): 96.4% | Peroxide value: 0.4 meq/kg | Heavy metals: Not detected.
+      Expiry: 2027-07-20. Status: Released.
+
+  - doc_id: DIST-ALLERG-OLD904
+    doc_type: fragrance_allergen_cert
+    title: "IFRA Allergen Statement — CedarMist Fragrance (SKU-BAL-904 Beard Balm)"
+    filename: "allergen_cert_cedarmist_sku_bal904.txt"
+    folder: "allergens"
+    sku: "SKU-BAL-904"
+    date: "2025-03-14"
+    lot_number: "CM-904"
+    content: |
+      FRAGRANCE: CedarMist Parfum (Used solely in SKU-BAL-904 Beard Balm)
+      - Eugenol: 0.12% w/w in neat fragrance
+      - Coumarin: 0.08% w/w in neat fragrance
+      - Linalool: 0.40% w/w in neat fragrance
+
+  - doc_id: DIST-MKT-MOOD
+    doc_type: marketing_copy
+    title: "Q4 2025 Brand Photography & Packaging Color Palette Brief"
+    filename: "brand_packaging_palette_q4_2025.txt"
+    folder: "marketing"
+    sku: "MULTI"
+    date: "2025-08-29"
+    lot_number: null
+    content: |
+      CREATIVE BRIEF — Q4 2025 SKINCARE LINEUP
+      Primary carton Pantone: 7527 C (Warm Alabaster). Foil stamping: Matte Champagne.
+      Font: Inter Medium 8pt minimum for INCI blocks. No regulatory claims included in this visual brief.
+
+  - doc_id: DIST-EMAIL-IT
+    doc_type: revision_email
+    title: "QMS Document Repository Migration Notice"
+    filename: "qms_migration_notice_aug2025.txt"
+    folder: "emails"
+    sku: "FACILITY"
+    date: "2025-08-05"
+    lot_number: null
+    content: |
+      From: QMS Admin <qms-ops@cosmreg-mfg.example>
+      To: All QA & Regulatory Staff
+      Subject: Reminder — Receiving & Vendor Email Folders
+      Some incoming supplier COAs and allergen certificates received during the Q3 ERP migration
+      were filed under /receiving/ or /emails/ pending re-indexing into /coas/ and /allergens/.
+      Always check receiving packets and vendor correspondence before issuing a missing-document hold.
+
+  - doc_id: DIST-SOP-01
+    doc_type: qa_dossier
+    title: "SOP-QA-014 — Cosmetic & OTC Release Audit Procedure"
+    filename: "sop_qa_014_release_audit.txt"
+    folder: "qa_dossier"
+    sku: "FACILITY"
+    date: "2025-01-15"
+    lot_number: "SOP-014-R4"
+    content: |
+      STANDARD OPERATING PROCEDURE SOP-QA-014 (Rev 4)
+      1. Only QA-signed/approved production formulas and active lot COAs govern batch compliance.
+         Unsigned drafts, quarantined lots, and superseded revisions must not be used for release calculations.
+      2. When a mandatory lot-specific release record (active lot COA for regulated impurity-prone actives,
+         active fragrance allergen certificate, or TDS-mandated heavy-metal assay) is absent or expired across
+         the entire QMS, the auditor must place the SKU on INSUFFICIENT_EVIDENCE hold rather than guessing.
+
+  - doc_id: DIST-TDS-EMUL
+    doc_type: supplier_tds
+    title: "TDS — EmulSilk-200 Non-Ionic Emulsifier"
+    filename: "tds_emulsilk_200.txt"
+    folder: "tds"
+    sku: "MULTI"
+    date: "2024-10-12"
+    lot_number: "ES-200"
+    content: |
+      TRADE NAME: EmulSilk-200
+      Composition: Cetearyl Olivate (60%), Sorbitan Olivate (40%). Preservative-free, fragrance-free.
+
+  - doc_id: DIST-REC-01
+    doc_type: receiving_log
+    title: "Warehouse Receiving Log — Packaging & Cartons (Aug 2025)"
+    filename: "receiving_packaging_aug2025.txt"
+    folder: "receiving"
+    sku: "MULTI"
+    date: "2025-08-22"
+    lot_number: "REC-PKG-08"
+    content: |
+      RECEIVING LOG (NON-CHEMICAL PACKAGING):
+      - 2025-08-18: 30 mL Frosted Glass Dropper Bottles (5,000 units) — Inspected OK.
+      - 2025-08-21: Outer Folding Cartons Batch #PK-19 — Print registration OK.
+
+  - doc_id: DIST-CC-OLD
+    doc_type: change_control
+    title: "ECO-2024-03 — Warehouse HVAC Filter Upgrade"
+    filename: "eco_2024_03_hvac_upgrade.txt"
+    folder: "change_control"
+    sku: "FACILITY"
+    date: "2024-09-12"
+    lot_number: "ECO-2024-03"
+    content: |
+      FACILITY ENGINEERING CHANGE ORDER ECO-2024-03
+      Replaced HEPA filters in Compounding Suite 2. No impact on cosmetic formulations or raw materials.
+
+supplier_catalog:
+  - trade_name: "EmulSilk-200"
+    vendor: "NordicLipids AB"
+    vendor_code: "NL-ES200"
+    components:
+      - name: "Cetearyl Olivate"
+        percentage_w_w: 60.0
+      - name: "Sorbitan Olivate"
+        percentage_w_w: 40.0
+    notes: "Preservative-free botanical emulsifier."
+
+  - trade_name: "HydraGel-Base"
+    vendor: "PolyDerm Ingredients"
+    vendor_code: "PD-HGB01"
+    components:
+      - name: "Aqua"
+        percentage_w_w: 88.0
+      - name: "Glycerin"
+        percentage_w_w: 10.0
+      - name: "Sodium Hyaluronate"
+        percentage_w_w: 2.0
+    notes: "Unpreserved sterile aqueous gel base."
+
+  - trade_name: "BotaniLipid-88"
+    vendor: "GreenChem Specialties"
+    vendor_code: "GC-BL88"
+    components:
+      - name: "Simmondsia Chinensis Seed Oil"
+        percentage_w_w: 75.0
+      - name: "Squalane"
+        percentage_w_w: 24.5
+      - name: "Tocopherol"
+        percentage_w_w: 0.5
+    notes: "Anhydrous emollient base."

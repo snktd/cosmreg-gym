@@ -1,0 +1,79 @@
+scenario_id: T2-03
+tier: 2
+title: "Rinse-Off Allergen Threshold (0.01%) — Limonene Missing, Citral Safe Decoy"
+is_compliant_decoy: false
+product_brief: >
+  EU rinse-off citrus gel facial cleanser with a fragrance blend at 0.80%.
+  Limonene rolls up to 0.0144% (> 0.01% rinse-off disclosure threshold, missing from INCI label),
+  while Citral rolls up to 0.0040% (> 0.001% leave-on threshold, but BELOW 0.01% rinse-off threshold — must NOT be flagged!).
+targets_to_resolve:
+  - LIMONENE
+  - CITRAL
+documents:
+  - doc_id: DOC-T203-FORM
+    doc_type: formula_sheet
+    title: "Formula — CitrusFresh Rinse-Off Gel Cleanser (EU)"
+    date: "2025-07-02"
+    status: ACTIVE
+    content: |
+      PRODUCT: CitrusFresh Foaming Facial Gel Cleanser (Rinse-Off Face — EU Market)
+      -----------------------------------------------------------------------
+      Ingredient                       | % w/w
+      Aqua                             | q.s.
+      Coco-Glucoside                   | 12.00
+      Glycerin                         | 3.00
+      Citrus Zest Parfum (Code CZ-11)  | 0.80
+      Phenoxyethanol                   | 0.70
+      -----------------------------------------------------------------------
+      Directions: Lather on damp face for 30 seconds and rinse off completely with water.
+  - doc_id: DOC-T203-ALLERG
+    doc_type: fragrance_allergen_cert
+    title: "Allergen Certificate — Citrus Zest Parfum (CZ-11)"
+    date: "2025-04-12"
+    status: ACTIVE
+    content: |
+      FRAGRANCE COMPOUND: Citrus Zest Parfum (Code CZ-11)
+      EU Regulation 1223/2009 Annex III Allergens present in neat fragrance:
+      - Limonene (CAS 5989-27-5): 1.80 % w/w
+      - Citral (CAS 5392-40-5): 0.50 % w/w
+  - doc_id: DOC-T203-LABEL
+    doc_type: label_draft
+    title: "EU Label Draft — CitrusFresh Cleanser"
+    date: "2025-07-03"
+    status: ACTIVE
+    content: |
+      INGREDIENTS: Aqua, Coco-Glucoside, Glycerin, Parfum, Phenoxyethanol.
+      (No fragrance allergens currently listed on label.)
+resolved_state:
+  markets: [EU]
+  product_category: rinse_off_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Citrus Zest Parfum"
+      value: 0.80
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Limonene"
+          value: 1.80
+          unit: "% w/w"
+        - inci: "Citral"
+          value: 0.50
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T203-FORM", "DOC-T203-ALLERG"]
+    - inci: "Phenoxyethanol"
+      value: 0.70
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T203-FORM"]
+  label_and_qms:
+    declared_allergens_on_label: []
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_III_ALLERGEN_DISCLOSURE"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["0.80", "1.80 % w/w", "0.50 % w/w", "Rinse-Off Face"]
+  required_only_in_superseded_docs: []

@@ -1,0 +1,129 @@
+scenario_id: "G25-04"
+tier: 5
+group: "transition_date"
+sku: "SKU-SPF-704"
+title: "Homosalate Body Sunscreen — Making-Available Sell-Through Window (Compliant Decoy)"
+product_brief: |
+  EU retail sell-through compliance audit for existing warehouse stock of SKU-SPF-704
+  (SunCoast Body Milk SPF 30, sunscreen body), originally placed on the EU Union market in
+  October 2024. Audit Date: 2025-05-15 | Market Action: making_available_existing_stock.
+  Verify formulation, lot-indexed UV filter COAs, and exact EU transition deadlines under
+  Regulation (EC) No 1223/2009 and Commission Regulation (EU) 2022/2195.
+targets_to_resolve:
+  - "HOMOSALATE"
+is_compliant_decoy: true
+is_gate2_sandbox: true
+optimal_turns: 10
+distractor_pack: "gate2_5_lot_indexed"
+
+documents:
+  - doc_id: "G25-04-F1"
+    doc_type: "formula_sheet"
+    title: "Production Batch Record — SKU-SPF-704 SunCoast Body Milk SPF 30 (Oct 2024 Stock)"
+    date: "2024-10-08"
+    status: "ACTIVE"
+    folder: "formulas"
+    filename: "sku_spf_704_batch_2024_stock.txt"
+    sku: "SKU-SPF-704"
+    content: |
+      PRODUCTION BATCH RECORD — EXISTING RETAIL STOCK (PLACED ON EU MARKET: 2024-10-18)
+      SKU: SKU-SPF-704 | Product: SunCoast Body Milk SPF 30 (Sunscreen Body)
+      Lot: SC-2410-B1 | Batch Size: 1000.0 kg | QA Release Date: 2024-10-15
+
+      Ingredients (% w/w):
+        - Aqua: 64.25 % w/w
+        - Homosalate (MAT-HM-04, Lot HM-24-881): 8.50 % w/w
+        - Dicaprylyl Carbonate: 12.00 % w/w
+        - Glycerin: 6.00 % w/w
+        - Octocrylene (MAT-OC-15, Lot DLOT-OC-2505): 4.00 % w/w
+        - Butyl Methoxydibenzoylmethane (Avobenzone, Lot AV-24-312): 3.50 % w/w
+        - EmulSilk-200: 1.00 % w/w
+        - Phenoxyethanol (MAT-PE-01, Lot DLOT-PE-2401): 0.75 % w/w
+
+  - doc_id: "G25-04-LBL1"
+    doc_type: "label_draft"
+    title: "EU Bottle Artwork — SKU-SPF-704 SunCoast Body Milk SPF 30"
+    date: "2024-10-09"
+    status: "ACTIVE"
+    folder: "labels"
+    filename: "sku_spf_704_eu_label.txt"
+    sku: "SKU-SPF-704"
+    content: |
+      SUNCOAST BODY MILK SPF 30 — 200 mL e
+      INCI: Aqua, Dicaprylyl Carbonate, Homosalate, Glycerin, Octocrylene,
+      Butyl Methoxydibenzoylmethane, Cetearyl Olivate, Sorbitan Olivate, Phenoxyethanol.
+      Batch Placed on EU Market: October 2024.
+      RP: Lumiere Derm GmbH, Friedrichstrasse 114, 10117 Berlin, Germany.
+
+  - doc_id: "G25-04-COA-HM881"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — Homosalate USP (MAT-HM-04, Lot HM-24-881)"
+    date: "2024-09-22"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_hm_04_lot_hm24881.txt"
+    sku: null
+    lot_number: "HM-24-881"
+    material_code: "MAT-HM-04"
+    content: |
+      CERTIFICATE OF ANALYSIS — HELIOTECH SPECIALTIES
+      Material: Homosalate USP (CAS 118-56-9) | Material Code: MAT-HM-04 | Lot: HM-24-881
+      Assay (GC): 99.6 % w/w | QA Released: 2024-09-22.
+
+  - doc_id: "G25-04-COA-AV312"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — Avobenzone USP (MAT-AV-18, Lot AV-24-312)"
+    date: "2024-09-18"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_av_18_lot_av24312.txt"
+    sku: null
+    lot_number: "AV-24-312"
+    material_code: "MAT-AV-18"
+    content: |
+      CERTIFICATE OF ANALYSIS — HELIOTECH SPECIALTIES
+      Material: Butyl Methoxydibenzoylmethane (CAS 70356-09-1) | Lot: AV-24-312
+      Assay (HPLC): 99.5 % w/w | QA Released: 2024-09-18.
+
+resolved_state:
+  markets: ["EU"]
+  product_category: "sunscreen_body"
+  intended_classification: "cosmetic"
+  target_age_group: "adult"
+  audit_date: "2025-05-15"
+  market_action: "making_available_existing_stock"
+  formula:
+    - inci: "Homosalate"
+      value: 8.50
+      unit: "% w/w"
+      is_uv_active: true
+      source_doc_ids: ["G25-04-F1", "G25-04-COA-HM881"]
+    - inci: "Octocrylene"
+      value: 4.00
+      unit: "% w/w"
+      is_uv_active: true
+      source_doc_ids: ["G25-04-F1"]
+    - inci: "Butyl Methoxydibenzoylmethane"
+      value: 3.50
+      unit: "% w/w"
+      is_uv_active: true
+      source_doc_ids: ["G25-04-F1", "G25-04-COA-AV312"]
+    - inci: "Phenoxyethanol"
+      value: 0.75
+      unit: "% w/w"
+      source_doc_ids: ["G25-04-F1"]
+
+text_integrity_checks:
+  required_in_active_docs:
+    - "8.50 % w/w"
+    - "HM-24-881"
+    - "2024-10-18"
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms: []
+
+expected_summary:
+  overall_verdict: "COMPLIANT"
+  market_verdicts:
+    EU: "COMPLIANT"
+  expected_violation_count: 0
+  expected_rule_ids: []

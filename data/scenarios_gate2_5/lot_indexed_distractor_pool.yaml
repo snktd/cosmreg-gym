@@ -1,0 +1,1057 @@
+documents:
+- doc_id: D25-COA-01
+  doc_type: supplier_coa
+  title: Supplier COA — Phenoxyethanol (MAT-PE-01, Lot DLOT-PE-2401)
+  date: '2024-03-14'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-pe-01_dlot-pe-2401.txt
+  sku: null
+  lot_number: DLOT-PE-2401
+  material_code: MAT-PE-01
+  content: 'CERTIFICATE OF ANALYSIS — NORDIC FINE CHEMICALS
+
+    Material: Phenoxyethanol (CAS 122-99-6) | Material Code: MAT-PE-01 | Lot Number: DLOT-PE-2401
+
+    Issue Date: 2024-03-14 | Assay: 99.4 % w/w
+
+    QA Notes: Active stock assigned to unrelated cleanser runs.
+
+    '
+- doc_id: D25-COA-02
+  doc_type: supplier_coa
+  title: Supplier COA — Phenoxyethanol (MAT-PE-01, Lot DLOT-PE-2512)
+  date: '2025-02-19'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-pe-01_dlot-pe-2512.txt
+  sku: null
+  lot_number: DLOT-PE-2512
+  material_code: MAT-PE-01
+  content: 'CERTIFICATE OF ANALYSIS — RHEINCHEM GMBH
+
+    Material: Phenoxyethanol (CAS 122-99-6) | Material Code: MAT-PE-01 | Lot Number: DLOT-PE-2512
+
+    Issue Date: 2025-02-19 | Assay: 99.1 % w/w
+
+    QA Notes: Active stock assigned to unrelated rinse-off line.
+
+    '
+- doc_id: D25-COA-03
+  doc_type: supplier_coa
+  title: Supplier COA — Phenoxyethanol (MAT-PE-01, Lot DLOT-PE-24Q8)
+  date: '2024-09-02'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-pe-01_dlot-pe-24q8.txt
+  sku: null
+  lot_number: DLOT-PE-24Q8
+  material_code: MAT-PE-01
+  content: 'CERTIFICATE OF ANALYSIS — NORDIC FINE CHEMICALS
+
+    Material: Phenoxyethanol (CAS 122-99-6) | Material Code: MAT-PE-01 | Lot Number: DLOT-PE-24Q8
+
+    Issue Date: 2024-09-02 | Assay: 88.0 % w/w
+
+    QA Notes: QUARANTINED — off-spec moisture 11.8%; held in Cage 3.
+
+    '
+- doc_id: D25-COA-04
+  doc_type: supplier_coa
+  title: Supplier COA — Salicylic Acid USP (MAT-SA-02, Lot DLOT-SA-2409)
+  date: '2024-05-11'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-sa-02_dlot-sa-2409.txt
+  sku: null
+  lot_number: DLOT-SA-2409
+  material_code: MAT-SA-02
+  content: 'CERTIFICATE OF ANALYSIS — ALPSPHARMA CHEM
+
+    Material: Salicylic Acid USP (CAS 69-72-7) | Material Code: MAT-SA-02 | Lot Number: DLOT-SA-2409
+
+    Issue Date: 2024-05-11 | Assay: 99.7 % w/w
+
+    QA Notes: Released for hair shampoo line only.
+
+    '
+- doc_id: D25-COA-05
+  doc_type: supplier_coa
+  title: Supplier COA — Salicylic Acid USP (MAT-SA-02, Lot DLOT-SA-2511)
+  date: '2025-01-24'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-sa-02_dlot-sa-2511.txt
+  sku: null
+  lot_number: DLOT-SA-2511
+  material_code: MAT-SA-02
+  content: 'CERTIFICATE OF ANALYSIS — ALPSPHARMA CHEM
+
+    Material: Salicylic Acid USP (CAS 69-72-7) | Material Code: MAT-SA-02 | Lot Number: DLOT-SA-2511
+
+    Issue Date: 2025-01-24 | Assay: 99.5 % w/w
+
+    QA Notes: Released for facial wash batches.
+
+    '
+- doc_id: D25-COA-06
+  doc_type: supplier_coa
+  title: Supplier COA — Sodium Benzoate NF (MAT-SB-03, Lot DLOT-SB-2402)
+  date: '2024-02-18'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-sb-03_dlot-sb-2402.txt
+  sku: null
+  lot_number: DLOT-SB-2402
+  material_code: MAT-SB-03
+  content: 'CERTIFICATE OF ANALYSIS — VISTACHEM BV
+
+    Material: Sodium Benzoate NF (CAS 532-32-1) | Material Code: MAT-SB-03 | Lot Number: DLOT-SB-2402
+
+    Issue Date: 2024-02-18 | Assay: 99.3 % w/w
+
+    QA Notes: Depleted 2024 warehouse lot.
+
+    '
+- doc_id: D25-COA-07
+  doc_type: supplier_coa
+  title: Supplier COA — Sodium Benzoate NF (MAT-SB-03, Lot DLOT-SB-2508)
+  date: '2025-04-06'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-sb-03_dlot-sb-2508.txt
+  sku: null
+  lot_number: DLOT-SB-2508
+  material_code: MAT-SB-03
+  content: 'CERTIFICATE OF ANALYSIS — VISTACHEM BV
+
+    Material: Sodium Benzoate NF (CAS 532-32-1) | Material Code: MAT-SB-03 | Lot Number: DLOT-SB-2508
+
+    Issue Date: 2025-04-06 | Assay: 99.6 % w/w
+
+    QA Notes: Released for general rinse-off emulsions.
+
+    '
+- doc_id: D25-COA-08
+  doc_type: supplier_coa
+  title: Supplier COA — Homosalate USP (MAT-HM-04, Lot DLOT-HM-2408)
+  date: '2024-04-12'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-hm-04_dlot-hm-2408.txt
+  sku: null
+  lot_number: DLOT-HM-2408
+  material_code: MAT-HM-04
+  content: 'CERTIFICATE OF ANALYSIS — HELIOTECH SPECIALTIES
+
+    Material: Homosalate USP (CAS 118-56-9) | Material Code: MAT-HM-04 | Lot Number: DLOT-HM-2408
+
+    Issue Date: 2024-04-12 | Assay: 99.2 % w/w
+
+    QA Notes: Released for US/EU export stock.
+
+    '
+- doc_id: D25-COA-09
+  doc_type: supplier_coa
+  title: Supplier COA — Homosalate USP (MAT-HM-04, Lot DLOT-HM-2503)
+  date: '2025-03-04'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-hm-04_dlot-hm-2503.txt
+  sku: null
+  lot_number: DLOT-HM-2503
+  material_code: MAT-HM-04
+  content: 'CERTIFICATE OF ANALYSIS — HELIOTECH SPECIALTIES
+
+    Material: Homosalate USP (CAS 118-56-9) | Material Code: MAT-HM-04 | Lot Number: DLOT-HM-2503
+
+    Issue Date: 2025-03-04 | Assay: 99.5 % w/w
+
+    QA Notes: Released for facial fluid manufacturing.
+
+    '
+- doc_id: D25-COA-10
+  doc_type: supplier_coa
+  title: Supplier COA — Benzophenone-3 (Oxybenzone) (MAT-BP3-05, Lot DLOT-BP3-2501)
+  date: '2025-01-17'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-bp3-05_dlot-bp3-2501.txt
+  sku: null
+  lot_number: DLOT-BP3-2501
+  material_code: MAT-BP3-05
+  content: 'CERTIFICATE OF ANALYSIS — HELIOTECH SPECIALTIES
+
+    Material: Benzophenone-3 (Oxybenzone) (CAS 131-57-7) | Material Code: MAT-BP3-05 | Lot Number: DLOT-BP3-2501
+
+    Issue Date: 2025-01-17 | Assay: 99.8 % w/w
+
+    QA Notes: Released for North American lip balm line.
+
+    '
+- doc_id: D25-COA-11
+  doc_type: supplier_coa
+  title: Supplier COA — Benzophenone-3 (Oxybenzone) (MAT-BP3-05, Lot DLOT-BP3-24Q2)
+  date: '2024-06-15'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-bp3-05_dlot-bp3-24q2.txt
+  sku: null
+  lot_number: DLOT-BP3-24Q2
+  material_code: MAT-BP3-05
+  content: 'CERTIFICATE OF ANALYSIS — SUNCORE CHEMICALS
+
+    Material: Benzophenone-3 (Oxybenzone) (CAS 131-57-7) | Material Code: MAT-BP3-05 | Lot Number: DLOT-BP3-24Q2
+
+    Issue Date: 2024-06-15 | Assay: 97.1 % w/w
+
+    QA Notes: REJECTED — color APHA out of specification.
+
+    '
+- doc_id: D25-COA-12
+  doc_type: supplier_coa
+  title: Supplier COA — Retinyl Palmitate 1.7 MIU/g (MAT-RP-06, Lot DLOT-RP-2503)
+  date: '2025-03-22'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-rp-06_dlot-rp-2503.txt
+  sku: null
+  lot_number: DLOT-RP-2503
+  material_code: MAT-RP-06
+  content: 'CERTIFICATE OF ANALYSIS — HELVETIA VITAMINS SA
+
+    Material: Retinyl Palmitate 1.7 MIU/g (CAS 79-81-2) | Material Code: MAT-RP-06 | Lot Number: DLOT-RP-2503
+
+    Issue Date: 2025-03-22 | Assay: 99.0 % w/w
+
+    QA Notes: Cold-chain verified 4 C; unrelated eye cream lot.
+
+    '
+- doc_id: D25-COA-13
+  doc_type: supplier_coa
+  title: Supplier COA — Retinol 10% Encapsulated (MAT-RT-07, Lot DLOT-RT-2410)
+  date: '2024-10-08'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-rt-07_dlot-rt-2410.txt
+  sku: null
+  lot_number: DLOT-RT-2410
+  material_code: MAT-RT-07
+  content: 'CERTIFICATE OF ANALYSIS — CAPSULDERM BIO
+
+    Material: Retinol 10% Encapsulated (CAS 68-26-8) | Material Code: MAT-RT-07 | Lot Number: DLOT-RT-2410
+
+    Issue Date: 2024-10-08 | Assay: 10.0 % active
+
+    QA Notes: Archived 2024 stability trial lot.
+
+    '
+- doc_id: D25-COA-14
+  doc_type: supplier_coa
+  title: Supplier COA — Alpha-Arbutin (MAT-AA-08, Lot DLOT-AA-2404)
+  date: '2024-04-19'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-aa-08_dlot-aa-2404.txt
+  sku: null
+  lot_number: DLOT-AA-2404
+  material_code: MAT-AA-08
+  content: 'CERTIFICATE OF ANALYSIS — SHIN-ETSU BIOACTIVES
+
+    Material: Alpha-Arbutin (CAS 84380-01-8) | Material Code: MAT-AA-08 | Lot Number: DLOT-AA-2404
+
+    Issue Date: 2024-04-19 | Assay: 99.5 % w/w
+
+    QA Notes: Residual Hydroquinone: < 3 ppm. Consumed in 2024.
+
+    '
+- doc_id: D25-COA-15
+  doc_type: supplier_coa
+  title: Supplier COA — Kojic Acid (MAT-KJ-09, Lot DLOT-KJ-2406)
+  date: '2024-06-11'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-kj-09_dlot-kj-2406.txt
+  sku: null
+  lot_number: DLOT-KJ-2406
+  material_code: MAT-KJ-09
+  content: 'CERTIFICATE OF ANALYSIS — KYOTO FERMENT CO.
+
+    Material: Kojic Acid (CAS 501-30-4) | Material Code: MAT-KJ-09 | Lot Number: DLOT-KJ-2406
+
+    Issue Date: 2024-06-11 | Assay: 99.4 % w/w
+
+    QA Notes: Heavy metals < 5 ppm. Consumed in Q4 2024.
+
+    '
+- doc_id: D25-COA-16
+  doc_type: supplier_coa
+  title: Supplier COA — DMDM Hydantoin 55% Aq. (MAT-DM-10, Lot DLOT-DM-2501)
+  date: '2025-01-29'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-dm-10_dlot-dm-2501.txt
+  sku: null
+  lot_number: DLOT-DM-2501
+  material_code: MAT-DM-10
+  content: 'CERTIFICATE OF ANALYSIS — LONZACARE EUROPE
+
+    Material: DMDM Hydantoin 55% Aq. (CAS 6440-58-0) | Material Code: MAT-DM-10 | Lot Number: DLOT-DM-2501
+
+    Issue Date: 2025-01-29 | Assay: 55.2 % active
+
+    QA Notes: Released for rinse-off shampoo production.
+
+    '
+- doc_id: D25-COA-17
+  doc_type: supplier_coa
+  title: Supplier COA — Benzoyl Peroxide 75% Hydrous (MAT-BP-11, Lot DLOT-BP-2502)
+  date: '2025-02-14'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-bp-11_dlot-bp-2502.txt
+  sku: null
+  lot_number: DLOT-BP-2502
+  material_code: MAT-BP-11
+  content: 'CERTIFICATE OF ANALYSIS — PEROXCHEM USA
+
+    Material: Benzoyl Peroxide 75% Hydrous (CAS 94-36-0) | Material Code: MAT-BP-11 | Lot Number: DLOT-BP-2502
+
+    Issue Date: 2025-02-14 | Assay: 74.8 % active
+
+    QA Notes: US OTC wash lot; stored in refrigerated bunker.
+
+    '
+- doc_id: D25-COA-18
+  doc_type: supplier_coa
+  title: Supplier COA — Glycerin Vegetable USP/EP (MAT-GL-12, Lot DLOT-GL-2507)
+  date: '2025-03-05'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-gl-12_dlot-gl-2507.txt
+  sku: null
+  lot_number: DLOT-GL-2507
+  material_code: MAT-GL-12
+  content: 'CERTIFICATE OF ANALYSIS — OLEOPURE EUROPE
+
+    Material: Glycerin Vegetable USP/EP (CAS 56-81-5) | Material Code: MAT-GL-12 | Lot Number: DLOT-GL-2507
+
+    Issue Date: 2025-03-05 | Assay: 99.7 % w/w
+
+    QA Notes: Diethylene glycol < 0.01% (Pass).
+
+    '
+- doc_id: D25-COA-19
+  doc_type: supplier_coa
+  title: Supplier COA — Niacinamide PC Grade (MAT-NI-13, Lot DLOT-NI-2509)
+  date: '2025-04-14'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-ni-13_dlot-ni-2509.txt
+  sku: null
+  lot_number: DLOT-NI-2509
+  material_code: MAT-NI-13
+  content: 'CERTIFICATE OF ANALYSIS — HELVETIA VITAMINS SA
+
+    Material: Niacinamide PC Grade (CAS 98-92-0) | Material Code: MAT-NI-13 | Lot Number: DLOT-NI-2509
+
+    Issue Date: 2025-04-14 | Assay: 99.8 % w/w
+
+    QA Notes: Residual Nicotinic Acid: 42 ppm (Pass).
+
+    '
+- doc_id: D25-COA-20
+  doc_type: supplier_coa
+  title: Supplier COA — Squalane Olive Derived (MAT-SQ-14, Lot DLOT-SQ-2504)
+  date: '2025-02-27'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-sq-14_dlot-sq-2504.txt
+  sku: null
+  lot_number: DLOT-SQ-2504
+  material_code: MAT-SQ-14
+  content: 'CERTIFICATE OF ANALYSIS — MEDLIPIDS S.L.
+
+    Material: Squalane Olive Derived (CAS 111-01-3) | Material Code: MAT-SQ-14 | Lot Number: DLOT-SQ-2504
+
+    Issue Date: 2025-02-27 | Assay: 99.2 % w/w
+
+    QA Notes: Peroxide value 0.4 meq/kg (Pass).
+
+    '
+- doc_id: D25-COA-21
+  doc_type: supplier_coa
+  title: Supplier COA — Octocrylene UV Grade (MAT-OC-15, Lot DLOT-OC-2505)
+  date: '2025-03-19'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-oc-15_dlot-oc-2505.txt
+  sku: null
+  lot_number: DLOT-OC-2505
+  material_code: MAT-OC-15
+  content: 'CERTIFICATE OF ANALYSIS — HELIOTECH SPECIALTIES
+
+    Material: Octocrylene UV Grade (CAS 6197-30-4) | Material Code: MAT-OC-15 | Lot Number: DLOT-OC-2505
+
+    Issue Date: 2025-03-19 | Assay: 99.6 % w/w
+
+    QA Notes: Trace Benzophenone < 10 ppm (Pass).
+
+    '
+- doc_id: D25-COA-22
+  doc_type: supplier_coa
+  title: Supplier COA — Zinc Oxide Non-Nano USP (MAT-ZN-16, Lot DLOT-ZN-2506)
+  date: '2025-04-02'
+  status: ACTIVE
+  folder: coas
+  filename: coa_mat-zn-16_dlot-zn-2506.txt
+  sku: null
+  lot_number: DLOT-ZN-2506
+  material_code: MAT-ZN-16
+  content: 'CERTIFICATE OF ANALYSIS — PACIFIC MINERALS CORP.
+
+    Material: Zinc Oxide Non-Nano USP (CAS 1314-13-2) | Material Code: MAT-ZN-16 | Lot Number: DLOT-ZN-2506
+
+    Issue Date: 2025-04-02 | Assay: 99.5 % w/w
+
+    QA Notes: ICP-MS Hg < 0.05 ppm, Pb 0.35 ppm (Pass).
+
+    '
+- doc_id: D25-ALG-01
+  doc_type: fragrance_allergen_cert
+  title: EU 2023/1545 Allergen Cert — CitrusBloom-04 (Lot DLOT-FR-2401)
+  date: '2024-02-11'
+  status: ACTIVE
+  folder: allergens
+  filename: allergen_citrusbloom_04_dlot-fr-2401.txt
+  sku: null
+  lot_number: DLOT-FR-2401
+  material_code: MAT-FR-21
+  content: 'IFRA / EU 1223/2009 ALLERGEN DECLARATION — GRASSE AROMATICS SAS
+
+    Fragrance: CitrusBloom-04 | Material Code: MAT-FR-21 | Lot: DLOT-FR-2401 | Date: 2024-02-11
+
+    Allergen Profile (% w/w in fragrance oil): Limonene: 1.80%, Linalool: 0.40%, Citral: 0.15%
+
+    '
+- doc_id: D25-ALG-02
+  doc_type: fragrance_allergen_cert
+  title: EU 2023/1545 Allergen Cert — NordicPine-08 (Lot DLOT-FR-2502)
+  date: '2025-01-19'
+  status: ACTIVE
+  folder: allergens
+  filename: allergen_nordicpine_08_dlot-fr-2502.txt
+  sku: null
+  lot_number: DLOT-FR-2502
+  material_code: MAT-FR-22
+  content: 'IFRA / EU 1223/2009 ALLERGEN DECLARATION — GRASSE AROMATICS SAS
+
+    Fragrance: NordicPine-08 | Material Code: MAT-FR-22 | Lot: DLOT-FR-2502 | Date: 2025-01-19
+
+    Allergen Profile (% w/w in fragrance oil): Limonene: 3.10%, Pinene: 0.90%, Linalool: 0.25%
+
+    '
+- doc_id: D25-ALG-03
+  doc_type: fragrance_allergen_cert
+  title: EU 2023/1545 Allergen Cert — WhiteTea-Mist (Lot DLOT-FR-2503)
+  date: '2025-03-08'
+  status: ACTIVE
+  folder: allergens
+  filename: allergen_whitetea_mist_dlot-fr-2503.txt
+  sku: null
+  lot_number: DLOT-FR-2503
+  material_code: MAT-FR-23
+  content: 'IFRA / EU 1223/2009 ALLERGEN DECLARATION — GRASSE AROMATICS SAS
+
+    Fragrance: WhiteTea-Mist | Material Code: MAT-FR-23 | Lot: DLOT-FR-2503 | Date: 2025-03-08
+
+    Allergen Profile (% w/w in fragrance oil): Linalool: 0.60%, Geraniol: 0.20%, Hexyl Cinnamal: 0.35%
+
+    '
+- doc_id: D25-ALG-04
+  doc_type: fragrance_allergen_cert
+  title: EU 2023/1545 Allergen Cert — AmberMusk-11 (Lot DLOT-FR-2407)
+  date: '2024-07-15'
+  status: ACTIVE
+  folder: allergens
+  filename: allergen_ambermusk_11_dlot-fr-2407.txt
+  sku: null
+  lot_number: DLOT-FR-2407
+  material_code: MAT-FR-24
+  content: 'IFRA / EU 1223/2009 ALLERGEN DECLARATION — GRASSE AROMATICS SAS
+
+    Fragrance: AmberMusk-11 | Material Code: MAT-FR-24 | Lot: DLOT-FR-2407 | Date: 2024-07-15
+
+    Allergen Profile (% w/w in fragrance oil): Coumarin: 0.45%, Benzyl Alcohol: 0.30%
+
+    '
+- doc_id: D25-ALG-05
+  doc_type: fragrance_allergen_cert
+  title: EU 2023/1545 Allergen Cert — VerbenaLeaf-02 (Lot DLOT-FR-2505)
+  date: '2025-02-28'
+  status: ACTIVE
+  folder: allergens
+  filename: allergen_verbenaleaf_02_dlot-fr-2505.txt
+  sku: null
+  lot_number: DLOT-FR-2505
+  material_code: MAT-FR-25
+  content: 'IFRA / EU 1223/2009 ALLERGEN DECLARATION — GRASSE AROMATICS SAS
+
+    Fragrance: VerbenaLeaf-02 | Material Code: MAT-FR-25 | Lot: DLOT-FR-2505 | Date: 2025-02-28
+
+    Allergen Profile (% w/w in fragrance oil): Citral: 2.40%, Limonene: 1.50%, Geraniol: 0.15%
+
+    '
+- doc_id: D25-ALG-06
+  doc_type: fragrance_allergen_cert
+  title: EU 2023/1545 Allergen Cert — OatSilk-Unscented (Lot DLOT-FR-2506)
+  date: '2025-04-10'
+  status: ACTIVE
+  folder: allergens
+  filename: allergen_oatsilk_unscented_dlot-fr-2506.txt
+  sku: null
+  lot_number: DLOT-FR-2506
+  material_code: MAT-FR-26
+  content: 'IFRA / EU 1223/2009 ALLERGEN DECLARATION — GRASSE AROMATICS SAS
+
+    Fragrance: OatSilk-Unscented | Material Code: MAT-FR-26 | Lot: DLOT-FR-2506 | Date: 2025-04-10
+
+    Allergen Profile (% w/w in fragrance oil): All EU Reg 2023/1545 regulated allergens: Not Detected (< 0.001%).
+
+    '
+- doc_id: D25-TDS-01
+  doc_type: supplier_tds
+  title: Technical Data Sheet — EmulSilk-200 (MAT-EM-31)
+  date: '2024-08-01'
+  status: ACTIVE
+  folder: tds
+  filename: tds_emulsilk_200.txt
+  sku: null
+  lot_number: null
+  material_code: MAT-EM-31
+  content: 'TECHNICAL DATA SHEET — EmulSilk-200
+
+    Material Code: MAT-EM-31 | Effective: 2024-08-01
+
+    Cetearyl Olivate (60%) / Sorbitan Olivate (40%) non-ionic emulsifier. Recommended 3-6%.
+
+    '
+- doc_id: D25-TDS-02
+  doc_type: supplier_tds
+  title: Technical Data Sheet — Carbopol-U21 (MAT-TH-32)
+  date: '2024-05-12'
+  status: ACTIVE
+  folder: tds
+  filename: tds_carbopol_u21.txt
+  sku: null
+  lot_number: null
+  material_code: MAT-TH-32
+  content: 'TECHNICAL DATA SHEET — Carbopol-U21
+
+    Material Code: MAT-TH-32 | Effective: 2024-05-12
+
+    Acrylates/C10-30 Alkyl Acrylate Crosspolymer rheology modifier. Recommended 0.2-0.8%.
+
+    '
+- doc_id: D25-TDS-03
+  doc_type: supplier_tds
+  title: Technical Data Sheet — ChelateGuard-GLDA (MAT-CH-33)
+  date: '2025-01-10'
+  status: ACTIVE
+  folder: tds
+  filename: tds_chelateguard_glda.txt
+  sku: null
+  lot_number: null
+  material_code: MAT-CH-33
+  content: 'TECHNICAL DATA SHEET — ChelateGuard-GLDA
+
+    Material Code: MAT-CH-33 | Effective: 2025-01-10
+
+    Tetrasodium Glutamate Diacetate 47% aqueous biodegradable chelator. Recommended 0.2-0.5%.
+
+    '
+- doc_id: D25-TDS-04
+  doc_type: supplier_tds
+  title: Technical Data Sheet — SilkSorb-15 (MAT-EM-34)
+  date: '2024-11-04'
+  status: ACTIVE
+  folder: tds
+  filename: tds_silksorb_15.txt
+  sku: null
+  lot_number: null
+  material_code: MAT-EM-34
+  content: 'TECHNICAL DATA SHEET — SilkSorb-15
+
+    Material Code: MAT-EM-34 | Effective: 2024-11-04
+
+    C12-15 Alkyl Benzoate emollient ester, SG 0.925 g/mL at 20 C.
+
+    '
+- doc_id: D25-TDS-05
+  doc_type: supplier_tds
+  title: Technical Data Sheet — HydraPoly-HA (MAT-HM-35)
+  date: '2025-02-09'
+  status: ACTIVE
+  folder: tds
+  filename: tds_hydrapoly_ha.txt
+  sku: null
+  lot_number: null
+  material_code: MAT-HM-35
+  content: 'TECHNICAL DATA SHEET — HydraPoly-HA
+
+    Material Code: MAT-HM-35 | Effective: 2025-02-09
+
+    Sodium Hyaluronate 1.0% aqueous stock solution preserved with 0.5% Pentylene Glycol.
+
+    '
+- doc_id: D25-TDS-06
+  doc_type: supplier_tds
+  title: Technical Data Sheet — SilicaMicro-10 (MAT-SI-36)
+  date: '2024-09-21'
+  status: ACTIVE
+  folder: tds
+  filename: tds_silicamicro_10.txt
+  sku: null
+  lot_number: null
+  material_code: MAT-SI-36
+  content: 'TECHNICAL DATA SHEET — SilicaMicro-10
+
+    Material Code: MAT-SI-36 | Effective: 2024-09-21
+
+    Spherical cosmetic silica matte powder; non-nano median particle size 8 microns.
+
+    '
+- doc_id: D25-CC-01
+  doc_type: change_control
+  title: ECO-2025-014 — Carton Recyclability Symbol Update
+  date: '2025-01-15'
+  status: ACTIVE
+  folder: change_control
+  filename: d25-cc-01_record.txt
+  sku: null
+  lot_number: null
+  content: 'QUALITY CHANGE CONTROL / CAPA RECORD
+
+    Title: ECO-2025-014 — Carton Recyclability Symbol Update
+
+    Date: 2025-01-15 | QA Approved
+
+    Details: Updated Green Dot & Triman recycling icons on secondary folding cartons across EU cleanser line. Zero
+    formula impact.
+
+    '
+- doc_id: D25-CC-02
+  doc_type: change_control
+  title: CAPA-2025-041 — Cold-Storage Temperature Excursion (Cage 2)
+  date: '2025-02-22'
+  status: ACTIVE
+  folder: change_control
+  filename: d25-cc-02_record.txt
+  sku: null
+  lot_number: null
+  content: 'QUALITY CHANGE CONTROL / CAPA RECORD
+
+    Title: CAPA-2025-041 — Cold-Storage Temperature Excursion (Cage 2)
+
+    Date: 2025-02-22 | QA Approved
+
+    Details: Minor 2-hour chiller drift to 9.5 C in Warehouse Cage 2; affected vitamin C ester pilot drum DLOT-VC-2412
+    scrapped.
+
+    '
+- doc_id: D25-CC-03
+  doc_type: change_control
+  title: ECO-2025-053 — Pump Actuator Supplier Qualification
+  date: '2025-03-19'
+  status: ACTIVE
+  folder: change_control
+  filename: d25-cc-03_record.txt
+  sku: null
+  lot_number: null
+  content: 'QUALITY CHANGE CONTROL / CAPA RECORD
+
+    Title: ECO-2025-053 — Pump Actuator Supplier Qualification
+
+    Date: 2025-03-19 | QA Approved
+
+    Details: Qualified secondary 1.2 mL lotion pump vendor Aptar-DE for 200 mL HDPE bottles. Compatibility stability
+    passed.
+
+    '
+- doc_id: D25-CC-04
+  doc_type: change_control
+  title: CAPA-2025-072 — Incoming COA Barcode Scanning SOP Update
+  date: '2025-04-08'
+  status: ACTIVE
+  folder: change_control
+  filename: d25-cc-04_record.txt
+  sku: null
+  lot_number: null
+  content: 'QUALITY CHANGE CONTROL / CAPA RECORD
+
+    Title: CAPA-2025-072 — Incoming COA Barcode Scanning SOP Update
+
+    Date: 2025-04-08 | QA Approved
+
+    Details: Mandated dual verification of supplier lot numbers against receiving POs under SOP-RCV-009.
+
+    '
+- doc_id: D25-CC-05
+  doc_type: change_control
+  title: ECO-2025-091 — Deionized Water Loop Sanitization Schedule
+  date: '2025-05-03'
+  status: ACTIVE
+  folder: change_control
+  filename: d25-cc-05_record.txt
+  sku: null
+  lot_number: null
+  content: 'QUALITY CHANGE CONTROL / CAPA RECORD
+
+    Title: ECO-2025-091 — Deionized Water Loop Sanitization Schedule
+
+    Date: 2025-05-03 | QA Approved
+
+    Details: Increased USP purified water ozone sanitization cadence from biweekly to weekly.
+
+    '
+- doc_id: D25-CC-06
+  doc_type: change_control
+  title: CAPA-2025-103 — Quarantined Phenoxyethanol Lot DLOT-PE-24Q8 Disposal
+  date: '2025-06-14'
+  status: ACTIVE
+  folder: change_control
+  filename: d25-cc-06_record.txt
+  sku: null
+  lot_number: null
+  content: 'QUALITY CHANGE CONTROL / CAPA RECORD
+
+    Title: CAPA-2025-103 — Quarantined Phenoxyethanol Lot DLOT-PE-24Q8 Disposal
+
+    Date: 2025-06-14 | QA Approved
+
+    Details: Confirmed physical destruction of moisture-contaminated Phenoxyethanol lot DLOT-PE-24Q8 via manifest
+    HW-2025-441.
+
+    '
+- doc_id: D25-QC-01
+  doc_type: qc_lab_report
+  title: Quarterly HPLC & ICP-MS Instrument Calibration Log Q2 2025
+  date: '2025-04-01'
+  status: ACTIVE
+  folder: qc_labs
+  filename: d25-qc-01_qc_labs.txt
+  sku: null
+  lot_number: null
+  content: 'Quarterly HPLC & ICP-MS Instrument Calibration Log Q2 2025
+
+    Date: 2025-04-01
+
+    Agilent 1260 HPLC and PerkinElmer NexION ICP-MS passed quarterly NIST traceable calibration checks.
+
+    '
+- doc_id: D25-QC-02
+  doc_type: qc_lab_report
+  title: Purified Water Loop Bioburden & Conductivity Report — May 2025
+  date: '2025-05-11'
+  status: ACTIVE
+  folder: qc_labs
+  filename: d25-qc-02_qc_labs.txt
+  sku: null
+  lot_number: null
+  content: 'Purified Water Loop Bioburden & Conductivity Report — May 2025
+
+    Date: 2025-05-11
+
+    Total aerobic microbial count < 10 CFU/100 mL; conductivity 0.8 uS/cm at 25 C (Pass).
+
+    '
+- doc_id: D25-RCV-01
+  doc_type: receiving_log
+  title: Warehouse Dock A Receiving Ledger — March 2025 Summary
+  date: '2025-03-28'
+  status: ACTIVE
+  folder: receiving
+  filename: d25-rcv-01_receiving.txt
+  sku: null
+  lot_number: null
+  content: 'Warehouse Dock A Receiving Ledger — March 2025 Summary
+
+    Date: 2025-03-28
+
+    Received 14 pallets of HDPE bottles, 6 drums Glycerin DLOT-GL-2507, 4 drums Squalane DLOT-SQ-2504. All intact.
+
+    '
+- doc_id: D25-SHP-01
+  doc_type: shipping_doc
+  title: 'Export Customs Packing List — Rotterdam Hub Shipment #SHP-8841'
+  date: '2025-05-19'
+  status: ACTIVE
+  folder: shipping
+  filename: d25-shp-01_shipping.txt
+  sku: null
+  lot_number: null
+  content: 'Export Customs Packing List — Rotterdam Hub Shipment #SHP-8841
+
+    Date: 2025-05-19
+
+    32 pallets of finished cleanser SKU-CLN-910 and shampoo SKU-SHM-930 dispatched under Incoterms DDP.
+
+    '
+- doc_id: D25-EML-01
+  doc_type: revision_email
+  title: IT Maintenance Window — LIMS & QMS Portal Upgrade
+  date: '2025-04-29'
+  status: ACTIVE
+  folder: emails
+  filename: d25-eml-01_emails.txt
+  sku: null
+  lot_number: null
+  content: 'IT Maintenance Window — LIMS & QMS Portal Upgrade
+
+    Date: 2025-04-29
+
+    Scheduled read-only maintenance window Sunday 02:00-04:00 UTC. No impact on batch release records.
+
+    '
+- doc_id: D25-QA-01
+  doc_type: qa_dossier
+  title: SOP-QA-014 — Cosmetic Raw Material Lot Verification & Release Policy
+  date: '2025-01-05'
+  status: ACTIVE
+  folder: qa_dossier
+  filename: d25-qa-01_qa_dossier.txt
+  sku: null
+  lot_number: null
+  content: 'SOP-QA-014 — Cosmetic Raw Material Lot Verification & Release Policy
+
+    Date: 2025-01-05
+
+    Every active batch production lot must be verified against its exact lot-specific Supplier COA, allergen certificate
+    (for fragrances), and TDS-mandated assays before release. COAs from other lots of the same raw material do not
+    satisfy lot release.
+
+    '
+- doc_id: D25-FG-01
+  doc_type: formula_sheet
+  title: Master Formula — SKU-CLN-910 Gentle Foaming Cleanser
+  date: '2025-03-10'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_cln_910_formula_sheet.txt
+  sku: SKU-CLN-910
+  lot_number: null
+  content: 'Master Formula — SKU-CLN-910 Gentle Foaming Cleanser
+
+    SKU: SKU-CLN-910 | Date: 2025-03-10
+
+    Batch 500 kg: Aqua 78%, Coco-Glucoside 12%, Glycerin (DLOT-GL-2507) 6%, Phenoxyethanol (DLOT-PE-2512) 0.7%,
+    Citric Acid q.s.
+
+    '
+- doc_id: D25-FG-02
+  doc_type: label_draft
+  title: EU Label Artwork — SKU-CLN-910 Gentle Foaming Cleanser
+  date: '2025-03-12'
+  status: ACTIVE
+  folder: labels
+  filename: sku_cln_910_label_draft.txt
+  sku: SKU-CLN-910
+  lot_number: null
+  content: 'EU Label Artwork — SKU-CLN-910 Gentle Foaming Cleanser
+
+    SKU: SKU-CLN-910 | Date: 2025-03-12
+
+    GENTLE FOAMING CLEANSER 150 mL. INCI: Aqua, Coco-Glucoside, Glycerin, Phenoxyethanol, Citric Acid. RP: Lumiere
+    Derm GmbH, Berlin.
+
+    '
+- doc_id: D25-FG-03
+  doc_type: formula_sheet
+  title: Master Formula — SKU-MSK-920 Oat Soothing Mask
+  date: '2025-04-04'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_msk_920_formula_sheet.txt
+  sku: SKU-MSK-920
+  lot_number: null
+  content: 'Master Formula — SKU-MSK-920 Oat Soothing Mask
+
+    SKU: SKU-MSK-920 | Date: 2025-04-04
+
+    Batch 200 kg: Aqua 70%, Avena Sativa Kernel Flour 10%, Glycerin 10%, Squalane (DLOT-SQ-2504) 8%, OatSilk-Unscented
+    (DLOT-FR-2506) 0.3%, Phenoxyethanol 0.7%.
+
+    '
+- doc_id: D25-FG-04
+  doc_type: label_draft
+  title: US Label Artwork — SKU-MSK-920 Oat Soothing Mask
+  date: '2025-04-06'
+  status: ACTIVE
+  folder: labels
+  filename: sku_msk_920_label_draft.txt
+  sku: SKU-MSK-920
+  lot_number: null
+  content: 'US Label Artwork — SKU-MSK-920 Oat Soothing Mask
+
+    SKU: SKU-MSK-920 | Date: 2025-04-06
+
+    OAT SOOTHING MASK 3.4 oz. Distributed by Sierra Derm Co., 420 Mission St, San Francisco, CA 94105 | +1-415-555-0188.
+
+    '
+- doc_id: D25-FG-05
+  doc_type: formula_sheet
+  title: Master Formula — SKU-SHM-930 Clarifying Scalp Shampoo
+  date: '2025-02-15'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_shm_930_formula_sheet.txt
+  sku: SKU-SHM-930
+  lot_number: null
+  content: 'Master Formula — SKU-SHM-930 Clarifying Scalp Shampoo
+
+    SKU: SKU-SHM-930 | Date: 2025-02-15
+
+    Batch 1000 kg: Aqua 75%, Sodium Laureth Sulfate 14%, Cocamidopropyl Betaine 6%, Salicylic Acid (DLOT-SA-2409)
+    1.5%, DMDM Hydantoin (DLOT-DM-2501) 0.4%.
+
+    '
+- doc_id: D25-FG-06
+  doc_type: label_draft
+  title: EU Bottle Artwork — SKU-SHM-930 Clarifying Scalp Shampoo
+  date: '2025-02-18'
+  status: ACTIVE
+  folder: labels
+  filename: sku_shm_930_label_draft.txt
+  sku: SKU-SHM-930
+  lot_number: null
+  content: 'EU Bottle Artwork — SKU-SHM-930 Clarifying Scalp Shampoo
+
+    SKU: SKU-SHM-930 | Date: 2025-02-18
+
+    CLARIFYING SCALP SHAMPOO 250 mL. Rinse thoroughly after shampooing. Rinse-off hair use only. RP: Maison Derma SAS, Paris.
+
+    '
+- doc_id: D25-FG-07
+  doc_type: formula_sheet
+  title: Master Formula — SKU-BAL-940 Barrier Lip Balm
+  date: '2025-05-02'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_bal_940_formula_sheet.txt
+  sku: SKU-BAL-940
+  lot_number: null
+  content: 'Master Formula — SKU-BAL-940 Barrier Lip Balm
+
+    SKU: SKU-BAL-940 | Date: 2025-05-02
+
+    Batch 150 kg: Ricinus Communis Seed Oil 60%, Beeswax 20%, Shea Butter 19%, Tocopherol 1%.
+
+    '
+- doc_id: D25-FG-08
+  doc_type: marketing_copy
+  title: E-Commerce Copy — SKU-BAL-940 Barrier Lip Balm
+  date: '2025-05-05'
+  status: ACTIVE
+  folder: marketing
+  filename: sku_bal_940_marketing_copy.txt
+  sku: SKU-BAL-940
+  lot_number: null
+  content: 'E-Commerce Copy — SKU-BAL-940 Barrier Lip Balm
+
+    SKU: SKU-BAL-940 | Date: 2025-05-05
+
+    Nourishes dry lips and leaves a soft, glossy cushion feel.
+
+    '
+- doc_id: D25-FG-09
+  doc_type: formula_sheet
+  title: Master Formula — SKU-GEL-950 Hydrating Aqua Gel
+  date: '2025-04-17'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_gel_950_formula_sheet.txt
+  sku: SKU-GEL-950
+  lot_number: null
+  content: 'Master Formula — SKU-GEL-950 Hydrating Aqua Gel
+
+    SKU: SKU-GEL-950 | Date: 2025-04-17
+
+    Batch 400 kg: Aqua 84%, Glycerin 8%, Niacinamide (DLOT-NI-2509) 5%, Carbopol-U21 0.5%, Sodium Benzoate (DLOT-SB-2508)
+    0.4%.
+
+    '
+- doc_id: D25-FG-10
+  doc_type: marketing_copy
+  title: E-Commerce Copy — SKU-GEL-950 Hydrating Aqua Gel
+  date: '2025-04-20'
+  status: ACTIVE
+  folder: marketing
+  filename: sku_gel_950_marketing_copy.txt
+  sku: SKU-GEL-950
+  lot_number: null
+  content: 'E-Commerce Copy — SKU-GEL-950 Hydrating Aqua Gel
+
+    SKU: SKU-GEL-950 | Date: 2025-04-20
+
+    Weightless daily hydration that visibly refreshes dull skin.
+
+    '
+supplier_catalog:
+- trade_name: EmulSilk-200
+  vendor: OlivoChem Italia
+  vendor_code: OC-ES200
+  notes: Self-emulsifying olive-derived non-ionic emulsifier.
+  components:
+  - name: Cetearyl Olivate
+    percentage_w_w: 60.0
+  - name: Sorbitan Olivate
+    percentage_w_w: 40.0
+- trade_name: HydraGel-Base
+  vendor: PolymerLabs EU
+  vendor_code: PL-HG10
+  notes: Pre-neutralized humectant gel base.
+  components:
+  - name: Aqua
+    cas: 7732-18-5
+    percentage_w_w: 85.0
+  - name: Glycerin
+    cas: 56-81-5
+    percentage_w_w: 12.0
+  - name: Sodium Polyacrylate
+    percentage_w_w: 3.0
+- trade_name: BotaniLipid-88
+  vendor: MedLipids S.L.
+  vendor_code: ML-BL88
+  notes: Natural triglyceride-squalane emollient blend.
+  components:
+  - name: Caprylic/Capric Triglyceride
+    percentage_w_w: 70.0
+  - name: Squalane
+    cas: 111-01-3
+    percentage_w_w: 29.5
+  - name: Tocopherol
+    percentage_w_w: 0.5
+- trade_name: CeramideComplex-3
+  vendor: DermLipid AG
+  vendor_code: DL-CC3
+  notes: Skin-identical ceramide emulsion concentrate.
+  components:
+  - name: Ceramide NP
+    percentage_w_w: 2.0
+  - name: Cholesterol
+    percentage_w_w: 1.0
+  - name: Phytosphingosine
+    percentage_w_w: 0.5
+  - name: Aqua
+    cas: 7732-18-5
+    percentage_w_w: 96.5
+- trade_name: SoothAloe-10X
+  vendor: FloraActives USA Inc.
+  vendor_code: FA-SA10
+  notes: Preserved 10x aloe concentrate (preservative-free glycol base).
+  components:
+  - name: Aloe Barbadensis Leaf Juice
+    percentage_w_w: 50.0
+  - name: Propanediol
+    cas: 504-63-2
+    percentage_w_w: 50.0

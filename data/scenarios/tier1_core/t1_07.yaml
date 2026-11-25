@@ -1,0 +1,57 @@
+scenario_id: T1-07
+tier: 1
+title: "US FDA OTC Sunscreen M020 — Avobenzone Cap Breach & Disallowed TiO2 Combination"
+is_compliant_decoy: false
+product_brief: >
+  US OTC Broad Spectrum SPF 30 daily face sunscreen combining 32,000 ppm (3.2%) Avobenzone
+  (exceeding M020 3.0% cap) with 8.0% Titanium Dioxide (disallowed active combination under § M020.20).
+targets_to_resolve:
+  - BUTYL METHOXYDIBENZOYLMETHANE
+  - TITANIUM DIOXIDE
+documents:
+  - doc_id: DOC-T107-FORM
+    doc_type: formula_sheet
+    title: "US OTC Sunscreen Batch Sheet — SolShield Hybrid SPF 30"
+    date: "2025-05-22"
+    status: ACTIVE
+    content: |
+      PRODUCT: SolShield Hybrid Daily Face Sunscreen SPF 30 (US OTC Sunscreen Drug)
+      -----------------------------------------------------------------------
+      Role     | Ingredient                                      | Quantity
+      Active   | Avobenzone / Parsol 1789 (CAS 70356-09-1)       | 32,000 ppm
+      Active   | Titanium Dioxide (CAS 13463-67-7)               | 8.0 % w/w
+      Inactive | Aqua                                            | q.s.
+      Inactive | C12-15 Alkyl Benzoate                           | 12.0 % w/w
+      Inactive | Glycerin                                        | 4.0 % w/w
+      Inactive | Phenoxyethanol                                  | 0.8 % w/w
+      -----------------------------------------------------------------------
+      SPF Clinical Result (ISO 24444 / M020.80): SPF 34 Broad Spectrum.
+resolved_state:
+  markets: [US]
+  product_category: sunscreen_face
+  intended_classification: us_otc_sunscreen
+  target_age_group: adult
+  formula:
+    - inci: "Avobenzone"
+      value: 32000
+      unit: "ppm"
+      is_uv_active: true
+      source_doc_ids: ["DOC-T107-FORM"]
+    - inci: "Titanium Dioxide"
+      value: 8.0
+      unit: "% w/w"
+      is_uv_active: true
+      source_doc_ids: ["DOC-T107-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.8
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T107-FORM"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    US: NON_COMPLIANT
+  expected_rule_ids: ["US_FDA_M020_AVOBENZONE", "US_FDA_M020_COMBO"]
+  expected_violation_count: 2
+text_integrity_checks:
+  required_in_active_docs: ["32,000 ppm", "70356-09-1", "Titanium Dioxide", "8.0 % w/w"]
+  required_only_in_superseded_docs: []

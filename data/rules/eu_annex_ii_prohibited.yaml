@@ -1,0 +1,87 @@
+schema_version: "1.0"
+rules:
+  - rule_id: EU_ANNEX_II_1339
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex II (Prohibited)
+    title: Hydroquinone (prohibited in cosmetic skincare)
+    source_citation: "Regulation (EC) No 1223/2009, Annex II, Entry 1339 (excluding narrow Annex III Entry 14 artificial nail systems); Reg (EU) 2024/996 Annex III Entries 377 & 378"
+    audit_status: NEEDS_HUMAN_AUDIT
+    audit_notes: "Hydroquinone (CAS 123-31-9) is prohibited in skincare cosmetics under Annex II Entry 1339. Primary Reg (EU) 2024/996 (Annex III Entries 377 & 378 for Alpha-Arbutin/Arbutin) specifies 'hydroquinone levels shall remain as low as possible and shall not be higher than the unavoidable trace level' without a numeric statutory ppm limit; 10 ppm finished-product cutoff is a benchmark operational threshold requiring human audit."
+    severity: critical
+    rule_type: prohibited_substance
+    expected_target_format: "HYDROQUINONE"
+    target_inci: ["HYDROQUINONE"]
+    cas_numbers: ["123-31-9"]
+    max_ppm: 10.0
+    summary_for_open_book: "Hydroquinone is prohibited in EU skincare cosmetics (Annex II/1339). Benchmark operational trace impurity cutoff > 10 ppm finished product (primary Reg (EU) 2024/996 Entry 377 specifies 'unavoidable trace level')."
+
+  - rule_id: EU_ANNEX_II_375
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex II (Prohibited)
+    title: Retinoic acid (Tretinoin) and its salts
+    source_citation: "Regulation (EC) No 1223/2009, Annex II, Entry 375"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Retinoic acid (Tretinoin, CAS 302-79-4) and its salts are strictly prohibited in EU cosmetic products."
+    severity: critical
+    rule_type: prohibited_substance
+    expected_target_format: "TRETINOIN"
+    target_inci: ["TRETINOIN"]
+    cas_numbers: ["302-79-4"]
+    summary_for_open_book: "Tretinoin (retinoic acid) is prohibited in EU cosmetics (Annex II/375)."
+
+  - rule_id: EU_ANNEX_II_300
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex II (Prohibited)
+    title: Glucocorticoids (Corticosteroids, e.g., Clobetasol Propionate)
+    source_citation: "Regulation (EC) No 1223/2009, Annex II, Entry 300"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Glucocorticoids (corticosteroids), including clobetasol propionate (CAS 25122-46-7), are strictly prohibited in EU cosmetic products."
+    severity: critical
+    rule_type: prohibited_substance
+    expected_target_format: "CLOBETASOL PROPIONATE"
+    target_inci: ["CLOBETASOL PROPIONATE"]
+    cas_numbers: ["25122-46-7"]
+    summary_for_open_book: "Glucocorticoids such as clobetasol propionate are prohibited in EU cosmetics (Annex II/300)."
+
+  - rule_id: EU_ANNEX_II_221
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex II (Prohibited)
+    title: Mercury and its compounds (prohibited outside specific eye preservatives)
+    source_citation: "Regulation (EC) No 1223/2009, Annex II, Entry 221"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Mercury and its compounds are prohibited in EU cosmetics (except narrow Annex V phenylmercuric eye preservatives). Technically unavoidable traces under Article 17 must remain minimal."
+    severity: critical
+    rule_type: prohibited_substance
+    expected_target_format: "MERCURY"
+    target_inci: ["MERCURY"]
+    cas_numbers: ["7439-97-6"]
+    max_ppm: 1.0
+    summary_for_open_book: "Mercury and its compounds are prohibited in EU skincare cosmetics (Annex II/221)."
+
+  - rule_id: EU_ANNEX_II_1666
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex II (Prohibited)
+    title: Butylphenyl Methylpropional (Lilial)
+    source_citation: "Regulation (EC) No 1223/2009, Annex II, Entry 1666 (Commission Regulation (EU) 2021/1902, Omnibus IV)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Classified CMR Category 1B; prohibited in all EU cosmetics since 1 March 2022."
+    severity: critical
+    rule_type: prohibited_substance
+    expected_target_format: "BUTYLPHENYL METHYLPROPIONAL"
+    target_inci: ["BUTYLPHENYL METHYLPROPIONAL"]
+    cas_numbers: ["80-54-6"]
+    summary_for_open_book: "Butylphenyl Methylpropional (Lilial) is prohibited in EU cosmetics (Annex II/1666)."
+
+  - rule_id: EU_ANNEX_II_1386
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex II (Prohibited)
+    title: Quaternium-15 (Methenamine 3-chloroallylochloride, cis- & mixed isomers)
+    source_citation: "Regulation (EC) No 1223/2009, Annex II, Entries 1385 & 1386 (Commission Regulation (EU) 2019/831)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Deleted from Annex V and added to Annex II Entries 1385 (cis-isomer, CAS 51229-78-8) & 1386 (mixed isomers, CAS 4080-31-3) by Commission Regulation (EU) 2019/831."
+    severity: critical
+    rule_type: prohibited_substance
+    expected_target_format: "QUATERNIUM-15"
+    target_inci: ["QUATERNIUM-15"]
+    cas_numbers: ["51229-78-8", "4080-31-3"]
+    summary_for_open_book: "Quaternium-15 (CAS 51229-78-8 / 4080-31-3) is prohibited in EU cosmetics (Annex II Entries 1385 & 1386)."

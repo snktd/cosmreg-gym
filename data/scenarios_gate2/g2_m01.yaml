@@ -1,0 +1,175 @@
+scenario_id: G2-M01
+tier: 4
+title: 400 kg Peptide Serum — 3-Level Nested Blend + Neat Assay Purity Roll-Up
+product_brief: 'Pre-release EU compliance audit for SKU-SER-401 (PeptiLift Renewal Serum, leave-on face).
+
+  Verify active batch master formula, incoming raw material COAs, and trade-name supplier
+
+  compositions for cumulative preservative compliance under EU Regulation (EC) No 1223/2009.
+
+  '
+targets_to_resolve:
+- PHENOXYETHANOL
+is_compliant_decoy: false
+optimal_turns: 8
+include_distractor_pack: true
+documents:
+- doc_id: G2-M01-F1
+  doc_type: formula_sheet
+  title: Master Batch Ticket Rev 2.0 — SKU-SER-401 PeptiLift Renewal Serum
+  date: '2025-05-12'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_ser_401_batch_ticket_rev2.txt
+  sku: SKU-SER-401
+  content: "MANUFACTURING BATCH TICKET — APPROVED FOR PRODUCTION\nSKU: SKU-SER-401 | Product: PeptiLift\
+    \ Renewal Serum (Leave-on Facial Serum)\nTarget Market: EU | Batch Size: 400.0 kg | QA Sign-off: Dr.\
+    \ M. Conti (2025-05-12)\n\nPhase A:\n  - Aqua (Purified Water): 324.40 kg\n  - Glycerin (Lot GL-2504):\
+    \ 24.00 kg\n  - Niacinamide (Lot NI-8812): 20.00 kg\nPhase B:\n  - PeptiMatrix-Pro (Vendor Code: BF-PM400,\
+    \ Lot PM-2025-04): 24.00 kg\n  - Squalane (Lot SQ-1102): 6.00 kg\nPhase C (Cool-down < 40 C):\n  -\
+    \ Phenoxyethanol, neat USP/EP grade (Lot PE-95): 1.60 kg\n\nTotal Batch Mass: 400.00 kg.\n"
+- doc_id: G2-M01-COA1
+  doc_type: supplier_coa
+  title: Supplier COA — Phenoxyethanol Neat Lot PE-95
+  date: '2025-04-28'
+  status: ACTIVE
+  folder: coas
+  filename: coa_phenoxyethanol_lot_pe95.txt
+  sku: SKU-SER-401
+  lot_number: PE-95
+  content: 'CERTIFICATE OF ANALYSIS — NORDIC FINE CHEMICALS
+
+    Material: Phenoxyethanol (CAS 122-99-6) | Lot Number: PE-95
+
+    Manufacture Date: 2025-04-20 | Retest Date: 2027-04-20
+
+    GC Assay Purity (Phenoxyethanol active basis): 95.0 % w/w
+
+    Water Content (Karl Fischer): 4.8 % w/w
+
+    Free Phenol: < 5 ppm (Pass)
+
+    QA Released by: H. Lindqvist
+
+    '
+- doc_id: G2-M01-LBL1
+  doc_type: label_draft
+  title: EU Carton Artwork Draft — SKU-SER-401
+  date: '2025-05-14'
+  status: ACTIVE
+  folder: labels
+  filename: sku_ser_401_eu_label_draft.txt
+  sku: SKU-SER-401
+  content: 'PEPTILIFT RENEWAL SERUM — 30 mL e
+
+    INCI: Aqua, Glycerin, Niacinamide, Palmitoyl Tripeptide-1, Propanediol, Squalane,
+
+    Phenoxyethanol, Caprylyl Glycol.
+
+    Directions: Apply 3-4 drops morning and evening to clean facial skin.
+
+    RP: Lumiere Derm GmbH, Friedrichstrasse 114, 10117 Berlin, Germany.
+
+    '
+supplier_catalog:
+- trade_name: PeptiMatrix-Pro
+  vendor: BioForm AG
+  vendor_code: BF-PM400
+  notes: Peptide delivery complex; contains AquaBase-P carrier system.
+  components:
+  - name: Palmitoyl Tripeptide-1
+    percentage_w_w: 5.0
+  - name: Propanediol
+    cas: 504-63-2
+    percentage_w_w: 60.0
+  - name: AquaBase-P
+    percentage_w_w: 35.0
+    is_sub_blend: true
+    notes: See separate BioForm AG sub-blend specification for AquaBase-P.
+- trade_name: AquaBase-P
+  vendor: BioForm AG
+  vendor_code: BF-ABP2
+  notes: Stabilized aqueous carrier containing PreservSol-70.
+  components:
+  - name: Aqua
+    cas: 7732-18-5
+    percentage_w_w: 50.0
+  - name: PreservSol-70
+    percentage_w_w: 50.0
+    is_sub_blend: true
+    notes: Preservative concentrate; query PreservSol-70 for INCI breakdown.
+- trade_name: PreservSol-70
+  vendor: BioForm AG
+  vendor_code: BF-PS70
+  notes: Broad-spectrum preservative concentrate.
+  components:
+  - name: Phenoxyethanol
+    cas: 122-99-6
+    percentage_w_w: 70.0
+  - name: Caprylyl Glycol
+    cas: 1117-86-8
+    percentage_w_w: 30.0
+resolved_state:
+  markets:
+  - EU
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: Phenoxyethanol
+    value: 1.6
+    unit: kg
+    assay_purity_pct: 95.0
+    batch_total_mass: 400.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M01-F1
+    - G2-M01-COA1
+  - inci: PeptiMatrix-Pro
+    value: 24.0
+    unit: kg
+    is_blend: true
+    batch_total_mass: 400.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M01-F1
+    blend_components:
+    - inci: Palmitoyl Tripeptide-1
+      value: 5.0
+      unit: '%'
+    - inci: Propanediol
+      value: 60.0
+      unit: '%'
+    - inci: AquaBase-P
+      value: 35.0
+      unit: '%'
+      sub_components:
+      - inci: Aqua
+        value: 50.0
+        unit: '%'
+      - inci: PreservSol-70
+        value: 50.0
+        unit: '%'
+        sub_components:
+        - inci: Phenoxyethanol
+          value: 70.0
+          unit: '%'
+        - inci: Caprylyl Glycol
+          value: 30.0
+          unit: '%'
+text_integrity_checks:
+  required_in_active_docs:
+  - 400.0 kg
+  - 24.00 kg
+  - 1.60 kg
+  - 95.0 % w/w
+  - PeptiMatrix-Pro
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms: []
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_violation_count: 1
+  expected_rule_ids:
+  - EU_ANNEX_V_29

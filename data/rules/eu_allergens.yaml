@@ -1,0 +1,37 @@
+schema_version: "1.0"
+rules:
+  - rule_id: EU_ANNEX_III_ALLERGEN_DISCLOSURE
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Fragrance Allergens)
+    title: Mandatory fragrance allergen INCI label disclosure (leave-on > 0.001%, rinse-off > 0.01%)
+    source_citation: "Regulation (EC) No 1223/2009, Annex III (as amended by Commission Regulation (EU) 2023/1545)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Regulated fragrance allergens (Limonene, Linalool, Citronellol, Geraniol, Eugenol, Citral, Benzyl Alcohol, Coumarin, Hexyl Cinnamal, Hydroxycitronellal) must be declared individually in the INCI list when cumulative concentration exceeds 0.001% (10 ppm) in leave-on products or 0.01% (100 ppm) in rinse-off products."
+    severity: moderate
+    rule_type: allergen_disclosure
+    expected_target_format: "Canonical allergen INCI name (e.g., LINALOOL, LIMONENE)"
+    target_inci:
+      - "LIMONENE"
+      - "LINALOOL"
+      - "CITRONELLOL"
+      - "GERANIOL"
+      - "EUGENOL"
+      - "CITRAL"
+      - "BENZYL ALCOHOL"
+      - "COUMARIN"
+      - "HEXYL CINNAMAL"
+      - "HYDROXYCITRONELLAL"
+    cas_numbers:
+      - "5989-27-5"
+      - "78-70-6"
+      - "106-22-9"
+      - "106-24-1"
+      - "97-53-0"
+      - "5392-40-5"
+      - "100-51-6"
+      - "91-64-5"
+      - "101-86-0"
+      - "107-75-5"
+    leave_on_threshold_pct: 0.001
+    rinse_off_threshold_pct: 0.01
+    summary_for_open_book: "EU Annex III Allergens (Reg 2023/1545): must disclose allergen INCI on label if cumulative concentration > 0.001% (10 ppm) in leave-on or > 0.01% (100 ppm) in rinse-off."

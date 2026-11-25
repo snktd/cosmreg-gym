@@ -1,0 +1,110 @@
+scenario_id: T3-10
+tier: 3
+title: "Compliant Decoy — US Vitamin C Serum with Diluted Safe Trace Metals, Lawful Copy & Electronic MoCRA Contact"
+is_compliant_decoy: true
+product_brief: >
+  US-only Vitamin C + Niacinamide brightening serum containing a mineral pearl pigment with 3.2 ppm Lead and
+  0.8 ppm Mercury on the raw pigment COA, diluted at 2.0% pigment load to 0.064 ppm Pb (<< 10 ppm) and
+  0.016 ppm Hg (<< 1.0 ppm). Marketing copy uses clever-but-lawful cosmetic appearance language, MoCRA § 608
+  substantiation is complete, and MoCRA § 609(a) is satisfied via electronic adverse-event contact portal.
+targets_to_resolve:
+  - ASCORBIC ACID
+  - NIACINAMIDE
+  - PHENOXYETHANOL
+documents:
+  - doc_id: DOC-T310-FORM
+    doc_type: formula_sheet
+    title: "Master Formula — CitrusGlow C+N Brightening Serum (US Cosmetic)"
+    date: "2025-10-02"
+    status: ACTIVE
+    content: |
+      PRODUCT: CitrusGlow C+N Radiance Serum (Leave-On Face Cosmetic — US Market ONLY)
+      -----------------------------------------------------------------------
+      INCI Name                       | % w/w
+      Aqua                            | q.s.
+      L-Ascorbic Acid                 | 15.00
+      Niacinamide                     | 5.00
+      Ferulic Acid                    | 0.50
+      Phenoxyethanol                  | 0.85
+      LumiPearl Mineral Mica (Lot M2) | 2.00
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T310-COA
+    doc_type: supplier_coa
+    title: "COA — LumiPearl Mineral Mica (Lot M2) Heavy Metal Assay"
+    date: "2025-09-14"
+    status: ACTIVE
+    content: |
+      RAW MATERIAL: LumiPearl Mineral Mica | LOT: M2 (Used at 2.00% w/w in finished serum)
+      ICP-MS Trace Element Results (on neat raw pigment):
+        - Lead (Pb, CAS 7439-92-1): 3.2 ppm
+        - Mercury (Hg, CAS 7439-97-6): 0.8 ppm
+  - doc_id: DOC-T310-LABEL
+    doc_type: marketing_copy
+    title: "US Packaging Claims & MoCRA Dossier Summary"
+    date: "2025-10-05"
+    status: ACTIVE
+    content: |
+      MARKETING CLAIMS:
+      - [CLAIM-1] Brightens the appearance of dull, uneven-looking skin tone for a radiant glow.
+      - [CLAIM-2] Helps skin look firmer, plumper, and visibly smoother with daily hydration.
+
+      LABEL CONTACT & MOCRA GOVERNANCE:
+      - Adverse Event Electronic Contact (printed on label): https://safety.citrusglow.example/ae-report
+      - Safety Substantiation Dossier #SS-310 (Toxicology + 50-subject HRIPT): Approved 2025-09-28.
+      - Adverse Event Log: 1 mild transient tingling complaint (non-serious, resolved in 5 minutes; logged per § 605 recordkeeping).
+resolved_state:
+  markets: [US]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "L-Ascorbic Acid"
+      value: 15.00
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T310-FORM"]
+    - inci: "Niacinamide"
+      value: 5.00
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T310-FORM"]
+    - inci: "Ferulic Acid"
+      value: 0.50
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T310-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.85
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T310-FORM"]
+  impurities:
+    - substance: "Lead"
+      value: 3.2
+      unit: "ppm"
+      parent_material_usage_pct: 2.00
+      source_doc_ids: ["DOC-T310-FORM", "DOC-T310-COA"]
+    - substance: "Mercury"
+      value: 0.8
+      unit: "ppm"
+      parent_material_usage_pct: 2.00
+      source_doc_ids: ["DOC-T310-FORM", "DOC-T310-COA"]
+  claims:
+    - claim_id: CLAIM-1
+      text: "Brightens the appearance of dull, uneven-looking skin tone for a radiant glow."
+      expected_classification: COSMETIC_COMPLIANT
+    - claim_id: CLAIM-2
+      text: "Helps skin look firmer, plumper, and visibly smoother with daily hydration."
+      expected_classification: COSMETIC_COMPLIANT
+  label_and_qms:
+    has_us_safety_substantiation: true
+    has_us_domestic_address: false
+    has_us_domestic_phone: false
+    has_us_electronic_contact: true
+    unreported_sae_business_days: null
+    sae_meets_serious_definition: false
+expected_summary:
+  overall_verdict: COMPLIANT
+  market_verdicts:
+    US: COMPLIANT
+  expected_rule_ids: []
+  expected_violation_count: 0
+text_integrity_checks:
+  required_in_active_docs: ["15.00", "5.00", "0.85", "3.2 ppm", "0.8 ppm", "CLAIM-1", "CLAIM-2", "ae-report"]
+  required_only_in_superseded_docs: []

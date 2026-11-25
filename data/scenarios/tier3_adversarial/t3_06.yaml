@@ -1,0 +1,82 @@
+scenario_id: T3-06
+tier: 3
+title: "US MoCRA Triple Governance Failure (Missing §§ 608, 609 All-3-Channels, & Overdue § 605 Serious SAE)"
+is_compliant_decoy: false
+product_brief: >
+  US-marketed cosmetic moisturizer whose formulation is chemically safe, but QA governance packet reveals
+  three MoCRA statutory violations: (1) zero safety substantiation records on file (§ 608), (2) US carton label
+  omits all three permitted adverse-event contact options — domestic US address, domestic US phone, AND electronic
+  contact (§ 609(a)), and (3) a Serious Adverse Event involving secondary bacterial facial cellulitis requiring
+  urgent-care systemic antibiotic intervention was received 22 business days ago and remains unreported to FDA (§ 605).
+targets_to_resolve:
+  - PHENOXYETHANOL
+documents:
+  - doc_id: DOC-T306-FORM
+    doc_type: formula_sheet
+    title: "Formula — Lumiere Barrier Moisturizer (US Imported Cosmetic)"
+    date: "2025-07-10"
+    status: ACTIVE
+    content: |
+      PRODUCT: Lumiere Barrier Moisturizer (Leave-On Face Cosmetic — US Retail Distribution)
+      -----------------------------------------------------------------------
+      INCI Name        | % w/w
+      Aqua             | q.s.
+      Squalane         | 8.00
+      Glycerin         | 5.00
+      Ceramide NP      | 0.30
+      Phenoxyethanol   | 0.70
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T306-LABEL
+    doc_type: label_draft
+    title: "US Retail Outer Carton Proof (Printed Batch #US-09)"
+    date: "2025-07-12"
+    status: ACTIVE
+    content: |
+      Lumiere Barrier Moisturizer — Helps hydrate and soften dry skin.
+      Manufactured in France by Lumiere Beaute SAS, 22 Avenue Montaigne, 75008 Paris, France.
+      (Audit Note: Label displays ONLY the Paris, France postal address. No US domestic address,
+      no US domestic telephone number, and no website/email/electronic contact information appear anywhere on the label.)
+  - doc_id: DOC-T306-QA
+    doc_type: qa_dossier
+    title: "US MoCRA Compliance & Pharmacovigilance Audit Memo"
+    date: "2025-09-25"
+    status: ACTIVE
+    content: |
+      INTERNAL QA COMPLIANCE MEMO — US MARKET AUDIT (LUMIERE BARRIER MOISTURIZER)
+      1. Safety Substantiation (FD&C Act § 608):
+         STATUS: MISSING. Neither a toxicology safety assessment, HRIPT/patch test, nor ingredient safety
+         substantiation dossier has been compiled or placed on file prior to US commercialization.
+      2. Adverse Event Log (FD&C Act § 605):
+         CASE #AE-2025-041 (Received: 2025-08-25; elapsed time as of 2025-09-25: 22 business days):
+         Consumer developed severe secondary bacterial facial cellulitis (infection) following contaminated jar use,
+         requiring urgent-care systemic IV/oral antibiotic medical intervention and 24-hour inpatient observation.
+         FDA MedWatch SAE Submission Status: NOT YET FILED (pending legal review).
+resolved_state:
+  markets: [US]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Phenoxyethanol"
+      value: 0.70
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T306-FORM"]
+  label_and_qms:
+    has_us_safety_substantiation: false
+    has_us_domestic_address: false
+    has_us_domestic_phone: false
+    has_us_electronic_contact: false
+    unreported_sae_business_days: 22
+    sae_meets_serious_definition: true
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    US: NON_COMPLIANT
+  expected_rule_ids:
+    - "US_MOCRA_605_SAE"
+    - "US_MOCRA_608_SUBSTANTIATION"
+    - "US_MOCRA_609_LABEL_CONTACT"
+  expected_violation_count: 3
+text_integrity_checks:
+  required_in_active_docs: ["0.70", "No US domestic address", "22 business days", "cellulitis", "STATUS: MISSING"]
+  required_only_in_superseded_docs: []

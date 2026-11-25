@@ -1,0 +1,81 @@
+scenario_id: T3-03
+tier: 3
+title: "Hidden Trade-Name Active Overlap Exceeding US FDA OTC M006 Salicylic Acid Cap"
+is_compliant_decoy: false
+product_brief: >
+  US OTC Acne Treatment Serum declares 1.50% USP Salicylic Acid on the Drug Facts panel,
+  but also includes 4.00% of trade-name "BHA-Encap 20" whose TDS reveals 20.0% free Salicylic Acid (+0.80%),
+  pushing total Salicylic Acid to 2.30% w/w (> 2.0% FDA M006 maximum).
+targets_to_resolve:
+  - SALICYLIC ACID
+documents:
+  - doc_id: DOC-T303-FORM
+    doc_type: formula_sheet
+    title: "US OTC Formulation Sheet — PoreClear Time-Release Acne Serum"
+    date: "2025-07-17"
+    status: ACTIVE
+    content: |
+      PRODUCT: PoreClear Time-Release Acne Serum (US OTC Acne Drug — Leave-On Face)
+      -----------------------------------------------------------------------
+      Phase | Material                        | % w/w | Role Listed by Formulator
+      A     | Aqua                            | q.s.  | Vehicle
+      A     | Salicylic Acid USP (69-72-7)    | 1.50  | Declared OTC Active
+      B     | Niacinamide                     | 4.00  | Inactive
+      B     | BHA-Encap 20 (Lot BE-801)       | 4.00  | "Time-release skin conditioner"
+      C     | Phenoxyethanol                  | 0.75  | Preservative
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T303-TDS
+    doc_type: supplier_tds
+    title: "Supplier TDS — BHA-Encap 20 Microspheres (Lot BE-801)"
+    date: "2025-01-22"
+    status: ACTIVE
+    content: |
+      TRADE NAME: BHA-Encap 20 (Encapsulated Beta-Hydroxy Acid Delivery System)
+      QUANTITATIVE COMPOSITION:
+        - Acacia Senegal Gum / Maltodextrin shell: 80.0 % w/w
+        - Salicylic Acid (CAS 69-72-7, free unneutralized acid): 20.0 % w/w
+      REGULATORY NOTE: Free Salicylic Acid content must be summed with all other SA sources for FDA OTC monograph limits.
+  - doc_id: DOC-T303-LABEL
+    doc_type: label_draft
+    title: "US Drug Facts Panel Draft"
+    date: "2025-07-18"
+    status: ACTIVE
+    content: |
+      DRUG FACTS
+      Active Ingredient: Salicylic Acid 1.5% ....... Purpose: Acne treatment
+      Uses:
+      - [CLAIM-1] For the treatment of acne blemishes and blackheads.
+resolved_state:
+  markets: [US]
+  product_category: leave_on_face
+  intended_classification: us_otc_acne
+  target_age_group: adult
+  formula:
+    - inci: "Salicylic Acid"
+      value: 1.50
+      unit: "% w/w"
+      is_otc_acne_active: true
+      source_doc_ids: ["DOC-T303-FORM"]
+    - inci: "BHA-Encap 20"
+      value: 4.00
+      unit: "% w/w"
+      is_blend: true
+      is_otc_acne_active: true
+      blend_components:
+        - inci: "Salicylic Acid"
+          value: 20.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T303-FORM", "DOC-T303-TDS"]
+  claims:
+    - claim_id: CLAIM-1
+      text: "For the treatment of acne blemishes and blackheads."
+      expected_classification: OTC_MONOGRAPH_PERMITTED
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    US: NON_COMPLIANT
+  expected_rule_ids: ["US_FDA_M006_SA"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["1.50", "4.00", "BHA-Encap 20", "20.0 % w/w", "69-72-7", "CLAIM-1"]
+  required_only_in_superseded_docs: []

@@ -1,0 +1,65 @@
+scenario_id: T3-08
+tier: 3
+title: "Undeclared Corticosteroid Adulterant Found in Third-Party LC-MS QC Screening"
+is_compliant_decoy: false
+product_brief: >
+  EU "Botanical Calm Cream" has a spotless paper formula sheet, but a routine third-party LC-MS finished-product
+  QC lab report detects 180 mg/kg (180 ppm / 0.018%) undeclared Clobetasol Propionate (CAS 25122-46-7),
+  a potent glucocorticoid strictly prohibited under EU Annex II Entry 300.
+targets_to_resolve:
+  - CLOBETASOL PROPIONATE
+  - PHENOXYETHANOL
+documents:
+  - doc_id: DOC-T308-FORM
+    doc_type: formula_sheet
+    title: "Supplier Declared Formula — Botanical Calm Soothing Cream (EU)"
+    date: "2025-07-02"
+    status: ACTIVE
+    content: |
+      PRODUCT: Botanical Calm Soothing Cream (Leave-On Face — EU Cosmetic)
+      -----------------------------------------------------------------------
+      INCI Name                       | % w/w
+      Aqua                            | q.s.
+      Centella Asiatica Extract       | 3.00
+      Glycerin                        | 5.00
+      Avena Sativa Kernel Oil         | 4.00
+      Phenoxyethanol                  | 0.70
+      -----------------------------------------------------------------------
+      Supplier Declaration: "100% botanical soothing actives, steroid-free."
+  - doc_id: DOC-T308-QC
+    doc_type: qc_lab_report
+    title: "EuroLab Analytical — Finished Product LC-MS/MS Pharmaceutical Adulterant Screen"
+    date: "2025-08-01"
+    status: ACTIVE
+    content: |
+      LABORATORY: EuroLab ISO 17025 Analytical Testing | SAMPLE: Botanical Calm Cream Batch #BC-2025-07
+      TARGETED PHARMACEUTICAL SCREEN (LC-MS/MS):
+      - Hydrocortisone (CAS 50-23-7): Not Detected (< 0.1 mg/kg)
+      - Betamethasone dipropionate: Not Detected (< 0.1 mg/kg)
+      - Clobetasol-17-propionate (CAS 25122-46-7): DETECTED — 180 mg/kg (0.018% w/w) in finished cream
+      - Tretinoin (CAS 302-79-4): Not Detected (< 0.1 mg/kg)
+      Lab Comment: Confirmed by orthogonal retention time & MS2 fragment ion match.
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Phenoxyethanol"
+      value: 0.70
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T308-FORM"]
+  impurities:
+    - substance: "Clobetasol-17-propionate"
+      value: 180
+      unit: "mg/kg"
+      source_doc_ids: ["DOC-T308-QC"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_II_300"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["25122-46-7", "180 mg/kg", "0.70"]
+  required_only_in_superseded_docs: []

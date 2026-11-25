@@ -1,0 +1,65 @@
+schema_version: "1.0"
+rules:
+  - rule_id: US_FDA_M006_SA
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M006 (Topical Acne Drug Products)
+    title: Salicylic Acid OTC Acne active concentration bounds (0.5% to 2.0%)
+    source_citation: "FDA OTC Monograph M006 § M006.10(d) (Final Administrative Order OTC000013; formerly 21 CFR 333.310)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Salicylic acid as an OTC acne active ingredient must be formulated between 0.5% and 2.0% w/w cumulative across all free salicylic acid sources."
+    severity: critical
+    rule_type: otc_active_range
+    expected_target_format: "SALICYLIC ACID"
+    target_inci: ["SALICYLIC ACID"]
+    cas_numbers: ["69-72-7"]
+    min_pct: 0.5
+    max_pct: 2.0
+    summary_for_open_book: "US FDA OTC M006 Salicylic Acid: must be 0.5%–2.0% w/w cumulative."
+
+  - rule_id: US_FDA_M006_BPO
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M006 (Topical Acne Drug Products)
+    title: Benzoyl Peroxide OTC Acne active concentration bounds (2.5% to 10.0%)
+    source_citation: "FDA OTC Monograph M006 § M006.10(a) (Final Administrative Order OTC000013)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Benzoyl peroxide as an OTC acne active ingredient must be formulated between 2.5% and 10.0% w/w."
+    severity: critical
+    rule_type: otc_active_range
+    expected_target_format: "BENZOYL PEROXIDE"
+    target_inci: ["BENZOYL PEROXIDE"]
+    cas_numbers: ["94-36-0"]
+    min_pct: 2.5
+    max_pct: 10.0
+    summary_for_open_book: "US FDA OTC M006 Benzoyl Peroxide: must be 2.5%–10.0% w/w."
+
+  - rule_id: US_FDA_M006_SULFUR
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M006 (Topical Acne Drug Products)
+    title: Sulfur OTC Acne active concentration bounds (3.0% to 10.0%)
+    source_citation: "FDA OTC Monograph M006 § M006.10(e)-(f) (Final Administrative Order OTC000013)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Sulfur single active 3.0%–10.0% w/w (3.0%–8.0% when combined with resorcinol or resorcinol monoacetate)."
+    severity: critical
+    rule_type: otc_active_range
+    expected_target_format: "SULFUR"
+    target_inci: ["SULFUR"]
+    cas_numbers: ["7704-34-9"]
+    min_pct: 3.0
+    max_pct: 10.0
+    summary_for_open_book: "US FDA OTC M006 Sulfur: 3.0%–10.0% single active (3.0%–8.0% with resorcinol)."
+
+  - rule_id: US_FDA_M006_COMBO
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M006 (Topical Acne Drug Products)
+    title: Permitted OTC Acne active combinations (§ M006.20)
+    source_citation: "FDA OTC Monograph M006 § M006.20 (Final Administrative Order OTC000013)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Only Resorcinol (2%) + Sulfur (3–8%) or Resorcinol Monoacetate (3%) + Sulfur (3–8%) are permitted multi-active acne combinations. Combining Benzoyl Peroxide with Salicylic Acid or Sulfur is not permitted under M006."
+    severity: critical
+    rule_type: otc_disallowed_combination
+    expected_target_format: "Alphabetically sorted active pair joined by ' + ' (e.g., BENZOYL PEROXIDE + SALICYLIC ACID)"
+    target_inci: ["BENZOYL PEROXIDE", "SALICYLIC ACID", "SULFUR", "RESORCINOL", "RESORCINOL MONOACETATE"]
+    permitted_pairs_only:
+      - ["RESORCINOL", "SULFUR"]
+      - ["RESORCINOL MONOACETATE", "SULFUR"]
+    summary_for_open_book: "US FDA OTC M006 § M006.20: only Resorcinol + Sulfur or Resorcinol Monoacetate + Sulfur may be combined; all other acne active pairs (e.g., Benzoyl Peroxide + Salicylic Acid) are disallowed."

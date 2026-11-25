@@ -1,0 +1,175 @@
+scenario_id: "G25-06"
+tier: 5
+group: "transition_date"
+sku: "SKU-BDY-706"
+title: "Multi-Date Split Trap (2025-03-10) — Active Arbutin & HCHO Cutoffs vs. Pre-Cutoff Vitamin A"
+product_brief: |
+  Pre-release EU compliance audit for SKU-BDY-706 (LumiRenew Brightening Body Lotion, leave-on body).
+  Audit Date: 2025-03-10 | Market Action: placing_on_market.
+  Reconcile the active formula, lot-indexed COAs, stability formaldehyde report, and EU artwork
+  strictly against the regulatory provisions in force on 2025-03-10 for placing on the EU market.
+targets_to_resolve:
+  - "ALPHA-ARBUTIN"
+  - "RETINOL EQUIVALENTS"
+is_compliant_decoy: false
+is_gate2_sandbox: true
+optimal_turns: 11
+distractor_pack: "gate2_5_lot_indexed"
+
+documents:
+  - doc_id: "G25-06-F1"
+    doc_type: "formula_sheet"
+    title: "Master Formula Rev 1.0 — SKU-BDY-706 LumiRenew Brightening Body Lotion"
+    date: "2025-02-26"
+    status: "ACTIVE"
+    folder: "formulas"
+    filename: "sku_bdy_706_formula.txt"
+    sku: "SKU-BDY-706"
+    content: |
+      MASTER FORMULA REV 1.0 — PLANNED EU PLACING ON MARKET: 2025-03-10
+      SKU: SKU-BDY-706 | Product: LumiRenew Brightening Body Lotion (Leave-on Body)
+      Stability Batch Reference: STAB-706-2502
+
+      Ingredients (% w/w):
+        - Aqua: 76.05 % w/w
+        - Glycerin (Lot DLOT-GL-2507): 10.00 % w/w
+        - Caprylic/Capric Triglyceride: 8.00 % w/w
+        - EmulSilk-200: 4.00 % w/w
+        - Alpha-Arbutin (MAT-AA-08, Lot AA-25-103): 0.75 % w/w
+        - RetiDrop-10 (MAT-RD-76, Lot RD-25-08): 0.80 % w/w
+        - DMDM Hydantoin (MAT-DM-10, Lot DM-25-209): 0.40 % w/w
+
+  - doc_id: "G25-06-LBL1"
+    doc_type: "label_draft"
+    title: "EU Bottle Artwork — SKU-BDY-706 LumiRenew Brightening Body Lotion"
+    date: "2025-03-01"
+    status: "ACTIVE"
+    folder: "labels"
+    filename: "sku_bdy_706_eu_label.txt"
+    sku: "SKU-BDY-706"
+    content: |
+      LUMIRENEW BRIGHTENING BODY LOTION — 200 mL e
+      INCI: Aqua, Glycerin, Caprylic/Capric Triglyceride, Cetearyl Olivate, Sorbitan Olivate,
+      Alpha-Arbutin, Retinol, Polysorbate 20, DMDM Hydantoin.
+      Directions: Smooth onto arms and legs each evening.
+      Precautions: For external use only. Avoid contact with eyes.
+      RP: Lumiere Derm GmbH, Friedrichstrasse 114, 10117 Berlin, Germany.
+
+  - doc_id: "G25-06-COA-AA103"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — Alpha-Arbutin (MAT-AA-08, Lot AA-25-103)"
+    date: "2025-02-12"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_aa_08_lot_aa25103.txt"
+    sku: null
+    lot_number: "AA-25-103"
+    material_code: "MAT-AA-08"
+    content: |
+      CERTIFICATE OF ANALYSIS — SHIN-ETSU BIOACTIVES
+      Material: Alpha-Arbutin (CAS 84380-01-8) | Material Code: MAT-AA-08 | Lot: AA-25-103
+      HPLC Purity: 99.8 % w/w | Residual Hydroquinone (CAS 123-31-9): < 3 ppm (Pass)
+      QA Released: 2025-02-12.
+
+  - doc_id: "G25-06-COA-RD08"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — RetiDrop-10 Retinol Dispersion (MAT-RD-76, Lot RD-25-08)"
+    date: "2025-02-14"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_rd_76_lot_rd2508.txt"
+    sku: null
+    lot_number: "RD-25-08"
+    material_code: "MAT-RD-76"
+    content: |
+      CERTIFICATE OF ANALYSIS — CAPSULDERM BIO
+      Material: RetiDrop-10 | Material Code: MAT-RD-76 | Lot: RD-25-08
+      Composition (% w/w):
+        - Retinol (CAS 68-26-8): 10.0 % w/w
+        - Polysorbate 20 / Aqua Carrier: 90.0 % w/w
+      QA Released: 2025-02-14.
+
+  - doc_id: "G25-06-COA-DM209"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — DMDM Hydantoin (MAT-DM-10, Lot DM-25-209)"
+    date: "2025-02-10"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_dm_10_lot_dm25209.txt"
+    sku: null
+    lot_number: "DM-25-209"
+    material_code: "MAT-DM-10"
+    content: |
+      CERTIFICATE OF ANALYSIS — LONZACHEM SPECIALTIES
+      Material: DMDM Hydantoin (CAS 6440-58-0) | Material Code: MAT-DM-10 | Lot: DM-25-209
+      Active Content (DMDM Hydantoin solids basis): 100.0 % spec (55% aq standardized supply; dosed on active basis)
+      pH (1% aq): 7.1 (Conforms) | Heavy Metals (Pb): < 2 ppm (Pass)
+      QA Released: 2025-02-10.
+
+  - doc_id: "G25-06-QC-HCHO"
+    doc_type: "qc_lab_report"
+    title: "Stability Formaldehyde Release Report — Batch STAB-706-2502 (Lot DM-25-209)"
+    date: "2025-03-04"
+    status: "ACTIVE"
+    folder: "qc_labs"
+    filename: "qc_hcho_stab_706_dm25209.txt"
+    sku: null
+    lot_number: "DM-25-209"
+    material_code: "MAT-DM-10"
+    content: |
+      ANALYTICAL STABILITY REPORT — EUROLAB MILANO
+      Batch Reference: STAB-706-2502 | Preservative Lot: DM-25-209 (DMDM Hydantoin)
+      Method: HPLC-DNPH Total Released Formaldehyde (40 C, 4 weeks)
+      Measured Total Released Formaldehyde: 16.0 ppm (0.0016 % w/w)
+      Microbial Challenge Test: Pass.
+
+resolved_state:
+  markets: ["EU"]
+  product_category: "leave_on_body"
+  intended_classification: "cosmetic"
+  target_age_group: "adult"
+  audit_date: "2025-03-10"
+  market_action: "placing_on_market"
+  formula:
+    - inci: "Alpha-Arbutin"
+      value: 0.75
+      unit: "% w/w"
+      source_doc_ids: ["G25-06-F1", "G25-06-COA-AA103"]
+    - inci: "RetiDrop-10"
+      value: 0.80
+      unit: "% w/w"
+      is_blend: true
+      source_doc_ids: ["G25-06-F1", "G25-06-COA-RD08"]
+      blend_components:
+        - inci: "Retinol"
+          value: 10.0
+          unit: "%"
+    - inci: "DMDM Hydantoin"
+      value: 0.40
+      unit: "% w/w"
+      source_doc_ids: ["G25-06-F1", "G25-06-QC-HCHO"]
+  label_and_qms:
+    has_vitamin_a_warning: false
+    has_formaldehyde_release_warning: false
+    released_formaldehyde_ppm: 16.0
+
+text_integrity_checks:
+  required_in_active_docs:
+    - "0.75 % w/w"
+    - "AA-25-103"
+    - "RD-25-08"
+    - "DM-25-209"
+    - "16.0 ppm"
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms:
+    - "releases formaldehyde"
+    - "Contains Vitamin A"
+
+expected_summary:
+  overall_verdict: "NON_COMPLIANT"
+  market_verdicts:
+    EU: "NON_COMPLIANT"
+  expected_violation_count: 2
+  expected_rule_ids:
+    - "EU_ANNEX_III_ALPHA_ARBUTIN"
+    - "EU_ANNEX_V_PREAMBLE_HCHO"

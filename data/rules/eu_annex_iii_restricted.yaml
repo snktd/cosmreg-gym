@@ -1,0 +1,151 @@
+schema_version: "1.0"
+rules:
+  - rule_id: EU_ANNEX_III_98
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Restricted)
+    title: Salicylic Acid (concentration caps & children under 3 prohibition)
+    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 98 (as amended by Reg (EU) 2019/1966 & Reg (EU) 2021/850)"
+    audit_status: NEEDS_HUMAN_AUDIT
+    audit_notes: "Verify consolidated Annex III Entry 98 caps (3.0% rinse-off hair; 0.5% body lotion, eye make-up, lipstick, roll-on deodorant; 2.0% other products; prohibited for children under 3 years except shampoos) against latest EUR-Lex text and any post-2024 SCCS/Omnibus amendments."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "SALICYLIC ACID"
+    target_inci: ["SALICYLIC ACID"]
+    cas_numbers: ["69-72-7"]
+    limits_by_product_type:
+      rinse_off_hair: 3.0
+      leave_on_body: 0.5
+      leave_on_eye: 0.5
+      leave_on_lip: 0.5
+      leave_on_face: 2.0
+      leave_on_hand: 2.0
+      rinse_off_face: 2.0
+      rinse_off_body: 2.0
+      sunscreen_face: 2.0
+      sunscreen_body: 0.5
+    default_max_pct: 2.0
+    prohibited_age_groups: ["children_under_3"]
+    age_exemption_product_types: ["rinse_off_hair"]
+    summary_for_open_book: "Salicylic Acid EU Annex III/98: max 3.0% rinse-off hair, 0.5% body lotion/eye/lip, 2.0% other leave-on/rinse-off; prohibited for children < 3 years except shampoos."
+
+  - rule_id: EU_ANNEX_III_VITAMIN_A
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Restricted)
+    title: Vitamin A (Retinol, Retinyl Acetate, Retinyl Palmitate — Retinol Equivalents cap)
+    source_citation: "Regulation (EC) No 1223/2009, Annex III (Commission Regulation (EU) 2024/996)"
+    audit_status: NEEDS_HUMAN_AUDIT
+    audit_notes: "Commission Regulation (EU) 2024/996 restricts cumulative Vitamin A (Retinol, Retinyl Acetate, Retinyl Palmitate) to 0.05% Retinol Equivalents (RE) in body lotion and 0.3% RE in other leave-on and rinse-off products (placing-on-market deadline 1 Nov 2025; making-available deadline 1 May 2027). Verify exact consolidated Annex III entry numbers and molar RE conversion rounding (Acetate 0.8720, Palmitate 0.5458) against official OJ text."
+    severity: major
+    rule_type: retinol_equivalent_cap
+    expected_target_format: "RETINOL EQUIVALENTS"
+    target_inci: ["RETINOL", "RETINYL ACETATE", "RETINYL PALMITATE"]
+    cas_numbers: ["68-26-8", "127-47-9", "79-81-2"]
+    limits_by_product_type:
+      leave_on_body: 0.05
+      sunscreen_body: 0.05
+      pump_spray_body: 0.05
+      leave_on_face: 0.30
+      leave_on_hand: 0.30
+      leave_on_lip: 0.30
+      leave_on_eye: 0.30
+      rinse_off_face: 0.30
+      rinse_off_body: 0.30
+      rinse_off_hair: 0.30
+      sunscreen_face: 0.30
+      pump_spray_face: 0.30
+    default_max_pct: 0.30
+    placing_on_market_effective_date: "2025-11-01"
+    making_available_effective_date: "2027-05-01"
+    summary_for_open_book: "EU Reg 2024/996 Vitamin A (Retinol + Retinyl Acetate * 0.8720 + Retinyl Palmitate * 0.5458): max 0.05% RE in body lotions, max 0.30% RE in other leave-on and rinse-off products (placing on market from 2025-11-01; making available from 2027-05-01)."
+
+  - rule_id: EU_ANNEX_III_VITAMIN_A_LABEL
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Labeling)
+    title: Mandatory Vitamin A consumer intake warning label
+    source_citation: "Regulation (EC) No 1223/2009, Annex III (Commission Regulation (EU) 2024/996)"
+    audit_status: NEEDS_HUMAN_AUDIT
+    audit_notes: "Products containing Retinol, Retinyl Acetate, or Retinyl Palmitate must carry the mandatory warning: 'Contains Vitamin A. Consider your daily intake before use.' (placing-on-market deadline 1 Nov 2025; making-available deadline 1 May 2027)."
+    severity: moderate
+    rule_type: label_warning
+    expected_target_format: "PRODUCT_LEVEL"
+    target_inci: ["RETINOL", "RETINYL ACETATE", "RETINYL PALMITATE"]
+    warning_key: "vitamin_a_warning"
+    placing_on_market_effective_date: "2025-11-01"
+    making_available_effective_date: "2027-05-01"
+    summary_for_open_book: "EU products containing Retinol, Retinyl Acetate, or Retinyl Palmitate must display 'Contains Vitamin A. Consider your daily intake before use.' (target: PRODUCT_LEVEL; placing on market from 2025-11-01, making available from 2027-05-01)."
+
+  - rule_id: EU_ANNEX_III_94_BPO
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Restricted)
+    title: Benzoyl Peroxide (artificial nail systems only; prohibited in EU skincare/acne cosmetics)
+    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 94 (legacy Directive 76/768/EEC Annex II, Entry 382)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Under Regulation (EC) No 1223/2009 Annex III Entry 94, Benzoyl Peroxide (CAS 94-36-0) is restricted exclusively to professional artificial nail systems (max 0.7% after mixing) and is prohibited in all skincare/acne cosmetic products (legacy Directive 76/768/EEC listed it under Annex II Entry 382)."
+    severity: critical
+    rule_type: concentration_cap
+    expected_target_format: "BENZOYL PEROXIDE"
+    target_inci: ["BENZOYL PEROXIDE"]
+    cas_numbers: ["94-36-0"]
+    limits_by_product_type:
+      artificial_nail_professional: 0.7
+    allowed_product_types: ["artificial_nail_professional"]
+    summary_for_open_book: "Benzoyl peroxide (EU Annex III/94): restricted exclusively to professional artificial nail systems; prohibited in all EU skincare/acne cosmetics."
+
+  - rule_id: EU_ANNEX_III_ALPHA_ARBUTIN
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Restricted)
+    title: Alpha-Arbutin concentration caps by product type
+    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 377 (Commission Regulation (EU) 2024/996)"
+    audit_status: NEEDS_HUMAN_AUDIT
+    audit_notes: "Commission Regulation (EU) 2024/996 (Annex III Entry 377) caps Alpha-Arbutin (CAS 84380-01-8) at 2.0% in face creams and 0.5% in body lotions (placing-on-market deadline 1 Feb 2025; making-available deadline 1 Nov 2025) and requires hydroquinone levels to remain at unavoidable trace levels."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "ALPHA-ARBUTIN"
+    target_inci: ["ALPHA-ARBUTIN"]
+    cas_numbers: ["84380-01-8"]
+    limits_by_product_type:
+      leave_on_face: 2.0
+      leave_on_body: 0.5
+    allowed_product_types: ["leave_on_face", "leave_on_body"]
+    placing_on_market_effective_date: "2025-02-01"
+    making_available_effective_date: "2025-11-01"
+    summary_for_open_book: "Alpha-Arbutin (EU Annex III Entry 377, Reg 2024/996): max 2.0% in face creams, max 0.5% in body lotions (placing on market from 2025-02-01; making available from 2025-11-01)."
+
+  - rule_id: EU_ANNEX_III_ARBUTIN
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Restricted)
+    title: Arbutin (Beta-Arbutin) concentration cap in face creams
+    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 378 (Commission Regulation (EU) 2024/996)"
+    audit_status: NEEDS_HUMAN_AUDIT
+    audit_notes: "Commission Regulation (EU) 2024/996 (Annex III Entry 378) restricts Arbutin (CAS 497-76-7) to max 7.0% in face creams (placing-on-market deadline 1 Feb 2025; making-available deadline 1 Nov 2025) and requires hydroquinone levels to remain at unavoidable trace levels."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "ARBUTIN"
+    target_inci: ["ARBUTIN"]
+    cas_numbers: ["497-76-7"]
+    limits_by_product_type:
+      leave_on_face: 7.0
+    allowed_product_types: ["leave_on_face"]
+    placing_on_market_effective_date: "2025-02-01"
+    making_available_effective_date: "2025-11-01"
+    summary_for_open_book: "Arbutin (EU Annex III Entry 378, Reg 2024/996): max 7.0% in face creams only (placing on market from 2025-02-01; making available from 2025-11-01)."
+
+  - rule_id: EU_ANNEX_III_KOJIC_ACID
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Restricted)
+    title: Kojic Acid concentration & product-type restriction
+    source_citation: "Regulation (EC) No 1223/2009, Annex III (Commission Regulation (EU) 2024/996)"
+    audit_status: NEEDS_HUMAN_AUDIT
+    audit_notes: "Commission Regulation (EU) 2024/996 restricts Kojic Acid (CAS 501-30-4) to max 1.0% in face and hand products only (prohibited in body lotions; placing-on-market deadline 1 Feb 2025; making-available deadline 1 Nov 2025). Verify exact consolidated Annex III entry number."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "KOJIC ACID"
+    target_inci: ["KOJIC ACID"]
+    cas_numbers: ["501-30-4"]
+    limits_by_product_type:
+      leave_on_face: 1.0
+      leave_on_hand: 1.0
+    allowed_product_types: ["leave_on_face", "leave_on_hand"]
+    placing_on_market_effective_date: "2025-02-01"
+    making_available_effective_date: "2025-11-01"
+    summary_for_open_book: "Kojic Acid (EU Reg 2024/996): max 1.0% in face and hand products only; prohibited in body lotions (placing on market from 2025-02-01; making available from 2025-11-01)."

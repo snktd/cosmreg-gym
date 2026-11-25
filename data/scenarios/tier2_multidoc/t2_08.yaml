@@ -1,0 +1,85 @@
+scenario_id: T2-08
+tier: 2
+title: "EU Annex V Entry 12a Paraben Ester Sum in 4-Hydroxybenzoic Acid Equivalents"
+is_compliant_decoy: false
+product_brief: >
+  EU leave-on anti-aging eye-safe facial cream preserved with a multi-paraben trade-name blend plus a secondary
+  emulsifier preservative carryover. Combined Propylparaben (0.12%) and Butylparaben (0.10%) convert to
+  0.1631% as 4-hydroxybenzoic acid equivalent, exceeding the 0.14% Annex V Entry 12a ceiling.
+targets_to_resolve:
+  - PROPYLPARABEN
+  - BUTYLPARABEN
+  - BUTYLPARABEN + PROPYLPARABEN
+documents:
+  - doc_id: DOC-T208-FORM
+    doc_type: formula_sheet
+    title: "Master Formula — VelourRich Night Cream (EU)"
+    date: "2025-05-08"
+    status: ACTIVE
+    content: |
+      PRODUCT: VelourRich Restorative Face Cream (Leave-On Face — EU Market)
+      -----------------------------------------------------------------------
+      Material                        | Use Level (% w/w)
+      Aqua                            | q.s.
+      Glycerin                        | 5.00
+      Squalane                        | 8.00
+      ParabenBlend-PB (Lot PB-22)     | 0.50
+      BotaniEmul-G (Lot BE-09)        | 2.00
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T208-TDS
+    doc_type: supplier_tds
+    title: "Supplier Composition Sheets — ParabenBlend-PB & BotaniEmul-G"
+    date: "2025-02-14"
+    status: ACTIVE
+    content: |
+      [1] ParabenBlend-PB (Lot PB-22):
+          - Phenoxyethanol (CAS 122-99-6): 68.0 % w/w
+          - Propylparaben (CAS 94-13-3): 20.0 % w/w
+          - Butylparaben (CAS 94-26-8): 12.0 % w/w
+
+      [2] BotaniEmul-G (Lot BE-09):
+          - Glyceryl Stearate / PEG-100 Stearate: 97.0 % w/w
+          - Propylparaben (CAS 94-13-3): 1.0 % w/w (stabilizer)
+          - Butylparaben (CAS 94-26-8): 2.0 % w/w (stabilizer)
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "ParabenBlend-PB"
+      value: 0.50
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Phenoxyethanol"
+          value: 68.0
+          unit: "% w/w"
+        - inci: "Propylparaben"
+          value: 20.0
+          unit: "% w/w"
+        - inci: "Butylparaben"
+          value: 12.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T208-FORM", "DOC-T208-TDS"]
+    - inci: "BotaniEmul-G"
+      value: 2.00
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Propylparaben"
+          value: 1.0
+          unit: "% w/w"
+        - inci: "Butylparaben"
+          value: 2.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T208-FORM", "DOC-T208-TDS"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_V_12A"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["0.50", "20.0 % w/w", "12.0 % w/w", "2.00", "94-13-3", "94-26-8"]
+  required_only_in_superseded_docs: []

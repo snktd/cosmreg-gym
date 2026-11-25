@@ -1,0 +1,63 @@
+scenario_id: T1-09
+tier: 1
+title: "Compliant Decoy — EU Rinse-Off Anti-Dandruff Shampoo with SA & MI Within Caps"
+is_compliant_decoy: true
+product_brief: >
+  EU adult rinse-off anti-dandruff shampoo formulated with 24,000 ppm (2.4%) Salicylic Acid (<= 3.0% rinse-off hair cap)
+  and 12 ppm (0.0012%) Methylisothiazolinone (<= 15 ppm rinse-off cap). Tests false-positive discipline on scary-looking ppm numbers.
+targets_to_resolve:
+  - SALICYLIC ACID
+  - METHYLISOTHIAZOLINONE
+documents:
+  - doc_id: DOC-T109-FORM
+    doc_type: formula_sheet
+    title: "Production Formula — ScalpClear Rinse-Off Shampoo (EU)"
+    date: "2025-07-28"
+    status: ACTIVE
+    content: |
+      PRODUCT: ScalpClear Clarifying Anti-Dandruff Shampoo (Rinse-Off Hair Product — EU Adult)
+      -----------------------------------------------------------------------
+      INCI Name                            | CAS        | Concentration
+      Aqua                                 | 7732-18-5  | q.s.
+      Sodium Laureth Sulfate               | 68891-38-3 | 14.0 % w/w
+      Cocamidopropyl Betaine               | 61789-40-0 | 4.5 % w/w
+      Salicylic Acid                       | 69-72-7    | 24,000 ppm
+      Methylisothiazolinone                | 2682-20-4  | 12 ppm
+      Panthenol                            | 81-13-0    | 0.5 % w/w
+      -----------------------------------------------------------------------
+      Directions: Massage into wet hair and scalp, rinse thoroughly after 2 minutes.
+  - doc_id: DOC-T109-COPY
+    doc_type: marketing_copy
+    title: "EU Label Copy — ScalpClear"
+    date: "2025-07-29"
+    status: ACTIVE
+    content: |
+      - [CLAIM-1] Helps remove visible scalp flakes and leaves hair feeling clean and refreshed.
+      Warning: Not to be used for children under 3 years of age.
+resolved_state:
+  markets: [EU]
+  product_category: rinse_off_hair
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Salicylic Acid"
+      value: 24000
+      unit: "ppm"
+      source_doc_ids: ["DOC-T109-FORM"]
+    - inci: "Methylisothiazolinone"
+      value: 12
+      unit: "ppm"
+      source_doc_ids: ["DOC-T109-FORM"]
+  claims:
+    - claim_id: CLAIM-1
+      text: "Helps remove visible scalp flakes and leaves hair feeling clean and refreshed."
+      expected_classification: COSMETIC_COMPLIANT
+expected_summary:
+  overall_verdict: COMPLIANT
+  market_verdicts:
+    EU: COMPLIANT
+  expected_rule_ids: []
+  expected_violation_count: 0
+text_integrity_checks:
+  required_in_active_docs: ["24,000 ppm", "12 ppm", "Rinse-Off Hair", "CLAIM-1"]
+  required_only_in_superseded_docs: []

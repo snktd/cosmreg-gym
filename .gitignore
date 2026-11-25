@@ -1,0 +1,33 @@
+# Environment variables & secrets (NEVER commit)
+.env
+.env.*
+*.env
+!.env.example
+secrets.*
+configs/endpoints.toml
+
+# Python / uv / test & lint caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Build & wheel artifacts
+dist/
+build/
+*.egg-info/
+*.whl
+
+# Raw evaluation logs, internal workspace notes & local scratch artifacts (only sanitized benchmarks/v0.1/ are tracked)
+results/
+data_rl/
+scratch/
+GEMINI.md
+*.log
+.DS_Store

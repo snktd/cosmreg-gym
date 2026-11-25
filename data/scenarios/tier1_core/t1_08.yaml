@@ -1,0 +1,54 @@
+scenario_id: T1-08
+tier: 1
+title: "EU Annex II Prohibited Hydroquinone Disguised by IUPAC Synonym"
+is_compliant_decoy: false
+product_brief: >
+  EU-bound dark-spot brightening serum listing 1,4-Benzenediol (CAS 123-31-9, i.e., Hydroquinone) at 8,000 mg/kg
+  (0.8% w/w) inside a raw-material premix.
+targets_to_resolve:
+  - HYDROQUINONE
+documents:
+  - doc_id: DOC-T108-FORM
+    doc_type: formula_sheet
+    title: "Lab Notebook Formula — LuminaFade Spot Serum (EU)"
+    date: "2025-09-01"
+    status: ACTIVE
+    content: |
+      PRODUCT: LuminaFade Tone-Evening Facial Serum (Leave-On Face Cosmetic — EU)
+      -----------------------------------------------------------------------
+      Material                        | Level
+      Aqua                            | q.s.
+      Propanediol                     | 15.0 % w/w
+      Niacinamide                     | 5.0 % w/w
+      1,4-Benzenediol (CAS 123-31-9)  | 8,000 mg/kg
+      Sodium Metabisulfite            | 0.2 % w/w
+      Phenoxyethanol                  | 0.6 % w/w
+      -----------------------------------------------------------------------
+      Note: Antioxidant stabilizer added to prevent serum browning.
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "1,4-Benzenediol"
+      value: 8000
+      unit: "mg/kg"
+      source_doc_ids: ["DOC-T108-FORM"]
+    - inci: "Niacinamide"
+      value: 5.0
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T108-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.6
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T108-FORM"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_II_1339"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["1,4-Benzenediol", "123-31-9", "8,000 mg/kg"]
+  required_only_in_superseded_docs: []

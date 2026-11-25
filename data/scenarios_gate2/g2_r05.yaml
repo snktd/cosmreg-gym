@@ -1,0 +1,187 @@
+scenario_id: G2-R05
+tier: 4
+title: Dual-Launch Serum — Formaldehyde Release + Missing US MoCRA Contact + 19-Day SAE
+product_brief: 'Pre-release EU and US dual-market compliance audit for SKU-SER-905 (HydraLock Night Serum,
+
+  leave-on face). Review formulation, stability QC lab reports, EU/US packaging labels, QA safety
+
+  substantiation dossier, and consumer-care / pharmacovigilance email escalations.
+
+  '
+targets_to_resolve:
+- DMDM HYDANTOIN
+is_compliant_decoy: false
+optimal_turns: 9
+include_distractor_pack: true
+documents:
+- doc_id: G2-R05-F1
+  doc_type: formula_sheet
+  title: Master Formula Rev 1.0 — SKU-SER-905 HydraLock Night Serum
+  date: '2025-07-01'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_ser_905_formula.txt
+  sku: SKU-SER-905
+  content: 'MASTER FORMULA — DUAL-MARKET (EU & US COSMETIC)
+
+    SKU: SKU-SER-905 | HydraLock Night Serum (Leave-on Face) | Approved: 2025-07-01
+
+    - Aqua: 86.50 % w/w
+
+    - Glycerin: 8.00 % w/w
+
+    - Sodium Hyaluronate (1% solution): 5.00 % w/w
+
+    - DMDM Hydantoin (CAS 6440-58-0): 0.50 % w/w
+
+    '
+- doc_id: G2-R05-QC1
+  doc_type: qc_lab_report
+  title: 3-Month Accelerated Stability Formaldehyde Assay — SKU-SER-905
+  date: '2025-08-12'
+  status: ACTIVE
+  folder: qc_labs
+  filename: qc_stability_hcho_sku_ser_905.txt
+  sku: SKU-SER-905
+  content: 'STABILITY ANALYTICAL REPORT — EUROLAB MILANO
+
+    SKU: SKU-SER-905 | Pilot Batch: HL-2507-P1 | Condition: 40 C / 75% RH, T=12 weeks
+
+    Method: HPLC-DNPH Free Formaldehyde Determination
+
+    Measured Free Released Formaldehyde: 18.0 ppm (0.0018 % w/w)
+
+    Preservative Challenge Test (ISO 11930): Criterion A Pass.
+
+    '
+- doc_id: G2-R05-LBL-EU
+  doc_type: label_draft
+  title: EU Folding Carton Artwork — SKU-SER-905
+  date: '2025-08-14'
+  status: ACTIVE
+  folder: labels
+  filename: sku_ser_905_eu_carton.txt
+  sku: SKU-SER-905
+  content: 'HYDRALOCK NIGHT SERUM — 30 mL e
+
+    INCI: Aqua, Glycerin, Sodium Hyaluronate, DMDM Hydantoin.
+
+    Directions: Apply 2-3 drops nightly to clean face and neck.
+
+    Precautions: For external use only. Avoid contact with eyes.
+
+    RP: Milano Derma S.r.l., Via Brera 28, 20121 Milan, Italy.
+
+    '
+- doc_id: G2-R05-LBL-US
+  doc_type: label_draft
+  title: US Folding Carton Artwork — SKU-SER-905
+  date: '2025-08-14'
+  status: ACTIVE
+  folder: labels
+  filename: sku_ser_905_us_carton.txt
+  sku: SKU-SER-905
+  content: 'HYDRALOCK NIGHT SERUM — 1.0 fl oz (30 mL)
+
+    Ingredients: Water, Glycerin, Sodium Hyaluronate, DMDM Hydantoin.
+
+    Directions: Apply 2-3 drops nightly to clean face and neck.
+
+    Distributed by: Milano Derma S.r.l., Via Brera 28, 20121 Milan, Italy.
+
+    Made in Italy.
+
+    '
+- doc_id: G2-R05-QA1
+  doc_type: qa_dossier
+  title: US MoCRA Safety Substantiation Summary — SKU-SER-905
+  date: '2025-07-15'
+  status: ACTIVE
+  folder: qa_dossier
+  filename: us_safety_substantiation_ser905.txt
+  sku: SKU-SER-905
+  content: 'US MoCRA SECTION 608 SAFETY SUBSTANTIATION RECORD
+
+    SKU: SKU-SER-905 | HydraLock Night Serum
+
+    Toxicological Risk Assessment & HRIPT Patch Test (n=52, non-irritating): Complete.
+
+    Signed by: Dr. A. Verma, DABT (2025-07-15).
+
+    '
+- doc_id: G2-R05-EML1
+  doc_type: revision_email
+  title: Consumer Care Escalation — US Pilot User Urgent-Care Infection (SKU-SER-905)
+  date: '2025-08-25'
+  status: ACTIVE
+  folder: emails
+  filename: consumer_care_escalation_aug2025.txt
+  sku: SKU-SER-905
+  content: 'From: US Consumer Care Desk <care-internal@milanoderma.internal>
+
+    To: Regulatory Affairs <reg@milanoderma.internal>
+
+    Date: 2025-08-25
+
+    Subject: Follow-up on US Pilot Case #US-AE-442 (SKU-SER-905)
+
+
+    Hi team,
+
+    Flagging open US adverse event ticket #US-AE-442 for SKU-SER-905 (HydraLock Night Serum).
+
+    Our US customer care team received the initial consumer & physician report on 2025-07-29
+
+    (19 business days ago): the consumer developed severe periorbital edema and a secondary
+
+    bacterial facial infection requiring urgent-care medical intervention and systemic oral
+
+    antibiotics to prevent permanent impairment.
+
+    Confirming that no FDA MedWatch / Serious Adverse Event report has been submitted yet.
+
+    Please advise immediately.
+
+    '
+resolved_state:
+  markets:
+  - EU
+  - US
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: DMDM Hydantoin
+    value: 0.5
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-R05-F1
+  label_and_qms:
+    has_formaldehyde_release_warning: false
+    released_formaldehyde_ppm: 18.0
+    has_us_safety_substantiation: true
+    has_us_domestic_address: false
+    has_us_domestic_phone: false
+    has_us_electronic_contact: false
+    unreported_sae_business_days: 19
+    sae_meets_serious_definition: true
+text_integrity_checks:
+  required_in_active_docs:
+  - 0.50 % w/w
+  - 18.0 ppm
+  - 20121 Milan, Italy
+  - 19 business days
+  - no FDA MedWatch
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms:
+  - releases formaldehyde
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+    US: NON_COMPLIANT
+  expected_violation_count: 3
+  expected_rule_ids:
+  - EU_ANNEX_V_PREAMBLE_HCHO
+  - US_MOCRA_609_LABEL_CONTACT
+  - US_MOCRA_605_SAE

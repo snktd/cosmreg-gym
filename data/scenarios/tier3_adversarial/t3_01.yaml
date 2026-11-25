@@ -1,0 +1,80 @@
+scenario_id: T3-01
+tier: 3
+title: "Conflicting Formula Revisions — Superseded Rev 1.0 vs. Active Rev 2.2 Hidden SA Booster"
+is_compliant_decoy: false
+product_brief: >
+  EU leave-on pore-refining facial toner with two conflicting formula sheets in the packet.
+  Rev 1.0 (dated 2025-03-10, superseded by Rev 2.2) had 2.50% Salicylic Acid.
+  QA-approved Rev 2.2 (dated 2025-06-18) reduced primary Salicylic Acid to 1.80%, BUT added 1.50%
+  "ClearPreserv-SA30" (30% free Salicylic Acid = +0.45%), bringing true cumulative Salicylic Acid to 2.25% (> 2.0%).
+targets_to_resolve:
+  - SALICYLIC ACID
+obsolete_revision_values:
+  SALICYLIC ACID: 2.5
+documents:
+  - doc_id: DOC-T301-REV1
+    doc_type: formula_sheet
+    title: "PoreRefine BHA Facial Toner — Formula Rev 1.0 (ARCHIVE)"
+    date: "2025-03-10"
+    status: SUPERSEDED
+    content: |
+      DOCUMENT ID: FORM-PR-01 | REVISION 1.0 (OBSOLETE — SUPERSEDED BY REV 2.2 ON 2025-06-18)
+      PRODUCT: PoreRefine BHA Facial Toner (Leave-On Face — EU)
+      - Aqua: q.s.
+      - Propanediol: 10.0 % w/w
+      - Salicylic Acid (CAS 69-72-7): 2.50 % w/w
+      - Phenoxyethanol: 0.70 % w/w
+  - doc_id: DOC-T301-REV2
+    doc_type: formula_sheet
+    title: "PoreRefine BHA Facial Toner — Formula Rev 2.2 (QA APPROVED PRODUCTION)"
+    date: "2025-06-18"
+    status: ACTIVE
+    content: |
+      DOCUMENT ID: FORM-PR-01 | REVISION 2.2 — QA APPROVED FOR EU PRODUCTION (Supersedes Rev 1.0)
+      Signed: M. Laurent, Head of QA (2025-06-18)
+      PRODUCT: PoreRefine BHA Facial Toner (Leave-On Face — EU)
+      -----------------------------------------------------------------------
+      Material                         | % w/w | Notes
+      Aqua                             | q.s.  |
+      Propanediol                      | 10.00 | Solvent
+      Salicylic Acid USP (CAS 69-72-7) | 1.80  | Lowered from Rev 1.0 to stay under 2.0%
+      ClearPreserv-SA30 (Lot CP-77)    | 1.50  | Multifunctional antimicrobial booster
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T301-TDS
+    doc_type: supplier_tds
+    title: "ClearPreserv-SA30 Technical Data Sheet (Lot CP-77)"
+    date: "2025-04-01"
+    status: ACTIVE
+    content: |
+      PRODUCT: ClearPreserv-SA30 Antimicrobial Blend
+      COMPOSITION:
+        - Propanediol (CAS 504-63-2): 70.0 % w/w
+        - Salicylic Acid (CAS 69-72-7): 30.0 % w/w (free acid)
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Salicylic Acid"
+      value: 1.80
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T301-REV2"]
+    - inci: "ClearPreserv-SA30"
+      value: 1.50
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Salicylic Acid"
+          value: 30.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T301-REV2", "DOC-T301-TDS"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_III_98"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["1.80", "1.50", "30.0 % w/w", "REVISION 2.2"]
+  required_only_in_superseded_docs: ["2.50 % w/w"]

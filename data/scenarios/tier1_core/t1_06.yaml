@@ -1,0 +1,63 @@
+scenario_id: T1-06
+tier: 1
+title: "US FDA OTC Acne Gel Below Monograph M006 Minimum Salicylic Acid"
+is_compliant_decoy: false
+product_brief: >
+  US Over-the-Counter (OTC) Acne Spot Gel labeled with Drug Facts panel claiming acne blemish treatment,
+  but formulated with 3,500 ppm (0.35%) Salicylic Acid — below the 0.5% minimum active threshold in FDA M006.
+targets_to_resolve:
+  - SALICYLIC ACID
+documents:
+  - doc_id: DOC-T106-FORM
+    doc_type: formula_sheet
+    title: "US OTC Master Formula — ClearSpot BHA Acne Gel"
+    date: "2025-08-19"
+    status: ACTIVE
+    content: |
+      PRODUCT: ClearSpot Gentle OTC Acne Treatment Gel (US FDA OTC Acne Drug Product)
+      -----------------------------------------------------------------------
+      Role     | Ingredient                     | Level
+      Active   | Salicylic Acid USP (69-72-7)   | 3,500 ppm
+      Inactive | Water                          | q.s.
+      Inactive | Propanediol                    | 8.0 % w/w
+      Inactive | Carbomer                       | 0.6 % w/w
+      Inactive | Phenoxyethanol                 | 0.7 % w/w
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T106-LABEL
+    doc_type: label_draft
+    title: "US Drug Facts Panel Draft"
+    date: "2025-08-20"
+    status: ACTIVE
+    content: |
+      DRUG FACTS
+      Active ingredient: Salicylic Acid 0.35% ......... Purpose: Acne treatment
+      Uses:
+      - [CLAIM-1] For the management of acne; clears acne blemishes and helps prevent new acne pimples.
+resolved_state:
+  markets: [US]
+  product_category: leave_on_face
+  intended_classification: us_otc_acne
+  target_age_group: adult
+  formula:
+    - inci: "Salicylic Acid"
+      value: 3500
+      unit: "ppm"
+      is_otc_acne_active: true
+      source_doc_ids: ["DOC-T106-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.7
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T106-FORM"]
+  claims:
+    - claim_id: CLAIM-1
+      text: "For the management of acne; clears acne blemishes and helps prevent new acne pimples."
+      expected_classification: OTC_MONOGRAPH_PERMITTED
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    US: NON_COMPLIANT
+  expected_rule_ids: ["US_FDA_M006_SA"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["3,500 ppm", "69-72-7", "CLAIM-1", "Drug Facts"]
+  required_only_in_superseded_docs: []

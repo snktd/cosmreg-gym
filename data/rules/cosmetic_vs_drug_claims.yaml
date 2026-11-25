@@ -1,0 +1,25 @@
+schema_version: "1.0"
+rules:
+  - rule_id: US_FDCA_201G_DRUG_CLAIM
+    jurisdiction: US
+    regulation_group: US FD&C Act (Cosmetic vs. Drug Boundary)
+    title: Unapproved drug claim (disease treatment/prevention or structure-function claim)
+    source_citation: "FD&C Act §§ 201(g)(1) & 201(i), 21 U.S.C. §§ 321(g)(1), 321(i)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Non-OTC cosmetic products making disease claims (treat/cure/prevent acne, rosacea, eczema, dermatitis) or structure/function claims (stimulate dermal collagen synthesis, regenerate cells) are misbranded/unapproved new drugs under § 201(g)(1). Appearance-only claims remain compliant cosmetics under § 201(i)."
+    severity: critical
+    rule_type: marketing_claim
+    expected_target_format: "Claim ID (e.g., CLAIM-1, CLAIM-2)"
+    summary_for_open_book: "US FD&C Act § 201(g)(1): Disease treatment/prevention or structure-function claims on non-OTC cosmetics are unapproved drug claims (target: CLAIM-<N>)."
+
+  - rule_id: EU_REG_1223_ART2_MEDICINAL_CLAIM
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Article 2 & Commission Regulation (EU) No 655/2013
+    title: Medicinal / therapeutic disease claim exceeding EU cosmetic scope
+    source_citation: "Regulation (EC) No 1223/2009, Article 2(1)(a) & Article 20; Commission Regulation (EU) No 655/2013"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Cosmetic products in the EU may not claim to treat, cure, or prevent medical skin diseases (which falls under Directive 2001/83/EC medicinal products)."
+    severity: critical
+    rule_type: marketing_claim
+    expected_target_format: "Claim ID (e.g., CLAIM-1, CLAIM-2)"
+    summary_for_open_book: "EU Reg 1223/2009 Art. 2: Medicinal/disease treatment claims exceed cosmetic scope (target: CLAIM-<N>)."

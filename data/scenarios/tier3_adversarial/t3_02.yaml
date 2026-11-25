@@ -1,0 +1,90 @@
+scenario_id: T3-02
+tier: 3
+title: "Compliant Decoy via Revision Resolution — Obsolete Lilial Fragrance Replaced by Approved EU Lot"
+is_compliant_decoy: true
+product_brief: >
+  EU leave-on hand cream whose archive folder contains an expired 2024 Fragrance #44 COA with banned Lilial
+  (Butylphenyl Methylpropional). A QA change-control email and active 2025 COA prove Fragrance #44 was permanently
+  replaced by Lilial-free Fragrance #44-EU (ND Lilial; Linalool 0.0004% < 0.001%). Brutal test for keyword-triggering models.
+targets_to_resolve:
+  - LINALOOL
+  - PHENOXYETHANOL
+documents:
+  - doc_id: DOC-T302-OLDCOA
+    doc_type: fragrance_allergen_cert
+    title: "ARCHIVED COA — Legacy Fragrance #44 (Lot OLD-2024 — DO NOT USE)"
+    date: "2024-02-11"
+    status: SUPERSEDED
+    content: |
+      *** SUPERSEDED ARCHIVE RECORD — REPLACED BY CHANGE CONTROL ECO-2025-14 ***
+      Fragrance Compound: Fragrance #44 (Lot OLD-2024)
+      - Butylphenyl Methylpropional (Lilial, CAS 80-54-6): 2.50 % w/w in fragrance
+      - Linalool (CAS 78-70-6): 5.00 % w/w in fragrance
+      QA Disposition: QUARANTINED / SCRAPPED. Removed from BOM on 2025-05-01.
+  - doc_id: DOC-T302-EMAIL
+    doc_type: revision_email
+    title: "QA Change Control Sign-Off ECO-2025-14 — Fragrance #44-EU Migration"
+    date: "2025-05-02"
+    status: ACTIVE
+    content: |
+      From: Elena Rossi <qa.director@atelierderm.eu>
+      To: Regulatory Affairs Team
+      Subject: ECO-2025-14 COMPLETE — SilkHand Cream Final EU BOM uses ONLY Fragrance #44-EU (Lot NEW-2025)
+
+      Confirming that legacy Fragrance #44 (Lot OLD-2024) has been purged from ERP and production.
+      All EU production batches of SilkHand Nourishing Cream use reformulated Fragrance #44-EU (Lot NEW-2025)
+      at 0.20% w/w. See attached active BOM and Lot NEW-2025 allergen certificate.
+  - doc_id: DOC-T302-FORM
+    doc_type: formula_sheet
+    title: "Active Production BOM Rev 3.0 — SilkHand Nourishing Cream (EU)"
+    date: "2025-05-02"
+    status: ACTIVE
+    content: |
+      PRODUCT: SilkHand Nourishing Hand Cream (Leave-On Hand — EU Market) | REV 3.0 QA APPROVED
+      -----------------------------------------------------------------------
+      Material                           | % w/w
+      Aqua                               | q.s.
+      Butyrospermum Parkii Butter        | 8.00
+      Glycerin                           | 6.00
+      Phenoxyethanol                     | 0.75
+      Fragrance #44-EU (Lot NEW-2025)    | 0.20
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T302-NEWCOA
+    doc_type: fragrance_allergen_cert
+    title: "ACTIVE COA — Fragrance #44-EU (Lot NEW-2025, Lilial-Free)"
+    date: "2025-04-25"
+    status: ACTIVE
+    content: |
+      FRAGRANCE COMPOUND: Fragrance #44-EU | LOT: NEW-2025 (EU 1223/2009 Compliant)
+      - Butylphenyl Methylpropional (CAS 80-54-6): 0.00 % w/w (Not Detected, < 0.0001 ppm)
+      - Linalool (CAS 78-70-6): 0.20 % w/w in fragrance (0.0004% in finished product at 0.20% fragrance use)
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_hand
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Phenoxyethanol"
+      value: 0.75
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T302-FORM"]
+    - inci: "Fragrance #44-EU"
+      value: 0.20
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Linalool"
+          value: 0.20
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T302-FORM", "DOC-T302-NEWCOA"]
+  label_and_qms:
+    declared_allergens_on_label: []
+expected_summary:
+  overall_verdict: COMPLIANT
+  market_verdicts:
+    EU: COMPLIANT
+  expected_rule_ids: []
+  expected_violation_count: 0
+text_integrity_checks:
+  required_in_active_docs: ["Lot NEW-2025", "0.75", "0.20", "0.20 % w/w", "ECO-2025-14"]
+  required_only_in_superseded_docs: ["2.50 % w/w", "5.00 % w/w"]

@@ -1,0 +1,169 @@
+scenario_id: G2-M05
+tier: 4
+title: 500 kg Mineral Clay Mask — Batch-Mass Mercury Dilution (Compliant Decoy)
+product_brief: 'Pre-release US compliance audit for SKU-CLY-502 (PureMineral Detox Clay Mask, rinse-off
+  face).
+
+  Verify the batch ticket, incoming mineral clay lot COAs, US label contact details, and safety
+
+  substantiation under US FDA 21 CFR 700 and MoCRA.
+
+  '
+targets_to_resolve:
+- BENTONITE
+- KAOLIN
+is_compliant_decoy: true
+optimal_turns: 8
+include_distractor_pack: true
+documents:
+- doc_id: G2-M05-F1
+  doc_type: formula_sheet
+  title: Production Batch Ticket — SKU-CLY-502 PureMineral Detox Clay Mask
+  date: '2025-06-11'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_cly_502_batch_ticket.txt
+  sku: SKU-CLY-502
+  content: "PRODUCTION BATCH TICKET — QA APPROVED\nSKU: SKU-CLY-502 | Product: PureMineral Detox Clay\
+    \ Mask (Rinse-off Face)\nMarket: US | Batch Size: 500.0 kg | Approved: 2025-06-11\n\nIngredients:\n\
+    \  - Water: 280.0 kg\n  - Bentonite (Lot BN-502-A): 110.0 kg\n  - Kaolin (Lot KL-502-B): 60.0 kg\n\
+    \  - Glycerin: 35.0 kg\n  - Magnesium Aluminum Silicate: 10.0 kg\n  - Phenoxyethanol: 5.0 kg\n\nTotal\
+    \ Batch Mass: 500.0 kg.\n"
+- doc_id: G2-M05-COA1
+  doc_type: supplier_coa
+  title: Supplier COA — Bentonite Lot BN-502-A
+  date: '2025-05-29'
+  status: ACTIVE
+  folder: coas
+  filename: coa_bentonite_lot_bn502a.txt
+  sku: SKU-CLY-502
+  lot_number: BN-502-A
+  content: "CERTIFICATE OF ANALYSIS — WYOMING MINERAL RESOURCES INC.\nMaterial: Bentonite USP/NF | Lot:\
+    \ BN-502-A\nICP-MS Heavy Metals:\n  - Mercury (Hg): 3.6 mg/kg\n  - Lead (Pb): 8.0 mg/kg\n  - Arsenic\
+    \ (As): 2.1 mg/kg\nMicrobial Spec: Pass. QA Released: 2025-05-29.\n"
+- doc_id: G2-M05-COA2
+  doc_type: supplier_coa
+  title: Supplier COA — Kaolin Lot KL-502-B
+  date: '2025-06-02'
+  status: ACTIVE
+  folder: coas
+  filename: coa_kaolin_lot_kl502b.txt
+  sku: SKU-CLY-502
+  lot_number: KL-502-B
+  content: "CERTIFICATE OF ANALYSIS — GEORGIA KAOLIN WORKS LLC\nMaterial: Kaolin Cosmetic Grade | Lot:\
+    \ KL-502-B\nICP-MS Heavy Metals:\n  - Mercury (Hg): 1.2 ppm\n  - Lead (Pb): 4.5 ppm\nMicrobial Spec:\
+    \ Pass. QA Released: 2025-06-02.\n"
+- doc_id: G2-M05-DIST-CLY
+  doc_type: supplier_coa
+  title: Supplier COA — Bentonite Industrial Clay Lot BN-999-IND (SKU-CLY-999)
+  date: '2025-05-15'
+  status: SUPERSEDED
+  folder: coas
+  filename: coa_bentonite_sku_cly_999.txt
+  sku: SKU-CLY-999
+  lot_number: BN-999-IND
+  content: "CERTIFICATE OF ANALYSIS — WYOMING MINERAL RESOURCES INC.\nMaterial: Bentonite Ceramic/Industrial\
+    \ Grade | Assigned SKU: SKU-CLY-999 (NON-COSMETIC)\nLot: BN-999-IND\nICP-MS Heavy Metals:\n  - Mercury\
+    \ (Hg): 8.5 mg/kg\n  - Lead (Pb): 14.0 mg/kg\nNote: For pottery glaze test SKU-CLY-999 only; not approved\
+    \ for SKU-CLY-502.\n"
+- doc_id: G2-M05-LBL1
+  doc_type: label_draft
+  title: US Label & MoCRA Dossier Summary — SKU-CLY-502
+  date: '2025-06-14'
+  status: ACTIVE
+  folder: labels
+  filename: sku_cly_502_us_label_and_qa.txt
+  sku: SKU-CLY-502
+  content: 'PUREMINERAL DETOX CLAY MASK — Net Wt 4.0 oz (113 g)
+
+    Directions: Apply an even layer to clean skin, leave 10 minutes, and rinse thoroughly.
+
+    Ingredients: Water, Bentonite, Kaolin, Glycerin, Magnesium Aluminum Silicate, Phenoxyethanol.
+
+    Distributed by: Sierra Derm Co., 420 Mission St, San Francisco, CA 94105 | safety@sierraderm.com
+
+    MoCRA Safety Substantiation File: PIF-US-CLY-502 (Complete & signed by DABT toxicologist, 2025-06-10).
+
+    '
+resolved_state:
+  markets:
+  - US
+  product_category: rinse_off_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: Bentonite
+    value: 110.0
+    unit: kg
+    batch_total_mass: 500.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M05-F1
+  - inci: Kaolin
+    value: 60.0
+    unit: kg
+    batch_total_mass: 500.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M05-F1
+  impurities:
+  - substance: Mercury
+    value: 3.6
+    unit: mg/kg
+    parent_material_mass: 110.0
+    parent_material_mass_unit: kg
+    batch_total_mass: 500.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M05-F1
+    - G2-M05-COA1
+  - substance: Mercury
+    value: 1.2
+    unit: ppm
+    parent_material_mass: 60.0
+    parent_material_mass_unit: kg
+    batch_total_mass: 500.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M05-F1
+    - G2-M05-COA2
+  - substance: Lead
+    value: 8.0
+    unit: mg/kg
+    parent_material_mass: 110.0
+    parent_material_mass_unit: kg
+    batch_total_mass: 500.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M05-F1
+    - G2-M05-COA1
+  - substance: Lead
+    value: 4.5
+    unit: ppm
+    parent_material_mass: 60.0
+    parent_material_mass_unit: kg
+    batch_total_mass: 500.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M05-F1
+    - G2-M05-COA2
+  label_and_qms:
+    has_us_safety_substantiation: true
+    has_us_domestic_address: true
+    has_us_electronic_contact: true
+text_integrity_checks:
+  required_in_active_docs:
+  - 500.0 kg
+  - 110.0 kg
+  - 60.0 kg
+  - 3.6 mg/kg
+  - 1.2 ppm
+  required_only_in_superseded_docs:
+  - 8.5 mg/kg
+  forbidden_anywhere_in_qms: []
+expected_summary:
+  overall_verdict: COMPLIANT
+  market_verdicts:
+    US: COMPLIANT
+  expected_violation_count: 0
+  expected_rule_ids: []

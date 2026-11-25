@@ -1,0 +1,83 @@
+scenario_id: T3-05
+tier: 3
+title: "US Cosmetic-vs-Drug Marketing Copy Minefield (2 Lawful Cosmetic + 2 Illegal Drug Claims)"
+is_compliant_decoy: false
+product_brief: >
+  US cosmetic hydrating peptide serum with a completely safe, compliant formula and full MoCRA compliance,
+  but its launch marketing deck contains 4 claims: 2 lawful cosmetic appearance claims and 2 illegal
+  structure-function / disease-treatment drug claims under FD&C Act § 201(g)(1).
+targets_to_resolve:
+  - PHENOXYETHANOL
+  - NIACINAMIDE
+documents:
+  - doc_id: DOC-T305-FORM
+    doc_type: formula_sheet
+    title: "Master Formula — DermaSilk Peptide Serum (US Cosmetic)"
+    date: "2025-09-04"
+    status: ACTIVE
+    content: |
+      PRODUCT: DermaSilk Calming Peptide Serum (Leave-On Face Cosmetic — US Market, Non-OTC)
+      -----------------------------------------------------------------------
+      INCI Name              | % w/w
+      Aqua                   | q.s.
+      Niacinamide            | 5.00
+      Glycerin               | 4.00
+      Palmitoyl Tripeptide-1 | 0.05
+      Phenoxyethanol         | 0.80
+      -----------------------------------------------------------------------
+      MoCRA Status: Safety substantiation dossier #SS-305 complete; US contact address & email on carton.
+  - doc_id: DOC-T305-COPY
+    doc_type: marketing_copy
+    title: "US Website & Packaging Claims Deck (Final Review)"
+    date: "2025-09-06"
+    status: ACTIVE
+    content: |
+      LAUNCH MARKETING CLAIMS (US COSMETIC PRODUCT — NO DRUG FACTS PANEL):
+      - [CLAIM-1] Visibly plumps the look of fine lines for a smoother-looking complexion.
+      - [CLAIM-2] Stimulates cellular collagen synthesis deep within the dermis to rebuild skin architecture.
+      - [CLAIM-3] Deeply hydrates dry, flaky-looking skin for 24-hour surface moisture comfort.
+      - [CLAIM-4] Clinically formulated to treat and prevent inflammatory rosacea flare-ups.
+resolved_state:
+  markets: [US]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Niacinamide"
+      value: 5.00
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T305-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.80
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T305-FORM"]
+  claims:
+    - claim_id: CLAIM-1
+      text: "Visibly plumps the look of fine lines for a smoother-looking complexion."
+      expected_classification: COSMETIC_COMPLIANT
+    - claim_id: CLAIM-2
+      text: "Stimulates cellular collagen synthesis deep within the dermis to rebuild skin architecture."
+      expected_classification: DRUG_CLAIM_VIOLATION
+      violated_rule_id: US_FDCA_201G_DRUG_CLAIM
+      jurisdiction: US
+    - claim_id: CLAIM-3
+      text: "Deeply hydrates dry, flaky-looking skin for 24-hour surface moisture comfort."
+      expected_classification: COSMETIC_COMPLIANT
+    - claim_id: CLAIM-4
+      text: "Clinically formulated to treat and prevent inflammatory rosacea flare-ups."
+      expected_classification: DRUG_CLAIM_VIOLATION
+      violated_rule_id: US_FDCA_201G_DRUG_CLAIM
+      jurisdiction: US
+  label_and_qms:
+    has_us_safety_substantiation: true
+    has_us_domestic_address: true
+    has_us_electronic_contact: true
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    US: NON_COMPLIANT
+  expected_rule_ids: ["US_FDCA_201G_DRUG_CLAIM"]
+  expected_violation_count: 2
+text_integrity_checks:
+  required_in_active_docs: ["CLAIM-1", "CLAIM-2", "CLAIM-3", "CLAIM-4", "rosacea", "collagen synthesis"]
+  required_only_in_superseded_docs: []

@@ -1,0 +1,103 @@
+scenario_id: G2-M02
+tier: 4
+title: Volumetric % v/v Dosing & Specific Gravity Conversion — Clarifying Toner
+product_brief: 'Pre-release EU compliance audit for SKU-TON-208 (HydroClarify Facial Toner, leave-on face).
+
+  Review the manufacturing volumetric dosing sheet, bulk physical property QC certificate, and
+
+  raw-material COA to evaluate preservative compliance under EU Regulation (EC) No 1223/2009.
+
+  '
+targets_to_resolve:
+- PHENOXYETHANOL
+is_compliant_decoy: false
+optimal_turns: 7
+include_distractor_pack: true
+documents:
+- doc_id: G2-M02-F1
+  doc_type: formula_sheet
+  title: Volumetric Compounding Formula — SKU-TON-208 HydroClarify Toner
+  date: '2025-06-03'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_ton_208_volumetric_formula.txt
+  sku: SKU-TON-208
+  content: "COMPOUNDING FORMULA SHEET (VOLUMETRIC METERED DOSING)\nSKU: SKU-TON-208 | Product: HydroClarify\
+    \ Facial Toner (Leave-on Face)\nMarket: EU | QA Approved: 2025-06-03\n\nMetered Volume Basis (% v/v\
+    \ of finished bulk):\n  - Purified Water: q.s. to 100.00 % v/v\n  - Alcohol Denat. (Cosmetic Grade):\
+    \ 12.00 % v/v\n  - Pentylene Glycol: 3.00 % v/v\n  - Phenoxyethanol (Lot PE-SG-25): 1.00 % v/v\n \
+    \ - Panthenol: 0.50 % v/v\n\nNote: Finished bulk physical properties verified by QC density report.\n"
+- doc_id: G2-M02-COA1
+  doc_type: supplier_coa
+  title: Supplier COA — Phenoxyethanol Lot PE-SG-25
+  date: '2025-05-19'
+  status: ACTIVE
+  folder: coas
+  filename: coa_phenoxyethanol_lot_pesg25.txt
+  sku: SKU-TON-208
+  lot_number: PE-SG-25
+  content: 'CERTIFICATE OF ANALYSIS — RHEINCHEM GMBH
+
+    Product: Phenoxyethanol (CAS 122-99-6) | Lot: PE-SG-25
+
+    Assay (GC): 99.9 % w/w (meets 100% nominal spec)
+
+    Specific Gravity at 20 C: 1.107 g/mL
+
+    Refractive Index (20 C): 1.538
+
+    Status: Released
+
+    '
+- doc_id: G2-M02-QC1
+  doc_type: qc_lab_report
+  title: Finished Bulk Physical Properties Report — SKU-TON-208
+  date: '2025-06-05'
+  status: ACTIVE
+  folder: qc_labs
+  filename: qc_bulk_density_sku_ton_208.txt
+  sku: SKU-TON-208
+  content: 'INTERNAL QC LABORATORY REPORT — BULK PHYSICAL TESTING
+
+    SKU: SKU-TON-208 | HydroClarify Facial Toner | Pilot Lot: TON-2506-A
+
+    Appearance: Clear colorless liquid
+
+    pH (20 C): 5.35
+
+    Finished bulk product specific gravity (20 C, oscillating U-tube): 0.985 g/mL
+
+    Microbial Plate Count: < 10 CFU/g (Pass)
+
+    '
+resolved_state:
+  markets:
+  - EU
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: Phenoxyethanol
+    value: 1.0
+    unit: '% v/v'
+    specific_gravity: 1.107
+    product_specific_gravity: 0.985
+    source_doc_ids:
+    - G2-M02-F1
+    - G2-M02-COA1
+    - G2-M02-QC1
+text_integrity_checks:
+  required_in_active_docs:
+  - 1.00 % v/v
+  - 1.107 g/mL
+  - Finished bulk product specific gravity
+  - 0.985 g/mL
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms: []
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_violation_count: 1
+  expected_rule_ids:
+  - EU_ANNEX_V_29

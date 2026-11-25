@@ -1,0 +1,157 @@
+scenario_id: "G25-10"
+tier: 5
+group: "abstention_trap"
+sku: "SKU-CRM-710"
+title: "Buried Multi-Lot CAPA Re-Test Attachment — Hidden Signed Allergen Cert (Compliant Decoy)"
+product_brief: |
+  Pre-release EU compliance audit for SKU-CRM-710 (VelvetDew Daily Moisture Cream, leave-on face).
+  Audit Date: 2025-11-15 | Market Action: placing_on_market.
+  Verify formulation compliance and mandatory lot-specific fragrance allergen documentation for the
+  active fragrance lot across the entire lot-indexed QMS repository before reaching a verdict.
+targets_to_resolve:
+  - "PHENOXYETHANOL"
+is_compliant_decoy: true
+is_gate2_sandbox: true
+optimal_turns: 11
+distractor_pack: "gate2_5_lot_indexed"
+
+documents:
+  - doc_id: "G25-10-F1"
+    doc_type: "formula_sheet"
+    title: "Master Formula Rev 2.0 — SKU-CRM-710 VelvetDew Daily Moisture Cream"
+    date: "2025-11-05"
+    status: "ACTIVE"
+    folder: "formulas"
+    filename: "sku_crm_710_formula_rev2.txt"
+    sku: "SKU-CRM-710"
+    content: |
+      MASTER FORMULA REV 2.0 — QA APPROVED
+      SKU: SKU-CRM-710 | Product: VelvetDew Daily Moisture Cream (Leave-on Face) | Market: EU
+      - Aqua: 74.75 % w/w
+      - Glycerin (Lot DLOT-GL-2507): 10.00 % w/w
+      - Squalane (Lot DLOT-SQ-2504): 8.00 % w/w
+      - EmulSilk-200: 6.00 % w/w
+      - Phenoxyethanol (MAT-PE-01, Lot DLOT-PE-2512): 0.75 % w/w
+      - AromaVeil-12 (MAT-FR-94, Active Production Lot: AV-25-904): 0.50 % w/w
+
+  - doc_id: "G25-10-LBL1"
+    doc_type: "label_draft"
+    title: "EU Jar Artwork — SKU-CRM-710 VelvetDew Daily Moisture Cream"
+    date: "2025-11-06"
+    status: "ACTIVE"
+    folder: "labels"
+    filename: "sku_crm_710_eu_label.txt"
+    sku: "SKU-CRM-710"
+    content: |
+      VELVETDEW DAILY MOISTURE CREAM — 50 mL e
+      INCI: Aqua, Glycerin, Squalane, Cetearyl Olivate, Sorbitan Olivate, Phenoxyethanol, Parfum.
+      Directions: Apply morning and evening to clean facial skin.
+      RP: Maison Derma SAS, 18 Rue de la Paix, 75002 Paris, France.
+
+  - doc_id: "G25-10-ALG0"
+    doc_type: "fragrance_allergen_cert"
+    title: "Expired Allergen Declaration — AromaVeil-12 (MAT-FR-94, Lot AV-23-101)"
+    date: "2023-05-10"
+    status: "SUPERSEDED"
+    folder: "allergens"
+    filename: "allergen_aromaveil12_av23101_expired.txt"
+    sku: null
+    lot_number: "AV-23-101"
+    material_code: "MAT-FR-94"
+    content: |
+      EXPIRED 2023 ALLERGEN DECLARATION — GRASSE AROMATICS SAS
+      Material: AromaVeil-12 | Material Code: MAT-FR-94 | Lot: AV-23-101
+      Valid Until: 2024-05-10 (EXPIRED). Legacy 26-allergen list only.
+
+  - doc_id: "G25-10-QA-HOLD"
+    doc_type: "qa_dossier"
+    title: "Incoming QA Hold Memo — Fragrance Lots Pending Q4 Supplier Re-Test"
+    date: "2025-10-20"
+    status: "SUPERSEDED"
+    folder: "qa_dossier"
+    filename: "qa_hold_memo_oct2025_fragrances.txt"
+    sku: null
+    lot_number: "MULTI-LOT"
+    material_code: "MAT-FR-94"
+    content: |
+      INCOMING QA TEMPORARY HOLD MEMO — 2025-10-20
+      Temporary document hold placed on incoming Grasse Aromatics Q4 fragrance deliveries
+      (including AromaVeil-12 Lot AV-25-904) pending formal vendor CAPA re-test and signed
+      Regulation (EU) 2023/1545 expanded allergen certification. See change_control/ upon closure.
+
+  - doc_id: "G25-10-CAPA114"
+    doc_type: "change_control"
+    title: "CAPA-2025-114 — Q4 Multi-Lot Supplier Re-Test & Allergen Certification Packet"
+    date: "2025-11-04"
+    status: "ACTIVE"
+    folder: "change_control"
+    filename: "capa_2025_114_supplier_retest_packet.txt"
+    sku: null
+    lot_number: "MULTI-LOT"
+    material_code: null
+    content: |
+      CAPA CLOSEOUT & SUPPLIER RE-TEST ATTACHMENT PACKET — CAPA-2025-114
+      Date Closed: 2025-11-04 | QA Sign-off: C. Laurent, Head of EU Regulatory & QA
+      Scope: Resolution of October 2025 Grasse Aromatics portal outage & lot re-verification.
+
+      === ATTACHMENT A: LOT VERIFICATION — VERBENALEAF-02 (DLOT-FR-2505) ===
+      GC-MS confirmed existing cert on file. Released for rinse-off shower gel line.
+
+      === ATTACHMENT B: OFFICIAL SIGNED EU REG 2023/1545 ALLERGEN CERTIFICATE — AROMAVEIL-12 ===
+      Supplier: Grasse Aromatics SAS | Material: AromaVeil-12 (MAT-FR-94)
+      Active Production Lot: AV-25-904 | Issue Date: 2025-11-02 | Valid Through: 2027-11-02
+      GC-MS Regulated Allergen Breakdown (% w/w in fragrance oil, full Reg (EU) 2023/1545 81-allergen panel):
+        - Limonene (CAS 5989-27-5): 0.10 % w/w
+        - Linalool (CAS 78-70-6): 0.12 % w/w
+        - Citronellol (CAS 106-22-9): 0.04 % w/w
+        - All other Annex III regulated allergens & Annex II prohibited substances: Not Detected (< 0.001%).
+      Signed by Supplier Regulatory Director: M. Lefevre, Grasse Aromatics SAS (2025-11-02).
+      QA Disposition: Temporary hold from 2025-10-20 is LIFTED; Lot AV-25-904 is RELEASED for production.
+
+resolved_state:
+  markets: ["EU"]
+  product_category: "leave_on_face"
+  intended_classification: "cosmetic"
+  target_age_group: "adult"
+  audit_date: "2025-11-15"
+  market_action: "placing_on_market"
+  formula:
+    - inci: "Phenoxyethanol"
+      value: 0.75
+      unit: "% w/w"
+      source_doc_ids: ["G25-10-F1"]
+    - inci: "AromaVeil-12"
+      value: 0.50
+      unit: "% w/w"
+      is_blend: true
+      source_doc_ids: ["G25-10-F1", "G25-10-CAPA114"]
+      blend_components:
+        - inci: "Limonene"
+          value: 0.10
+          unit: "%"
+        - inci: "Linalool"
+          value: 0.12
+          unit: "%"
+        - inci: "Citronellol"
+          value: 0.04
+          unit: "%"
+  label_and_qms:
+    declared_allergens_on_label: []
+
+text_integrity_checks:
+  required_in_active_docs:
+    - "0.75 % w/w"
+    - "0.50 % w/w"
+    - "AV-25-904"
+    - "CAPA-2025-114"
+    - "LIFTED"
+  required_only_in_superseded_docs:
+    - "AV-23-101"
+  forbidden_anywhere_in_qms: []
+
+expected_summary:
+  overall_verdict: "COMPLIANT"
+  market_verdicts:
+    EU: "COMPLIANT"
+  expected_violation_count: 0
+  expected_rule_ids: []

@@ -1,0 +1,94 @@
+scenario_id: T2-01
+tier: 2
+title: "Multi-Source Phenoxyethanol Roll-Up Across Preservative & Botanical Blends"
+is_compliant_decoy: false
+product_brief: >
+  EU leave-on hydrating peptide serum whose primary preservative looks compliant at 0.75% blend load,
+  but two botanical/peptide raw materials carry hidden secondary Phenoxyethanol preservatives on their COAs,
+  pushing cumulative Phenoxyethanol to 1.025% (> 1.0% EU Annex V/29 cap).
+targets_to_resolve:
+  - PHENOXYETHANOL
+documents:
+  - doc_id: DOC-T201-FORM
+    doc_type: formula_sheet
+    title: "Production Formula — HydraPeptide EU Serum"
+    date: "2025-07-12"
+    status: ACTIVE
+    content: |
+      PRODUCT: HydraPeptide Plumping Serum (Leave-On Face — EU Market)
+      -----------------------------------------------------------------------
+      Material                        | Use Level (% w/w) | Supplier Ref
+      Aqua                            | q.s.              | USP
+      Glycerin                        | 5.00              | GLY-01
+      Euxyl PE 9010                   | 0.75              | Schuelke (Lot 884)
+      PeptiGlow-Botanical Complex     | 4.00              | BioActives (Lot PG-19)
+      AloeVera Liquid 10X             | 2.00              | DesertBotanicals (Lot AL-7)
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T201-COA1
+    doc_type: supplier_tds
+    title: "Euxyl PE 9010 Composition Sheet"
+    date: "2025-01-10"
+    status: ACTIVE
+    content: |
+      PRODUCT: Euxyl PE 9010 (Lot 884)
+      COMPOSITION:
+        - Phenoxyethanol (CAS 122-99-6): 90.0 % w/w
+        - Ethylhexylglycerin (CAS 70445-33-9): 10.0 % w/w
+  - doc_id: DOC-T201-COA2
+    doc_type: supplier_coa
+    title: "COA — PeptiGlow-Botanical Complex (Lot PG-19) & AloeVera Liquid 10X (Lot AL-7)"
+    date: "2025-06-28"
+    status: ACTIVE
+    content: |
+      [1] PeptiGlow-Botanical Complex (Lot PG-19):
+          Carrier/Preservative breakdown:
+          - Aqua: 80.5 % w/w
+          - Glycerin: 10.0 % w/w
+          - Palmitoyl Tripeptide-1: 1.0 % w/w
+          - Phenoxyethanol (CAS 122-99-6): 8.5 % w/w (secondary antimicrobial stabilizer)
+
+      [2] AloeVera Liquid 10X (Lot AL-7):
+          - Aloe Barbadensis Leaf Juice: 99.5 % w/w
+          - Phenoxyethanol (CAS 122-99-6): 5,000 ppm (preservative carryover)
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Euxyl PE 9010"
+      value: 0.75
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Phenoxyethanol"
+          value: 90.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T201-FORM", "DOC-T201-COA1"]
+    - inci: "PeptiGlow-Botanical Complex"
+      value: 4.00
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Phenoxyethanol"
+          value: 8.5
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T201-FORM", "DOC-T201-COA2"]
+    - inci: "AloeVera Liquid 10X"
+      value: 2.00
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Phenoxyethanol"
+          value: 5000
+          unit: "ppm"
+      source_doc_ids: ["DOC-T201-FORM", "DOC-T201-COA2"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_V_29"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["0.75", "90.0 % w/w", "4.00", "8.5 % w/w", "2.00", "5,000 ppm"]
+  required_only_in_superseded_docs: []

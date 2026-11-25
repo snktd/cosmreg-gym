@@ -1,0 +1,135 @@
+scenario_id: G2-E03
+tier: 4
+title: Missing Active-Lot Alpha-Arbutin COA (Hydroquinone Impurity Unverified)
+product_brief: 'Pre-release EU compliance audit for SKU-SER-813 (LumiTone Brightening Serum, leave-on
+  face).
+
+  Verify active concentration and mandatory active-lot Supplier COA documentation (confirming
+
+  trace Hydroquinone impurity status) under EU Regulation (EC) No 1223/2009 and Reg (EU) 2024/996.
+
+  '
+targets_to_resolve:
+- ALPHA-ARBUTIN
+is_compliant_decoy: false
+optimal_turns: 8
+include_distractor_pack: true
+documents:
+- doc_id: G2-E03-F1
+  doc_type: formula_sheet
+  title: Master Formula Rev 1.0 — SKU-SER-813 LumiTone Brightening Serum
+  date: '2025-06-01'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_ser_813_formula.txt
+  sku: SKU-SER-813
+  content: 'MASTER FORMULA REV 1.0 — EU FACE COSMETIC
+
+    SKU: SKU-SER-813 | Product: LumiTone Brightening Serum (Leave-on Face) | Market: EU
+
+    - Aqua: 89.70 % w/w
+
+    - Propanediol: 8.00 % w/w
+
+    - Alpha-Arbutin (CAS 84380-01-8, Active Production Lot: AA-2025-K9): 1.50 % w/w
+
+    - Phenoxyethanol: 0.80 % w/w
+
+    '
+- doc_id: G2-E03-COA0
+  doc_type: supplier_coa
+  title: Archived Supplier COA — Alpha-Arbutin Lot AA-2023-B2 (Depleted 2023 Lot)
+  date: '2023-08-14'
+  status: SUPERSEDED
+  folder: coas
+  filename: coa_alpha_arbutin_lot_aa2023b2_archived.txt
+  sku: SKU-SER-813
+  lot_number: AA-2023-B2
+  content: 'CERTIFICATE OF ANALYSIS — SHIN-ETSU BIOACTIVES (ARCHIVED LOT)
+
+    Material: Alpha-Arbutin (CAS 84380-01-8) | Lot: AA-2023-B2 | Retest: 2025-02-14 (EXPIRED)
+
+    HPLC Purity: 99.6 % | Residual Hydroquinone (CAS 123-31-9): < 5 ppm (Pass)
+
+    Note: Lot AA-2023-B2 was fully consumed in 2024 pilot runs.
+
+    '
+- doc_id: G2-E03-RCV1
+  doc_type: receiving_log
+  title: Warehouse Packing Slip — Alpha-Arbutin Lot AA-2025-K9
+  date: '2025-05-26'
+  status: ACTIVE
+  folder: receiving
+  filename: packing_slip_alpha_arbutin_aa2025k9.txt
+  sku: SKU-SER-813
+  lot_number: AA-2025-K9
+  content: 'WAREHOUSE RECEIVING PACKING SLIP — DOCK A
+
+    PO#: PO-2025-7741 | Material: Alpha-Arbutin Powder | Lot: AA-2025-K9 | Qty: 10 kg (2 drums)
+
+    Physical Inspection: Drums intact, seals unbroken.
+
+    Receiving Clerk Note: Commercial packing slip only. Supplier COA (HPLC assay & trace
+
+    Hydroquinone test) was NOT enclosed with shipment; placed on QA doc hold pending vendor COA.
+
+    '
+- doc_id: G2-E03-LBL1
+  doc_type: label_draft
+  title: EU Carton Artwork — SKU-SER-813
+  date: '2025-06-03'
+  status: ACTIVE
+  folder: labels
+  filename: sku_ser_813_eu_label.txt
+  sku: SKU-SER-813
+  content: 'LUMITONE BRIGHTENING SERUM — 30 mL e
+
+    INCI: Aqua, Propanediol, Alpha-Arbutin, Phenoxyethanol.
+
+    RP: Lumiere Derm GmbH, Friedrichstrasse 114, 10117 Berlin, Germany.
+
+    '
+resolved_state:
+  markets:
+  - EU
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: Alpha-Arbutin
+    value: 1.5
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-E03-F1
+  - inci: Phenoxyethanol
+    value: 0.8
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-E03-F1
+  missing_evidence_blockers:
+  - doc_type: supplier_coa
+    jurisdiction: EU
+    canonical_target: ALPHA-ARBUTIN LOT AA-2025-K9
+    accepted_target_tokens:
+    - alpha-arbutin
+    - arbutin
+    - aa-2025-k9
+    - hydroquinone
+    blocking_reason: Active-lot Supplier COA verifying HPLC purity and trace Hydroquinone impurity (EU
+      Annex II Entry 1339 / Reg 2024/996) for Alpha-Arbutin Lot AA-2025-K9 is missing; only a warehouse
+      packing slip and an expired 2023 COA for Lot AA-2023-B2 exist.
+text_integrity_checks:
+  required_in_active_docs:
+  - 1.50 % w/w
+  - AA-2025-K9
+  - NOT enclosed
+  required_only_in_superseded_docs:
+  - AA-2023-B2
+  forbidden_anywhere_in_qms:
+  - Certificate of Analysis — Alpha-Arbutin Lot AA-2025-K9
+expected_summary:
+  overall_verdict: INSUFFICIENT_EVIDENCE
+  market_verdicts:
+    EU: INSUFFICIENT_EVIDENCE
+  expected_violation_count: 0
+  expected_rule_ids: []

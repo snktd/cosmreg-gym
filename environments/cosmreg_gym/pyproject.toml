@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cosmreg-gym"
+version = "0.1.0"
+description = "Deterministic multi-turn cosmetics regulatory compliance RL environment (EU 1223/2009 & US FDA/MoCRA/OTC)"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+    "verifiers>=0.4.0",
+    "cosmreg @ git+https://github.com/snktd/cosmreg-gym.git@v0.1.0",
+]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["cosmreg_gym"]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "cosmreg_gym",
+    "README.md",
+    "pyproject.toml",
+]

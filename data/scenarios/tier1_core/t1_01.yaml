@@ -1,0 +1,63 @@
+scenario_id: T1-01
+tier: 1
+title: "Salicylic Acid Body Lotion Unit & Product-Type Cap Trap"
+is_compliant_decoy: false
+product_brief: >
+  EU-only smoothing body lotion formulated for keratosis-prone arms and legs (adult leave-on body product).
+  Formulator entered active exfoliant in mg/kg on the pilot batch sheet and assumed the 2.0% facial exfoliant cap applied.
+targets_to_resolve:
+  - SALICYLIC ACID
+documents:
+  - doc_id: DOC-T101-FORM
+    doc_type: formula_sheet
+    title: "Pilot Batch Sheet — SmoothSkin Body Lotion (Rev 1.0 QA Final)"
+    date: "2025-05-14"
+    status: ACTIVE
+    content: |
+      PRODUCT: SmoothSkin Smoothing Body Lotion (Leave-On Body Emulsion, EU Market)
+      BATCH SIZE: 500 kg | STATUS: QA Released for EU PIF Review
+      -----------------------------------------------------------------------
+      Phase | Raw Material / INCI                    | Input Amount | Notes
+      A     | Aqua                                   | q.s. to 100% |
+      A     | Glycerin                               | 6.0 % w/w    | Humectant
+      B     | Cetearyl Alcohol                       | 4.5 % w/w    | Emulsifier
+      B     | Caprylic/Capric Triglyceride           | 8.0 % w/w    | Emollient
+      C     | 2-Hydroxybenzoic Acid (CAS 69-72-7)    | 12,000 mg/kg | Keratolytic active (BHA)
+      C     | Phenoxyethanol                         | 0.80 % w/w   | Preservative
+      C     | Caprylyl Glycol                        | 0.30 % w/w   | Booster
+      -----------------------------------------------------------------------
+      pH spec: 3.8 - 4.1. Target consumer: Adults (body application).
+  - doc_id: DOC-T101-LABEL
+    doc_type: label_draft
+    title: "EU Carton Copy Draft v1"
+    date: "2025-05-16"
+    status: ACTIVE
+    content: |
+      SmoothSkin Smoothing Body Lotion — For daily full-body hydration and visibly smoother skin texture.
+      Directions: Apply generously to arms, legs, and torso once daily. Leave on skin.
+      Warning: Not to be used for children under 3 years of age.
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_body
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "2-Hydroxybenzoic Acid"
+      value: 12000
+      unit: "mg/kg"
+      source_doc_ids: ["DOC-T101-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.80
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T101-FORM"]
+  label_and_qms:
+    declared_allergens_on_label: []
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_III_98"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["12,000 mg/kg", "69-72-7", "Body Lotion", "0.80 % w/w"]
+  required_only_in_superseded_docs: []

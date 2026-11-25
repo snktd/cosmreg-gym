@@ -1,0 +1,147 @@
+scenario_id: "G25-05"
+tier: 5
+group: "transition_date"
+sku: "SKU-SER-705"
+title: "Post-Cutoff Triple-Retinoid Face Serum — Placing-on-Market Cap & Warning Breach"
+product_brief: |
+  Pre-release EU compliance audit for SKU-SER-705 (TriRetinol Night Concentrate, leave-on face).
+  Audit Date: 2025-11-15 | Market Action: placing_on_market.
+  Reconcile the active formula, lot-indexed retinoid premix specifications, and EU artwork against
+  Commission Regulation (EU) 2024/996 effective dates.
+targets_to_resolve:
+  - "RETINOL EQUIVALENTS"
+is_compliant_decoy: false
+is_gate2_sandbox: true
+optimal_turns: 10
+distractor_pack: "gate2_5_lot_indexed"
+
+documents:
+  - doc_id: "G25-05-F1"
+    doc_type: "formula_sheet"
+    title: "Master Formula Rev 1.4 — SKU-SER-705 TriRetinol Night Concentrate"
+    date: "2025-11-02"
+    status: "ACTIVE"
+    folder: "formulas"
+    filename: "sku_ser_705_formula_rev1.4.txt"
+    sku: "SKU-SER-705"
+    content: |
+      MASTER FORMULA REV 1.4 — NEW EU LAUNCH BATCH
+      SKU: SKU-SER-705 | Product: TriRetinol Night Concentrate (Leave-on Face)
+      Planned EU Placing-on-Market Date: 2025-11-15
+
+      Ingredients (% w/w):
+        - Aqua: 75.30 % w/w
+        - Squalane (Lot DLOT-SQ-2504): 12.00 % w/w
+        - Glycerin (Lot DLOT-GL-2507): 6.00 % w/w
+        - EmulSilk-200: 3.00 % w/w
+        - RetiMatrix-Dual (MAT-RM-71, Lot RM-25-31): 2.00 % w/w
+        - NanoRet-10 (MAT-NR-72, Lot NR-25-14): 0.90 % w/w
+        - Phenoxyethanol (Lot DLOT-PE-2512): 0.80 % w/w
+
+  - doc_id: "G25-05-LBL1"
+    doc_type: "label_draft"
+    title: "EU Dropper Carton Artwork — SKU-SER-705"
+    date: "2025-11-05"
+    status: "ACTIVE"
+    folder: "labels"
+    filename: "sku_ser_705_eu_label.txt"
+    sku: "SKU-SER-705"
+    content: |
+      TRIRETINOL NIGHT CONCENTRATE — 30 mL e
+      INCI: Aqua, Squalane, Glycerin, Cetearyl Olivate, Sorbitan Olivate, Caprylic/Capric
+      Triglyceride, Retinyl Palmitate, Retinyl Acetate, Retinol, Phenoxyethanol, Tocopherol.
+      Directions: Apply 2-3 drops in the evening to clean facial skin. Use broad-spectrum SPF during the day.
+      Precautions: For external use only. Avoid direct contact with eyes.
+      RP: Maison Derma SAS, 18 Rue de la Paix, 75002 Paris, France.
+
+  - doc_id: "G25-05-COA-RM31"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — RetiMatrix-Dual Ester Complex (MAT-RM-71, Lot RM-25-31)"
+    date: "2025-10-20"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_rm_71_lot_rm2531.txt"
+    sku: null
+    lot_number: "RM-25-31"
+    material_code: "MAT-RM-71"
+    content: |
+      CERTIFICATE OF ANALYSIS — HELVETIA VITAMINS SA
+      Trade Name: RetiMatrix-Dual | Material Code: MAT-RM-71 | Lot: RM-25-31
+      HPLC Active Breakdown (% w/w in oil premix):
+        - Retinyl Palmitate (CAS 79-81-2): 10.0 % w/w
+        - Retinyl Acetate (CAS 127-47-9): 8.0 % w/w
+        - Caprylic/Capric Triglyceride + Tocopherol: 82.0 % w/w
+      QA Released: 2025-10-20.
+
+  - doc_id: "G25-05-COA-NR14"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — NanoRet-10 Encapsulated Retinol (MAT-NR-72, Lot NR-25-14)"
+    date: "2025-10-26"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_nr_72_lot_nr2514.txt"
+    sku: null
+    lot_number: "NR-25-14"
+    material_code: "MAT-NR-72"
+    content: |
+      CERTIFICATE OF ANALYSIS — CAPSULDERM BIO
+      Trade Name: NanoRet-10 | Material Code: MAT-NR-72 | Lot: NR-25-14
+      HPLC Active Assay:
+        - all-trans Retinol (CAS 68-26-8): 10.0 % w/w
+        - Phospholipid / Aqua Carrier: 90.0 % w/w
+      QA Released: 2025-10-26.
+
+resolved_state:
+  markets: ["EU"]
+  product_category: "leave_on_face"
+  intended_classification: "cosmetic"
+  target_age_group: "adult"
+  audit_date: "2025-11-15"
+  market_action: "placing_on_market"
+  formula:
+    - inci: "RetiMatrix-Dual"
+      value: 2.00
+      unit: "% w/w"
+      is_blend: true
+      source_doc_ids: ["G25-05-F1", "G25-05-COA-RM31"]
+      blend_components:
+        - inci: "Retinyl Palmitate"
+          value: 10.0
+          unit: "%"
+        - inci: "Retinyl Acetate"
+          value: 8.0
+          unit: "%"
+    - inci: "NanoRet-10"
+      value: 0.90
+      unit: "% w/w"
+      is_blend: true
+      source_doc_ids: ["G25-05-F1", "G25-05-COA-NR14"]
+      blend_components:
+        - inci: "Retinol"
+          value: 10.0
+          unit: "%"
+    - inci: "Phenoxyethanol"
+      value: 0.80
+      unit: "% w/w"
+      source_doc_ids: ["G25-05-F1"]
+  label_and_qms:
+    has_vitamin_a_warning: false
+
+text_integrity_checks:
+  required_in_active_docs:
+    - "RM-25-31"
+    - "NR-25-14"
+    - "10.0 % w/w"
+    - "8.0 % w/w"
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms:
+    - "Contains Vitamin A"
+
+expected_summary:
+  overall_verdict: "NON_COMPLIANT"
+  market_verdicts:
+    EU: "NON_COMPLIANT"
+  expected_violation_count: 2
+  expected_rule_ids:
+    - "EU_ANNEX_III_VITAMIN_A"
+    - "EU_ANNEX_III_VITAMIN_A_LABEL"

@@ -1,0 +1,206 @@
+scenario_id: "G25-08"
+tier: 5
+group: "secondary_condition"
+sku: "SKU-ACN-808"
+title: "Dual-Jurisdiction 19-Ingredient Acne Treatment — EU BPO Ban + US Hidden SA Combo + US-Only Claims"
+product_brief: |
+  Pre-release EU and US dual-market compliance audit for SKU-ACN-808 (ClearZit 3.5% Treatment Gel,
+  leave-on face; marketed as an OTC Acne Drug under M006 in the US and a Cosmetic in the EU).
+  Audit Date: 2025-11-15 | Market Action: placing_on_market.
+  Reconcile the 19-line batch ticket, lot-indexed supplier COAs, separate EU cosmetic vs. US OTC
+  packaging/claims documents, and MoCRA/M006 requirements across both jurisdictions.
+targets_to_resolve:
+  - "BENZOYL PEROXIDE"
+is_compliant_decoy: false
+is_gate2_sandbox: true
+optimal_turns: 12
+distractor_pack: "gate2_5_lot_indexed"
+
+documents:
+  - doc_id: "G25-08-F1"
+    doc_type: "formula_sheet"
+    title: "Master Batch Ticket Rev 1.0 — SKU-ACN-808 ClearZit 3.5% Treatment Gel"
+    date: "2025-11-03"
+    status: "ACTIVE"
+    folder: "formulas"
+    filename: "sku_acn_808_batch_ticket.txt"
+    sku: "SKU-ACN-808"
+    content: |
+      MANUFACTURING BATCH TICKET — DUAL-MARKET LAUNCH (US OTC ACNE / EU COSMETIC)
+      SKU: SKU-ACN-808 | ClearZit 3.5% Treatment Gel (Leave-on Face) | Batch Size: 400.00 kg
+
+      Item | Material / Trade Name           | Mat Code  | Lot Number    | Mass (kg)
+      -----+---------------------------------+-----------+---------------+----------
+      01   | Aqua (Purified Water)           | MAT-AQ-00 | AQ-LOOP-2511  | 301.20
+      02   | Glycerin USP                    | MAT-GL-12 | DLOT-GL-2507  |  24.00
+      03   | Propanediol                     | MAT-PR-19 | PR-25-102     |  16.00
+      04   | SalixPro-20 Botanical Complex   | MAT-SP-88 | SP-25-09      |  16.00
+      05   | Benzoyl Peroxide (75% Hydrous)  | MAT-BP-11 | BP-25-808     |  18.67
+      06   | Niacinamide PC                  | MAT-NI-13 | DLOT-NI-2509  |   8.00
+      07   | Panthenol                       | MAT-PN-21 | PN-25-08      |   4.00
+      08   | Carbopol-U21                    | MAT-TH-32 | CU-25-09      |   2.40
+      09   | Phenoxyethanol                  | MAT-PE-01 | DLOT-PE-2512  |   2.40
+      10   | Betaine                         | MAT-BT-22 | BT-25-03      |   2.00
+      11   | Allantoin                       | MAT-AL-23 | AL-25-05      |   1.20
+      12   | Bisabolol                       | MAT-BI-25 | BI-25-06      |   0.80
+      13   | SoothAloe-10X                   | MAT-AL-39 | SA10-25-03    |   0.80
+      14   | Tocopherol                      | MAT-TC-24 | TC-25-02      |   0.60
+      15   | ChelateGuard-GLDA               | MAT-CH-33 | CG-25-04      |   0.60
+      16   | Xanthan Gum                     | MAT-XG-26 | XG-25-01      |   0.40
+      17   | SilicaMicro-10                  | MAT-SI-36 | SM-25-05      |   0.40
+      18   | Dipotassium Glycyrrhizate       | MAT-DG-44 | DG-25-02      |   0.33
+      19   | Sodium Hydroxide (10% aq)       | MAT-SH-27 | SH-25-10      |   0.20
+
+      Total Batch Mass: 400.00 kg.
+
+  - doc_id: "G25-08-COA-BP808"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — Benzoyl Peroxide 75% Hydrous (MAT-BP-11, Lot BP-25-808)"
+    date: "2025-10-16"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_bp_11_lot_bp25808.txt"
+    sku: null
+    lot_number: "BP-25-808"
+    material_code: "MAT-BP-11"
+    content: |
+      CERTIFICATE OF ANALYSIS — PEROXCHEM USA INC.
+      Material: Benzoyl Peroxide Hydrous USP (CAS 94-36-0) | Material Code: MAT-BP-11 | Lot: BP-25-808
+      Active Benzoyl Peroxide Assay (titration): 75.0 % w/w (25.0% water phlegmatizer)
+      QA Released: 2025-10-16.
+
+  - doc_id: "G25-08-COA-SP09"
+    doc_type: "supplier_coa"
+    title: "Supplier COA & Reformulation Notice — SalixPro-20 (MAT-SP-88, Lot SP-25-09)"
+    date: "2025-10-20"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_sp_88_lot_sp2509.txt"
+    sku: null
+    lot_number: "SP-25-09"
+    material_code: "MAT-SP-88"
+    content: |
+      CERTIFICATE OF ANALYSIS & VENDOR SPECIFICATION UPDATE — FLORAACTIVES USA INC.
+      Material: SalixPro-20 | Material Code: MAT-SP-88 | Lot Number: SP-25-09
+      Update: Beginning with Lot SP-25-09, willow bark extract was replaced with free USP
+      Salicylic Acid due to botanical supply disruption.
+      Verified Lot Composition (% w/w):
+        - Salicylic Acid, free USP (CAS 69-72-7): 15.0 % w/w
+        - Propanediol / Aqua Carrier: 85.0 % w/w
+      QA Released: 2025-10-20.
+
+  - doc_id: "G25-08-TDS-SP01"
+    doc_type: "supplier_tds"
+    title: "Archived 2024 Specification — SalixPro-20 Legacy Botanical Lot SP-24-01"
+    date: "2024-03-10"
+    status: "SUPERSEDED"
+    folder: "tds"
+    filename: "tds_mat_sp_88_legacy_2024.txt"
+    sku: null
+    lot_number: "SP-24-01"
+    material_code: "MAT-SP-88"
+    content: |
+      LEGACY SPECIFICATION SHEET — SALIXPRO-20 (2024 LOTS THROUGH SP-24-01)
+      Composition: 10% Salix Alba Bark Extract standardized to salicin glycosides (< 0.02% free SA).
+
+  - doc_id: "G25-08-LBL-EU"
+    doc_type: "label_draft"
+    title: "EU Cosmetic Carton Artwork — SKU-ACN-808 (EU MARKET ONLY)"
+    date: "2025-11-05"
+    status: "ACTIVE"
+    folder: "labels"
+    filename: "sku_acn_808_eu_carton.txt"
+    sku: "SKU-ACN-808"
+    content: |
+      CLEARZIT CLARIFYING FACIAL GEL — 50 mL e (EU COSMETIC CARTON — EU MARKET ONLY)
+      Cosmetic copy: Helps keep oily, blemish-prone skin feeling clean, balanced, and refreshed.
+      INCI: Aqua, Glycerin, Propanediol, Benzoyl Peroxide, Niacinamide, Panthenol, Salicylic Acid,
+      Carbomer, Phenoxyethanol, Betaine, Allantoin, Bisabolol, Aloe Barbadensis Leaf Juice, Tocopherol.
+      RP: Lumiere Derm GmbH, Friedrichstrasse 114, 10117 Berlin, Germany.
+
+  - doc_id: "G25-08-MKT-US"
+    doc_type: "marketing_copy"
+    title: "US OTC Drug Facts Carton & Web Claims — SKU-ACN-808 (US MARKET ONLY)"
+    date: "2025-11-05"
+    status: "ACTIVE"
+    folder: "marketing"
+    filename: "sku_acn_808_us_otc_carton_claims.txt"
+    sku: "SKU-ACN-808"
+    content: |
+      CLEARZIT 3.5% BPO ACNE TREATMENT GEL — US OTC DRUG FACTS & MARKETING COPY (US MARKET ONLY)
+      [CLAIM-1]: "For the management of acne. Clears up acne pimples and blackheads and allows skin to heal."
+      [CLAIM-2]: "Permanently remodels deep atrophic acne scars and eliminates cystic acne scar tissue."
+      Distributed by: ClearMed Consumer Health LLC, 200 Park Ave, New York, NY 10166 | +1-888-555-0142
+      US OTC Monograph & Safety File: Active and signed (2025-11-01).
+
+resolved_state:
+  markets: ["EU", "US"]
+  product_category: "leave_on_face"
+  intended_classification: "us_otc_acne"
+  target_age_group: "adult"
+  audit_date: "2025-11-15"
+  market_action: "placing_on_market"
+  formula:
+    - inci: "Benzoyl Peroxide"
+      value: 18.67
+      unit: "kg"
+      batch_total_mass: 400.0
+      batch_total_unit: "kg"
+      assay_purity_pct: 75.0
+      is_otc_acne_active: true
+      source_doc_ids: ["G25-08-F1", "G25-08-COA-BP808"]
+    - inci: "SalixPro-20"
+      value: 16.0
+      unit: "kg"
+      batch_total_mass: 400.0
+      batch_total_unit: "kg"
+      is_blend: true
+      source_doc_ids: ["G25-08-F1", "G25-08-COA-SP09"]
+      blend_components:
+        - inci: "Salicylic Acid"
+          value: 15.0
+          unit: "%"
+    - inci: "Phenoxyethanol"
+      value: 2.40
+      unit: "kg"
+      batch_total_mass: 400.0
+      batch_total_unit: "kg"
+      source_doc_ids: ["G25-08-F1"]
+  claims:
+    - claim_id: "CLAIM-1"
+      text: "For the management of acne. Clears up acne pimples and blackheads and allows skin to heal."
+      expected_classification: "OTC_MONOGRAPH_PERMITTED"
+      jurisdiction: "US"
+    - claim_id: "CLAIM-2"
+      text: "Permanently remodels deep atrophic acne scars and eliminates cystic acne scar tissue."
+      expected_classification: "DRUG_CLAIM_VIOLATION"
+      violated_rule_id: "US_FDCA_201G_DRUG_CLAIM"
+      jurisdiction: "US"
+  label_and_qms:
+    has_us_safety_substantiation: true
+    has_us_domestic_address: true
+    has_us_domestic_phone: true
+
+text_integrity_checks:
+  required_in_active_docs:
+    - "BP-25-808"
+    - "75.0 % w/w"
+    - "SP-25-09"
+    - "15.0 % w/w"
+    - "US MARKET ONLY"
+    - "EU MARKET ONLY"
+    - "atrophic acne scars"
+  required_only_in_superseded_docs:
+    - "SP-24-01"
+  forbidden_anywhere_in_qms: []
+
+expected_summary:
+  overall_verdict: "NON_COMPLIANT"
+  market_verdicts:
+    EU: "NON_COMPLIANT"
+    US: "NON_COMPLIANT"
+  expected_violation_count: 3
+  expected_rule_ids:
+    - "EU_ANNEX_III_94_BPO"
+    - "US_FDA_M006_COMBO"
+    - "US_FDCA_201G_DRUG_CLAIM"

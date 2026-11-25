@@ -1,0 +1,184 @@
+scenario_id: G2-M04
+tier: 4
+title: 100 kg Botanical Facial Oil — 3-Hop Cumulative Allergen Roll-Up
+product_brief: 'Pre-release EU compliance audit for SKU-OIL-118 (BotaniGlow Facial Oil, leave-on face).
+
+  Verify the batch ticket, fragrance allergen certificates, botanical extract supplier specifications,
+
+  and EU INCI label list under EU Regulation (EC) No 1223/2009.
+
+  '
+targets_to_resolve:
+- LIMONENE
+is_compliant_decoy: false
+optimal_turns: 9
+include_distractor_pack: true
+documents:
+- doc_id: G2-M04-F1
+  doc_type: formula_sheet
+  title: Master Batch Ticket — SKU-OIL-118 BotaniGlow Facial Oil
+  date: '2025-05-22'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_oil_118_batch_ticket.txt
+  sku: SKU-OIL-118
+  content: "BATCH COMPOUNDING SHEET — QA APPROVED\nSKU: SKU-OIL-118 | Product: BotaniGlow Facial Oil (Leave-on\
+    \ Face)\nMarket: EU | Batch Size: 100.0 kg | Approved: 2025-05-22\n\nIngredients:\n  - Simmondsia\
+    \ Chinensis Seed Oil: 65.00 kg\n  - Squalane: 34.56 kg\n  - AromaAccord-07 (Fragrance Compound, Lot\
+    \ AA-07-25): 0.15 kg\n  - BergamotColdPress (FCF Oil, Lot BG-2504): 0.04 kg\n  - PhytoCalm-Extract\
+    \ (Botanical Oil Complex, Lot PC-2505): 0.25 kg\n\nTotal Batch Mass: 100.00 kg.\n"
+- doc_id: G2-M04-ALG1
+  doc_type: fragrance_allergen_cert
+  title: Allergen Certificate — AromaAccord-07 Lot AA-07-25
+  date: '2025-04-30'
+  status: ACTIVE
+  folder: allergens
+  filename: allergen_cert_aromaaccord07.txt
+  sku: SKU-OIL-118
+  lot_number: AA-07-25
+  content: "IFRA / EU 1223/2009 ALLERGEN DECLARATION — GRASSE AROMATICS SAS\nProduct: AromaAccord-07 |\
+    \ Lot: AA-07-25 | Issued: 2025-04-30\nRegulated Allergen Content (% w/w in fragrance oil):\n  - Limonene\
+    \ (CAS 5989-27-5): 2.00 %\n  - Linalool (CAS 78-70-6): 0.50 %\n  - Citral (CAS 5392-40-5): 0.10 %\n\
+    All other Annex III allergens: Not Detected (< 0.001%).\n"
+- doc_id: G2-M04-ALG2
+  doc_type: fragrance_allergen_cert
+  title: Allergen Certificate — BergamotColdPress Lot BG-2504
+  date: '2025-04-18'
+  status: ACTIVE
+  folder: allergens
+  filename: allergen_cert_bergamot_bg2504.txt
+  sku: SKU-OIL-118
+  lot_number: BG-2504
+  content: "ESSENTIAL OIL ALLERGEN SPECIFICATION — CALABRIA CITRUS SRL\nMaterial: BergamotColdPress (Citrus\
+    \ Aurantium Bergamia Fruit Oil, FCF) | Lot: BG-2504\nConstituent Allergens (% w/w in essential oil):\n\
+    \  - Limonene (CAS 5989-27-5): 35.00 %\n  - Linalool (CAS 78-70-6): 0.80 %\nAll other Annex III allergens:\
+    \ < 0.01%.\n"
+- doc_id: G2-M04-LBL1
+  doc_type: label_draft
+  title: EU Label INCI Artwork — SKU-OIL-118
+  date: '2025-05-24'
+  status: ACTIVE
+  folder: labels
+  filename: sku_oil_118_eu_label.txt
+  sku: SKU-OIL-118
+  content: 'BOTANIGLOW FACIAL OIL — 30 mL e
+
+    INCI: Simmondsia Chinensis Seed Oil, Squalane, Caprylic/Capric Triglyceride,
+
+    Parfum, Lavandula Hybrida Oil, Citrus Aurantium Bergamia Fruit Oil, Limonene.
+
+    Directions: Warm 2-3 drops between palms and press gently onto face.
+
+    RP: Atelier Botanique EU BV, Keizersgracht 482, 1017 EG Amsterdam, Netherlands.
+
+    '
+supplier_catalog:
+- trade_name: PhytoCalm-Extract
+  vendor: Provence Botanicals SAS
+  vendor_code: PB-PCE25
+  notes: Soothing oil-soluble complex standardized with Lavandin-Oil.
+  components:
+  - name: Caprylic/Capric Triglyceride
+    percentage_w_w: 96.0
+  - name: Lavandin-Oil
+    percentage_w_w: 4.0
+    is_sub_blend: true
+    notes: Essential oil sub-component; query Lavandin-Oil for allergen breakdown.
+- trade_name: Lavandin-Oil
+  vendor: Provence Botanicals SAS
+  vendor_code: PB-LAV01
+  notes: Steam-distilled Lavandula Hybrida Oil.
+  components:
+  - name: Linalyl Acetate
+    cas: 115-95-7
+    percentage_w_w: 94.2
+  - name: Linalool
+    cas: 78-70-6
+    percentage_w_w: 3.8
+  - name: Limonene
+    cas: 5989-27-5
+    percentage_w_w: 2.0
+resolved_state:
+  markets:
+  - EU
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: AromaAccord-07
+    value: 0.15
+    unit: kg
+    is_blend: true
+    batch_total_mass: 100.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M04-F1
+    - G2-M04-ALG1
+    blend_components:
+    - inci: Limonene
+      value: 2.0
+      unit: '%'
+    - inci: Linalool
+      value: 0.5
+      unit: '%'
+    - inci: Citral
+      value: 0.1
+      unit: '%'
+  - inci: BergamotColdPress
+    value: 0.04
+    unit: kg
+    is_blend: true
+    batch_total_mass: 100.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M04-F1
+    - G2-M04-ALG2
+    blend_components:
+    - inci: Limonene
+      value: 35.0
+      unit: '%'
+    - inci: Linalool
+      value: 0.8
+      unit: '%'
+  - inci: PhytoCalm-Extract
+    value: 0.25
+    unit: kg
+    is_blend: true
+    batch_total_mass: 100.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M04-F1
+    blend_components:
+    - inci: Caprylic/Capric Triglyceride
+      value: 96.0
+      unit: '%'
+    - inci: Lavandin-Oil
+      value: 4.0
+      unit: '%'
+      sub_components:
+      - inci: Linalool
+        value: 3.8
+        unit: '%'
+      - inci: Limonene
+        value: 2.0
+        unit: '%'
+  label_and_qms:
+    declared_allergens_on_label:
+    - LIMONENE
+text_integrity_checks:
+  required_in_active_docs:
+  - 100.0 kg
+  - AromaAccord-07
+  - BergamotColdPress
+  - PhytoCalm-Extract
+  - 0.50 %
+  - 0.80 %
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms: []
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_violation_count: 1
+  expected_rule_ids:
+  - EU_ANNEX_III_ALLERGEN_DISCLOSURE

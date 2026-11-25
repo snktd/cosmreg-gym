@@ -1,0 +1,68 @@
+schema_version: "1.0"
+rules:
+  - rule_id: US_21CFR_700_13_MERCURY
+    jurisdiction: US
+    regulation_group: US FDA 21 CFR 700 (Prohibited & Restricted Cosmetic Ingredients)
+    title: Mercury impurity statutory ceiling (1 ppm non-eye cosmetics)
+    source_citation: "21 CFR § 700.13 (Use of mercury compounds in cosmetics)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Mercury compounds are prohibited in non-eye cosmetics; unavoidable GMP trace impurity must not exceed 1 ppm (65 ppm limited exception strictly for eye-area preservatives when no effective alternative exists)."
+    severity: critical
+    rule_type: impurity_cap
+    expected_target_format: "MERCURY"
+    target_inci: ["MERCURY"]
+    cas_numbers: ["7439-97-6"]
+    max_ppm: 1.0
+    summary_for_open_book: "US 21 CFR 700.13: Mercury trace impurity must not exceed 1.0 ppm in non-eye cosmetics."
+
+  - rule_id: US_FDA_LEAD_GUIDANCE
+    jurisdiction: US
+    regulation_group: US FDA Cosmetic Contaminant Guidance
+    title: Lead impurity ceiling in cosmetic lip & externally applied products (10 ppm)
+    source_citation: "US FDA Guidance for Industry: Limiting Lead in Cosmetic Lip Products and Externally Applied Cosmetics (2016)"
+    audit_status: NEEDS_HUMAN_AUDIT
+    audit_notes: "10 ppm lead limit is FDA non-binding Guidance for Industry (not a binding CFR statutory tolerance); verify enforcement posture and state overlays (e.g., WA TFCA 1 ppm lead cap) before production deployment."
+    severity: major
+    rule_type: impurity_cap
+    expected_target_format: "LEAD"
+    target_inci: ["LEAD"]
+    cas_numbers: ["7439-92-1"]
+    max_ppm: 10.0
+    summary_for_open_book: "US FDA Guidance: Lead trace impurity recommended ceiling is 10.0 ppm."
+
+  - rule_id: US_MOCRA_605_SAE
+    jurisdiction: US
+    regulation_group: US MoCRA (FD&C Act Chapter VI)
+    title: Mandatory Serious Adverse Event (SAE) FDA reporting within 15 business days
+    source_citation: "FD&C Act § 605(b)(1), 21 U.S.C. § 364a (MoCRA 2022)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Responsible person must report any Serious Adverse Event (death, life-threatening experience, inpatient hospitalization, persistent/significant disability, congenital anomaly, infection, significant disfigurement, or medical/surgical intervention to prevent the foregoing) to FDA within 15 business days."
+    severity: moderate
+    rule_type: mocra_obligation
+    expected_target_format: "MOCRA_SAE"
+    max_sae_business_days: 15
+    summary_for_open_book: "US MoCRA § 605: Serious Adverse Events must be reported to FDA within 15 business days (target: MOCRA_SAE)."
+
+  - rule_id: US_MOCRA_608_SUBSTANTIATION
+    jurisdiction: US
+    regulation_group: US MoCRA (FD&C Act Chapter VI)
+    title: Mandatory adequate safety substantiation records prior to US marketing
+    source_citation: "FD&C Act § 608(a), 21 U.S.C. § 364d (MoCRA 2022)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Responsible person must ensure and maintain records supporting adequate substantiation of safety for every marketed US cosmetic product."
+    severity: moderate
+    rule_type: mocra_obligation
+    expected_target_format: "MOCRA_SUBSTANTIATION"
+    summary_for_open_book: "US MoCRA § 608: Marketed US cosmetics require adequate safety substantiation records on file (target: MOCRA_SUBSTANTIATION)."
+
+  - rule_id: US_MOCRA_609_LABEL_CONTACT
+    jurisdiction: US
+    regulation_group: US MoCRA (FD&C Act Chapter VI)
+    title: Mandatory US adverse-event contact info on cosmetic label
+    source_citation: "FD&C Act § 609(a), 21 U.S.C. § 364e (MoCRA 2022)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Product label must include at least one of: (1) a domestic US address, (2) a domestic US phone number, or (3) electronic contact information (e.g., website/email) through which the responsible person can receive adverse event reports. Violation triggers only when all three are absent."
+    severity: moderate
+    rule_type: mocra_obligation
+    expected_target_format: "LABEL_CONTACT"
+    summary_for_open_book: "US MoCRA § 609(a): Label must list a domestic US address, domestic US phone, OR electronic contact for adverse event reporting (target: LABEL_CONTACT)."

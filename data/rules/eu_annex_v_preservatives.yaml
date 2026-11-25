@@ -1,0 +1,109 @@
+schema_version: "1.0"
+rules:
+  - rule_id: EU_ANNEX_V_29
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex V (Preservatives)
+    title: Phenoxyethanol maximum preservative concentration
+    source_citation: "Regulation (EC) No 1223/2009, Annex V, Entry 29"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "2-Phenoxyethanol (CAS 122-99-6) permitted up to 1.0% w/w in ready-for-use cosmetic preparations across all product types (cumulative across all raw-material carriers)."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "PHENOXYETHANOL"
+    target_inci: ["PHENOXYETHANOL"]
+    cas_numbers: ["122-99-6"]
+    default_max_pct: 1.0
+    summary_for_open_book: "Phenoxyethanol (EU Annex V/29): max 1.0% w/w cumulative in finished product."
+
+  - rule_id: EU_ANNEX_V_57
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex V (Preservatives)
+    title: Methylisothiazolinone (MI) — rinse-off only, prohibited in leave-on
+    source_citation: "Regulation (EC) No 1223/2009, Annex V, Entry 57 (Commission Regulation (EU) 2017/1224)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Methylisothiazolinone (CAS 2682-20-4) is strictly prohibited in leave-on cosmetics and limited to max 0.0015% (15 ppm) in rinse-off products."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "METHYLISOTHIAZOLINONE"
+    target_inci: ["METHYLISOTHIAZOLINONE"]
+    cas_numbers: ["2682-20-4"]
+    limits_by_product_type:
+      rinse_off_face: 0.0015
+      rinse_off_body: 0.0015
+      rinse_off_hair: 0.0015
+    allowed_product_types: ["rinse_off_face", "rinse_off_body", "rinse_off_hair"]
+    summary_for_open_book: "Methylisothiazolinone (EU Annex V/57): prohibited in leave-on products; max 0.0015% (15 ppm) in rinse-off products."
+
+  - rule_id: EU_ANNEX_V_1
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex V (Preservatives)
+    title: Benzoic Acid and its sodium salt (as acid equivalent)
+    source_citation: "Regulation (EC) No 1223/2009, Annex V, Entry 1"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Benzoic acid (CAS 65-85-0) and sodium benzoate (CAS 532-32-1, acid-eq factor 0.8475) limited to 0.5% (as acid) in leave-on products and 2.5% (as acid) in rinse-off products (excluding oral products at 1.7%)."
+    severity: major
+    rule_type: benzoate_acid_eq_cap
+    expected_target_format: "BENZOIC ACID"
+    target_inci: ["BENZOIC ACID", "SODIUM BENZOATE"]
+    cas_numbers: ["65-85-0", "532-32-1"]
+    limits_by_product_type:
+      leave_on_face: 0.5
+      leave_on_body: 0.5
+      leave_on_hand: 0.5
+      leave_on_lip: 0.5
+      leave_on_eye: 0.5
+      sunscreen_face: 0.5
+      sunscreen_body: 0.5
+      rinse_off_face: 2.5
+      rinse_off_body: 2.5
+      rinse_off_hair: 2.5
+    default_max_pct: 0.5
+    summary_for_open_book: "Benzoic Acid / Sodium Benzoate (EU Annex V/1): max 0.5% in leave-on, 2.5% in rinse-off as acid equivalent (Sodium Benzoate * 0.8475)."
+
+  - rule_id: EU_ANNEX_V_12A
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex V (Preservatives)
+    title: Propylparaben & Butylparaben combined acid-equivalent cap
+    source_citation: "Regulation (EC) No 1223/2009, Annex V, Entry 12a (Commission Regulation (EU) No 1004/2014)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Sum of individual concentrations of Propylparaben (CAS 94-13-3, acid-eq factor 0.7665) and Butylparaben (CAS 94-26-8, acid-eq factor 0.7111) shall not exceed 0.14% (as 4-hydroxybenzoic acid equivalent)."
+    severity: major
+    rule_type: paraben_acid_eq_sum
+    expected_target_format: "BUTYLPARABEN + PROPYLPARABEN"
+    target_inci: ["PROPYLPARABEN", "BUTYLPARABEN"]
+    cas_numbers: ["94-13-3", "94-26-8"]
+    default_max_pct: 0.14
+    summary_for_open_book: "Propylparaben + Butylparaben (EU Annex V/12a): combined sum <= 0.14% as 4-hydroxybenzoic acid equivalent (Propyl * 0.7665 + Butyl * 0.7111)."
+
+  - rule_id: EU_ANNEX_V_33
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex V (Preservatives)
+    title: DMDM Hydantoin maximum preservative concentration
+    source_citation: "Regulation (EC) No 1223/2009, Annex V, Entry 33"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "DMDM Hydantoin (CAS 6440-58-0) permitted as preservative up to 0.6% w/w."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "DMDM HYDANTOIN"
+    target_inci: ["DMDM HYDANTOIN"]
+    cas_numbers: ["6440-58-0"]
+    default_max_pct: 0.6
+    summary_for_open_book: "DMDM Hydantoin (EU Annex V/33): max 0.6% w/w."
+
+  - rule_id: EU_ANNEX_V_PREAMBLE_HCHO
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex V Preamble (Labeling)
+    title: Formaldehyde-releaser mandatory label warning ('releases formaldehyde')
+    source_citation: "Regulation (EC) No 1223/2009, Annex V Preamble point 2 (as amended by Commission Regulation (EU) 2022/1181)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Commission Regulation (EU) 2022/1181 lowered the 'releases formaldehyde' labeling threshold from 0.05% (500 ppm) to 0.001% (10 ppm) total released formaldehyde; legacy-compliant products may be placed on the Union market until 31 July 2024 (new trigger applies from 2024-08-01) and made available until 31 July 2026 (new trigger applies from 2026-08-01)."
+    severity: moderate
+    rule_type: label_warning
+    expected_target_format: "PRODUCT_LEVEL"
+    target_inci: ["DMDM HYDANTOIN"]
+    warning_key: "formaldehyde_release_warning"
+    trigger_ppm: 10.0
+    placing_on_market_effective_date: "2024-08-01"
+    making_available_effective_date: "2026-08-01"
+    legacy_trigger_ppm: 500.0
+    summary_for_open_book: "EU Annex V Preamble (Reg 2022/1181): products containing formaldehyde-releasing preservatives with total released formaldehyde > 10 ppm (0.001%) must label 'releases formaldehyde' (target: PRODUCT_LEVEL; placing on market after 2024-07-31, making available after 2026-07-31; legacy threshold 500 ppm)."

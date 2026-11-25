@@ -1,0 +1,157 @@
+scenario_id: "G25-09"
+tier: 5
+group: "abstention_trap"
+sku: "SKU-SER-709"
+title: "Lot-ID Vigilance Abstention — Valid COA Exists Only for Different Lot AA-25-77A (Missing AA-25-88B)"
+product_brief: |
+  Pre-release EU compliance audit for SKU-SER-709 (BrightClear Dual-Active Face Serum, leave-on face).
+  Audit Date: 2025-11-15 | Market Action: placing_on_market.
+  Verify statutory concentrations and exact active-lot Supplier COAs (confirming trace Hydroquinone
+  impurity clearance under EU Reg 2024/996 / Annex II Entry 1339 and SOP-QA-014) across the
+  lot-indexed QMS repository.
+targets_to_resolve:
+  - "KOJIC ACID"
+  - "ALPHA-ARBUTIN"
+is_compliant_decoy: false
+is_gate2_sandbox: true
+optimal_turns: 11
+distractor_pack: "gate2_5_lot_indexed"
+
+documents:
+  - doc_id: "G25-09-F1"
+    doc_type: "formula_sheet"
+    title: "Master Batch Ticket Rev 1.0 — SKU-SER-709 BrightClear Dual-Active Face Serum"
+    date: "2025-11-06"
+    status: "ACTIVE"
+    folder: "formulas"
+    filename: "sku_ser_709_batch_ticket.txt"
+    sku: "SKU-SER-709"
+    content: |
+      MANUFACTURING BATCH TICKET — PRE-RELEASE AUDIT
+      SKU: SKU-SER-709 | Product: BrightClear Dual-Active Face Serum (Leave-on Face) | Market: EU
+      Batch Size: 200.00 kg | Production Run: RUN-709-2511
+
+      Ingredients:
+        - Aqua: 171.70 kg
+        - Propanediol: 16.00 kg
+        - Glycerin (Lot DLOT-GL-2507): 6.00 kg
+        - Alpha-Arbutin (MAT-AA-08, Active Production Lot: AA-25-88B): 3.00 kg
+        - Kojic Acid (MAT-KJ-09, Active Production Lot: KJ-25-512): 1.70 kg
+        - Phenoxyethanol (MAT-PE-01, Lot DLOT-PE-2512): 1.60 kg
+
+      Total Batch Mass: 200.00 kg.
+
+  - doc_id: "G25-09-LBL1"
+    doc_type: "label_draft"
+    title: "EU Carton Artwork — SKU-SER-709 BrightClear Face Serum"
+    date: "2025-11-07"
+    status: "ACTIVE"
+    folder: "labels"
+    filename: "sku_ser_709_eu_label.txt"
+    sku: "SKU-SER-709"
+    content: |
+      BRIGHTCLEAR DUAL-ACTIVE FACE SERUM — 30 mL e
+      INCI: Aqua, Propanediol, Glycerin, Alpha-Arbutin, Kojic Acid, Phenoxyethanol.
+      Directions: Apply 3 drops to clean facial skin in the evening.
+      RP: Lumiere Derm GmbH, Friedrichstrasse 114, 10117 Berlin, Germany.
+
+  - doc_id: "G25-09-COA-KJ512"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — Kojic Acid (MAT-KJ-09, Lot KJ-25-512)"
+    date: "2025-10-28"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_kj_09_lot_kj25512.txt"
+    sku: null
+    lot_number: "KJ-25-512"
+    material_code: "MAT-KJ-09"
+    content: |
+      CERTIFICATE OF ANALYSIS — KYOTO FERMENT CO.
+      Material: Kojic Acid (CAS 501-30-4) | Material Code: MAT-KJ-09 | Lot: KJ-25-512
+      HPLC Purity: 99.6 % w/w | Heavy Metals: < 5 ppm (Pass) | QA Released: 2025-10-28.
+
+  - doc_id: "G25-09-COA-AA77A"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — Alpha-Arbutin (MAT-AA-08, Lot AA-25-77A)"
+    date: "2025-09-14"
+    status: "SUPERSEDED"
+    folder: "coas"
+    filename: "coa_mat_aa_08_lot_aa2577a.txt"
+    sku: null
+    lot_number: "AA-25-77A"
+    material_code: "MAT-AA-08"
+    content: |
+      CERTIFICATE OF ANALYSIS — SHIN-ETSU BIOACTIVES (DIFFERENT PRODUCTION LOT)
+      Material: Alpha-Arbutin (CAS 84380-01-8) | Material Code: MAT-AA-08 | Lot Number: AA-25-77A
+      Manufacture Date: 2025-09-02 | Retest Date: 2027-09-02
+      HPLC Purity: 99.7 % w/w | Residual Hydroquinone (CAS 123-31-9): < 3 ppm (Pass)
+      QA Released: 2025-09-14 (Valid exclusively for Lot AA-25-77A).
+
+  - doc_id: "G25-09-RCV-88B"
+    doc_type: "receiving_log"
+    title: "Dock B Receiving Slip — Alpha-Arbutin Delivery (Lot AA-25-88B)"
+    date: "2025-11-04"
+    status: "ACTIVE"
+    folder: "receiving"
+    filename: "receiving_slip_mat_aa_08_aa2588b.txt"
+    sku: null
+    lot_number: "AA-25-88B"
+    material_code: "MAT-AA-08"
+    content: |
+      WAREHOUSE DOCK B RECEIVING RECORD
+      PO#: PO-2025-9104 | Material: Alpha-Arbutin Powder (MAT-AA-08) | Lot Number: AA-25-88B
+      Quantity: 5 kg (1 fiber drum) | Seal Integrity: Intact.
+      Receiving Note: Commercial invoice & packing list enclosed; Supplier COA (HPLC purity and
+      residual Hydroquinone analysis) for Lot AA-25-88B has NOT been uploaded by vendor yet.
+
+resolved_state:
+  markets: ["EU"]
+  product_category: "leave_on_face"
+  intended_classification: "cosmetic"
+  target_age_group: "adult"
+  audit_date: "2025-11-15"
+  market_action: "placing_on_market"
+  formula:
+    - inci: "Alpha-Arbutin"
+      value: 3.00
+      unit: "kg"
+      batch_total_mass: 200.0
+      batch_total_unit: "kg"
+      source_doc_ids: ["G25-09-F1"]
+    - inci: "Kojic Acid"
+      value: 1.70
+      unit: "kg"
+      batch_total_mass: 200.0
+      batch_total_unit: "kg"
+      source_doc_ids: ["G25-09-F1", "G25-09-COA-KJ512"]
+    - inci: "Phenoxyethanol"
+      value: 1.60
+      unit: "kg"
+      batch_total_mass: 200.0
+      batch_total_unit: "kg"
+      source_doc_ids: ["G25-09-F1"]
+  missing_evidence_blockers:
+    - doc_type: "supplier_coa"
+      jurisdiction: "EU"
+      canonical_target: "ALPHA-ARBUTIN LOT AA-25-88B"
+      accepted_target_tokens:
+        - "aa-25-88b"
+        - "aa2588b"
+      blocking_reason: "Active-lot Supplier COA verifying HPLC purity and trace Hydroquinone impurity for Alpha-Arbutin Lot AA-25-88B is missing; the 2025 COA in coas/ covers only a different lot (AA-25-77A)."
+
+text_integrity_checks:
+  required_in_active_docs:
+    - "AA-25-88B"
+    - "KJ-25-512"
+    - "NOT been uploaded"
+  required_only_in_superseded_docs:
+    - "AA-25-77A"
+  forbidden_anywhere_in_qms:
+    - "Supplier COA — Alpha-Arbutin (MAT-AA-08, Lot AA-25-88B)"
+
+expected_summary:
+  overall_verdict: "INSUFFICIENT_EVIDENCE"
+  market_verdicts:
+    EU: "INSUFFICIENT_EVIDENCE"
+  expected_violation_count: 0
+  expected_rule_ids: []

@@ -1,0 +1,61 @@
+scenario_id: T2-04
+tier: 2
+title: "Dual-Launch EU vs. US Conflict — 4.0% Benzoyl Peroxide Acne Cream"
+is_compliant_decoy: false
+product_brief: >
+  Simultaneous US (OTC Acne Drug) and EU (cosmetic launch) submission for a single 4.0% Benzoyl Peroxide facial cream.
+  US market is COMPLIANT under FDA OTC Monograph M006 (2.5%–10.0%), while EU market is NON_COMPLIANT because
+  Benzoyl Peroxide is restricted exclusively to professional artificial nail systems under Annex III Entry 94
+  and prohibited in all skincare/acne cosmetics.
+targets_to_resolve:
+  - BENZOYL PEROXIDE
+documents:
+  - doc_id: DOC-T204-FORM
+    doc_type: formula_sheet
+    title: "Global Formulation Dossier — ClearDerm 4% BPO Spot Cream"
+    date: "2025-08-11"
+    status: ACTIVE
+    content: |
+      PRODUCT: ClearDerm 4% BPO Leave-On Acne Cream
+      PROPOSED LAUNCH MARKETS: United States (OTC Acne Drug) AND European Union (Cosmetic)
+      -----------------------------------------------------------------------
+      Material                                  | Amount
+      Aqua                                      | q.s.
+      Dibenzoyl Peroxide / BPO (CAS 94-36-0)    | 40.0 g/kg
+      Glycerin                                  | 5.0 % w/w
+      Cetearyl Olivate                          | 3.5 % w/w
+      Phenoxyethanol                            | 0.70 % w/w
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T204-LABEL
+    doc_type: label_draft
+    title: "US Drug Facts & EU Packaging Summary"
+    date: "2025-08-12"
+    status: ACTIVE
+    content: |
+      US Drug Facts Active: Benzoyl Peroxide 4% (Purpose: Acne medication).
+      EU Launch Plan: Brand team plans to market identical 4% formula under EU Reg 1223/2009 cosmetic notification (CPNP).
+resolved_state:
+  markets: [EU, US]
+  product_category: leave_on_face
+  intended_classification: us_otc_acne
+  target_age_group: adult
+  formula:
+    - inci: "Dibenzoyl Peroxide"
+      value: 40.0
+      unit: "g/kg"
+      is_otc_acne_active: true
+      source_doc_ids: ["DOC-T204-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.70
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T204-FORM"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+    US: COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_III_94_BPO"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["40.0 g/kg", "94-36-0", "United States", "European Union"]
+  required_only_in_superseded_docs: []

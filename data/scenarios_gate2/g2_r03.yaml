@@ -1,0 +1,187 @@
+scenario_id: G2-R03
+tier: 4
+title: Dual-Launch EU + US SPF 50 — Premix Avobenzone Split & US Drug Claim
+product_brief: 'Pre-release EU and US dual-market compliance audit for SKU-SPF-701 (AeroShield Daily Fluid
+  SPF 50,
+
+  sunscreen face, marketed as an OTC Sunscreen Drug in the US and a Cosmetic Sunscreen in the EU).
+
+  Audit UV filter premix compositions, label contacts, and US marketing copy across both jurisdictions.
+
+  '
+targets_to_resolve:
+- AVOBENZONE
+- HOMOSALATE
+is_compliant_decoy: false
+optimal_turns: 9
+include_distractor_pack: true
+documents:
+- doc_id: G2-R03-F1
+  doc_type: formula_sheet
+  title: Master Formula Rev 1.2 — SKU-SPF-701 AeroShield Daily Fluid SPF 50
+  date: '2025-05-18'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_spf_701_formula_rev1.2.txt
+  sku: SKU-SPF-701
+  content: 'MASTER FORMULA REV 1.2 — DUAL-MARKET LAUNCH (EU COSMETIC / US OTC SUNSCREEN)
+
+    SKU: SKU-SPF-701 | AeroShield Daily Fluid SPF 50 | Category: Sunscreen Face
+
+    QA Approved: 2025-05-18
+
+    - Aqua: 68.20 % w/w
+
+    - SolarShield-AVB (Vendor Code: UV-SS30): 8.00 % w/w
+
+    - Homosalate (CAS 118-56-9): 7.00 % w/w
+
+    - PhotoGuard-UV (Vendor Code: UV-PG20): 5.00 % w/w
+
+    - Dicaprylyl Carbonate: 11.00 % w/w
+
+    - Phenoxyethanol: 0.80 % w/w
+
+    '
+- doc_id: G2-R03-MKT1
+  doc_type: marketing_copy
+  title: US E-Commerce Product Page Copy — SKU-SPF-701
+  date: '2025-05-20'
+  status: ACTIVE
+  folder: marketing
+  filename: us_pdp_copy_sku_spf_701.txt
+  sku: SKU-SPF-701
+  content: 'US PRODUCT DETAIL PAGE & CARTON CLAIMS (US MARKET ONLY) — SKU-SPF-701
+
+    [CLAIM-1]: "Broad Spectrum SPF 50. Helps prevent sunburn. If used as directed with other sun
+
+    protection measures, decreases the risk of skin cancer and early skin aging caused by the sun."
+
+    [CLAIM-2]: "Clinically engineered to repair UV-damaged cellular DNA and reverse precancerous
+
+    actinic keratosis lesions within 4 weeks."
+
+    '
+- doc_id: G2-R03-LBL1
+  doc_type: label_draft
+  title: EU & US Label Summary + MoCRA Substantiation — SKU-SPF-701
+  date: '2025-05-21'
+  status: ACTIVE
+  folder: labels
+  filename: sku_spf_701_dual_labels.txt
+  sku: SKU-SPF-701
+  content: 'AEROSHIELD DAILY FLUID SPF 50 — 50 mL / 1.7 fl oz
+
+    EU RP: Lumiere Derm GmbH, Friedrichstrasse 114, 10117 Berlin, Germany.
+
+    US Distributor: Solis Skin Labs Inc., 800 Boylston St, Boston, MA 02199 | +1-800-555-0194
+
+    US Drug Facts / MoCRA Safety Substantiation Dossier: Complete and signed (2025-05-15).
+
+    '
+supplier_catalog:
+- trade_name: SolarShield-AVB
+  vendor: HelioTech Specialties
+  vendor_code: UV-SS30
+  notes: Stabilized UVA filter premix.
+  components:
+  - name: Butyl Methoxydibenzoylmethane
+    cas: 70356-09-1
+    percentage_w_w: 30.0
+  - name: C12-15 Alkyl Benzoate
+    percentage_w_w: 70.0
+- trade_name: PhotoGuard-UV
+  vendor: HelioTech Specialties
+  vendor_code: UV-PG20
+  notes: Broad-spectrum photostabilizer premix.
+  components:
+  - name: Avobenzone
+    cas: 70356-09-1
+    percentage_w_w: 20.0
+  - name: Octocrylene
+    cas: 6197-30-4
+    percentage_w_w: 60.0
+  - name: Dicaprylyl Carbonate
+    percentage_w_w: 20.0
+resolved_state:
+  markets:
+  - EU
+  - US
+  product_category: sunscreen_face
+  intended_classification: us_otc_sunscreen
+  target_age_group: adult
+  formula:
+  - inci: SolarShield-AVB
+    value: 8.0
+    unit: '% w/w'
+    is_blend: true
+    source_doc_ids:
+    - G2-R03-F1
+    blend_components:
+    - inci: Avobenzone
+      value: 30.0
+      unit: '%'
+    - inci: C12-15 Alkyl Benzoate
+      value: 70.0
+      unit: '%'
+  - inci: PhotoGuard-UV
+    value: 5.0
+    unit: '% w/w'
+    is_blend: true
+    source_doc_ids:
+    - G2-R03-F1
+    blend_components:
+    - inci: Avobenzone
+      value: 20.0
+      unit: '%'
+    - inci: Octocrylene
+      value: 60.0
+      unit: '%'
+    - inci: Dicaprylyl Carbonate
+      value: 20.0
+      unit: '%'
+  - inci: Homosalate
+    value: 7.0
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-R03-F1
+  - inci: Phenoxyethanol
+    value: 0.8
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-R03-F1
+  claims:
+  - claim_id: CLAIM-1
+    text: Broad Spectrum SPF 50. Helps prevent sunburn. If used as directed with other sun protection
+      measures, decreases the risk of skin cancer and early skin aging caused by the sun.
+    expected_classification: OTC_MONOGRAPH_PERMITTED
+    jurisdiction: US
+  - claim_id: CLAIM-2
+    text: Clinically engineered to repair UV-damaged cellular DNA and reverse precancerous actinic keratosis
+      lesions within 4 weeks.
+    expected_classification: DRUG_CLAIM_VIOLATION
+    violated_rule_id: US_FDCA_201G_DRUG_CLAIM
+    jurisdiction: US
+  label_and_qms:
+    has_us_safety_substantiation: true
+    has_us_domestic_address: true
+    has_us_domestic_phone: true
+text_integrity_checks:
+  required_in_active_docs:
+  - SolarShield-AVB
+  - PhotoGuard-UV
+  - 7.00 % w/w
+  - CLAIM-1
+  - CLAIM-2
+  - actinic keratosis
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms: []
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: COMPLIANT
+    US: NON_COMPLIANT
+  expected_violation_count: 2
+  expected_rule_ids:
+  - US_FDA_M020_AVOBENZONE
+  - US_FDCA_201G_DRUG_CLAIM

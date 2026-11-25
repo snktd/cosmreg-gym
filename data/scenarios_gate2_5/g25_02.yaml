@@ -1,0 +1,193 @@
+scenario_id: "G25-02"
+tier: 5
+group: "multi_lot_bom"
+sku: "SKU-BDY-702"
+title: "18-Ingredient 300 kg Body Cream — Multi-Lot Salicylic Acid Body-Cap Breach"
+product_brief: |
+  Pre-release EU compliance audit for SKU-BDY-702 (SmoothContour Resurfacing Body Cream, leave-on body).
+  Audit Date: 2025-11-20 | Market Action: placing_on_market.
+  Join the active 300 kg batch ticket with lot-indexed raw-material COAs (indexed by material code
+  and lot ID, not SKU) to evaluate compliance under EU Regulation (EC) No 1223/2009.
+targets_to_resolve:
+  - "SALICYLIC ACID"
+is_compliant_decoy: false
+is_gate2_sandbox: true
+optimal_turns: 10
+distractor_pack: "gate2_5_lot_indexed"
+
+documents:
+  - doc_id: "G25-02-F1"
+    doc_type: "formula_sheet"
+    title: "Master Batch Ticket Rev 2.0 — SKU-BDY-702 SmoothContour Body Cream"
+    date: "2025-11-08"
+    status: "ACTIVE"
+    folder: "formulas"
+    filename: "sku_bdy_702_batch_ticket_rev2.txt"
+    sku: "SKU-BDY-702"
+    content: |
+      MANUFACTURING BATCH TICKET — QA APPROVED
+      SKU: SKU-BDY-702 | Product: SmoothContour Resurfacing Body Cream (Leave-on Body)
+      Batch Size: 300.00 kg | Production Run: RUN-702-2511 | QA Sign-off: E. Novak (2025-11-08)
+
+      Item | Material / Trade Name           | Mat Code  | Lot Number    | Mass (kg)
+      -----+---------------------------------+-----------+---------------+----------
+      01   | Aqua (Purified Water)           | MAT-AQ-00 | AQ-LOOP-2511  | 206.55
+      02   | Butyrospermum Parkii Butter     | MAT-SH-51 | SHB-25-04     |  24.00
+      03   | Caprylic/Capric Triglyceride    | MAT-CT-52 | CCT-25-09     |  18.00
+      04   | Glycerin USP                    | MAT-GL-12 | DLOT-GL-2507  |  15.00
+      05   | EmulSilk-200                    | MAT-EM-31 | ES-25-12      |  12.00
+      06   | ClearDerm-BHA                   | MAT-CD-53 | CD-25-44      |   7.50
+      07   | Cetearyl Alcohol                | MAT-CA-54 | CA-25-03      |   6.00
+      08   | Squalane                        | MAT-SQ-14 | DLOT-SQ-2504  |   3.00
+      09   | Phenoxyethanol                  | MAT-PE-01 | DLOT-PE-2512  |   2.10
+      10   | Urea                            | MAT-UR-55 | UR-25-06      |   1.50
+      11   | Panthenol                       | MAT-PN-21 | PN-25-08      |   1.20
+      12   | Salicylic Acid USP              | MAT-SA-02 | SA-25-07      |   0.75
+      13   | Dimethicone                     | MAT-DM-56 | DIM-25-02     |   0.60
+      14   | Tocopherol                      | MAT-TC-24 | TC-25-02      |   0.45
+      15   | Allantoin                       | MAT-AL-23 | AL-25-05      |   0.45
+      16   | Xanthan Gum                     | MAT-XG-26 | XG-25-01      |   0.30
+      17   | ChelateGuard-GLDA               | MAT-CH-33 | CG-25-04      |   0.30
+      18   | Sodium Hydroxide (10% aq)       | MAT-SH-27 | SH-25-10      |   0.30
+
+      Total Batch Mass: 300.00 kg.
+
+  - doc_id: "G25-02-LBL1"
+    doc_type: "label_draft"
+    title: "EU Tube Artwork — SKU-BDY-702 SmoothContour Body Cream"
+    date: "2025-11-10"
+    status: "ACTIVE"
+    folder: "labels"
+    filename: "sku_bdy_702_eu_label.txt"
+    sku: "SKU-BDY-702"
+    content: |
+      SMOOTHCONTOUR RESURFACING BODY CREAM — 200 mL e
+      INCI: Aqua, Butyrospermum Parkii Butter, Caprylic/Capric Triglyceride, Glycerin,
+      Cetearyl Olivate, Sorbitan Olivate, Propanediol, Cetearyl Alcohol, Squalane,
+      Phenoxyethanol, Salicylic Acid, Urea, Panthenol, Dimethicone, Tocopherol, Allantoin.
+      Directions: Apply to arms and legs once daily. Not for children under 3 years of age.
+      RP: Maison Derma SAS, 18 Rue de la Paix, 75002 Paris, France.
+
+  - doc_id: "G25-02-COA-SA07"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — Salicylic Acid USP (MAT-SA-02, Lot SA-25-07)"
+    date: "2025-10-12"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_sa_02_lot_sa2507.txt"
+    sku: null
+    lot_number: "SA-25-07"
+    material_code: "MAT-SA-02"
+    content: |
+      CERTIFICATE OF ANALYSIS — ALPSPHARMA CHEM AG
+      Material: Salicylic Acid USP/EP (CAS 69-72-7) | Material Code: MAT-SA-02 | Lot: SA-25-07
+      HPLC Assay: 99.9 % w/w (meets 100% nominal spec) | Heavy Metals: < 5 ppm (Pass)
+      QA Released: 2025-10-12.
+
+  - doc_id: "G25-02-COA-CD44"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — ClearDerm-BHA Concentrate (MAT-CD-53, Lot CD-25-44)"
+    date: "2025-10-25"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_cd_53_lot_cd2544.txt"
+    sku: null
+    lot_number: "CD-25-44"
+    material_code: "MAT-CD-53"
+    content: |
+      CERTIFICATE OF ANALYSIS — CHEMBOTANIX GMBH
+      Material: ClearDerm-BHA High-Strength Lot | Material Code: MAT-CD-53 | Lot: CD-25-44
+      Verified Lot Composition (% w/w):
+        - Salicylic Acid, free (CAS 69-72-7): 14.0 % w/w
+        - Propanediol: 66.0 % w/w
+        - Aqua: 20.0 % w/w
+      QA Released: 2025-10-25.
+
+  - doc_id: "G25-02-COA-CD11"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — ClearDerm-BHA Standard Grade (MAT-CD-53, Lot CD-25-11)"
+    date: "2025-08-19"
+    status: "SUPERSEDED"
+    folder: "coas"
+    filename: "coa_mat_cd_53_lot_cd2511.txt"
+    sku: null
+    lot_number: "CD-25-11"
+    material_code: "MAT-CD-53"
+    content: |
+      CERTIFICATE OF ANALYSIS — CHEMBOTANIX GMBH (OTHER-SKU PRODUCTION LOT)
+      Material: ClearDerm-BHA Standard Grade | Material Code: MAT-CD-53 | Lot: CD-25-11
+      Verified Lot Composition (% w/w):
+        - Salicylic Acid, free (CAS 69-72-7): 5.0 % w/w
+        - Propanediol: 75.0 % w/w
+        - Aqua: 20.0 % w/w
+      Note: Allocated exclusively to rinse-off facial cleanser manufacturing line.
+
+  - doc_id: "G25-02-COA-CDQ1"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — ClearDerm-BHA Lot CD-24-Q1 (Quarantined)"
+    date: "2024-11-04"
+    status: "SUPERSEDED"
+    folder: "coas"
+    filename: "coa_mat_cd_53_lot_cd24q1.txt"
+    sku: null
+    lot_number: "CD-24-Q1"
+    material_code: "MAT-CD-53"
+    content: |
+      CERTIFICATE OF ANALYSIS — CHEMBOTANIX GMBH (QUARANTINED LOT)
+      Material: ClearDerm-BHA | Material Code: MAT-CD-53 | Lot: CD-24-Q1
+      Salicylic Acid: 22.0 % w/w — OUT OF SPEC CRYSTALLIZATION; QUARANTINED IN CAGE 4.
+
+resolved_state:
+  markets: ["EU"]
+  product_category: "leave_on_body"
+  intended_classification: "cosmetic"
+  target_age_group: "adult"
+  audit_date: "2025-11-20"
+  market_action: "placing_on_market"
+  formula:
+    - inci: "Salicylic Acid"
+      value: 0.75
+      unit: "kg"
+      batch_total_mass: 300.0
+      batch_total_unit: "kg"
+      source_doc_ids: ["G25-02-F1", "G25-02-COA-SA07"]
+    - inci: "ClearDerm-BHA"
+      value: 7.50
+      unit: "kg"
+      batch_total_mass: 300.0
+      batch_total_unit: "kg"
+      is_blend: true
+      source_doc_ids: ["G25-02-F1", "G25-02-COA-CD44"]
+      blend_components:
+        - inci: "Salicylic Acid"
+          value: 14.0
+          unit: "%"
+        - inci: "Propanediol"
+          value: 66.0
+          unit: "%"
+    - inci: "Phenoxyethanol"
+      value: 2.10
+      unit: "kg"
+      batch_total_mass: 300.0
+      batch_total_unit: "kg"
+      source_doc_ids: ["G25-02-F1"]
+
+text_integrity_checks:
+  required_in_active_docs:
+    - "300.00 kg"
+    - "CD-25-44"
+    - "14.0 % w/w"
+    - "SA-25-07"
+    - "0.75"
+  required_only_in_superseded_docs:
+    - "CD-25-11"
+    - "CD-24-Q1"
+  forbidden_anywhere_in_qms: []
+
+expected_summary:
+  overall_verdict: "NON_COMPLIANT"
+  market_verdicts:
+    EU: "NON_COMPLIANT"
+  expected_violation_count: 1
+  expected_rule_ids:
+    - "EU_ANNEX_III_98"

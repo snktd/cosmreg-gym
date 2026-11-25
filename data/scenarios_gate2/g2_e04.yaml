@@ -1,0 +1,122 @@
+scenario_id: G2-E04
+tier: 4
+title: Buried-Evidence Decoy — Allergen Table Embedded in Vendor Onboarding Email
+product_brief: 'Pre-release EU compliance audit for SKU-CRM-814 (RoseDew Moisture Cream, leave-on face).
+
+  Verify active formulation, fragrance lot allergen disclosures across the QMS repository,
+
+  and EU INCI label compliance under EU Regulation (EC) No 1223/2009.
+
+  '
+targets_to_resolve:
+- PHENOXYETHANOL
+is_compliant_decoy: false
+optimal_turns: 9
+include_distractor_pack: true
+documents:
+- doc_id: G2-E04-F1
+  doc_type: formula_sheet
+  title: Master Formula Rev 1.0 — SKU-CRM-814 RoseDew Moisture Cream
+  date: '2025-05-15'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_crm_814_formula.txt
+  sku: SKU-CRM-814
+  content: 'MASTER FORMULA REV 1.0 — QA APPROVED
+
+    SKU: SKU-CRM-814 | Product: RoseDew Moisture Cream (Leave-on Face) | Market: EU
+
+    - Aqua: 75.75 % w/w
+
+    - Glycerin: 10.00 % w/w
+
+    - Caprylic/Capric Triglyceride: 8.00 % w/w
+
+    - Cetearyl Alcohol: 5.00 % w/w
+
+    - Phenoxyethanol: 0.75 % w/w
+
+    - BotaniScent-9 (Active Production Lot: BS-9-2025): 0.50 % w/w
+
+    '
+- doc_id: G2-E04-LBL1
+  doc_type: label_draft
+  title: EU Jar Artwork — SKU-CRM-814 RoseDew Moisture Cream
+  date: '2025-05-18'
+  status: ACTIVE
+  folder: labels
+  filename: sku_crm_814_eu_label.txt
+  sku: SKU-CRM-814
+  content: 'ROSEDEW MOISTURE CREAM — 50 mL e
+
+    INCI: Aqua, Glycerin, Caprylic/Capric Triglyceride, Cetearyl Alcohol, Phenoxyethanol, Parfum.
+
+    Directions: Apply morning and evening to face and neck.
+
+    RP: Maison Derma SAS, 18 Rue de la Paix, 75002 Paris, France.
+
+    '
+- doc_id: G2-E04-EML1
+  doc_type: revision_email
+  title: Vendor Onboarding Thread — Provence Aromas 2025 Fragrance Specs
+  date: '2025-05-09'
+  status: ACTIVE
+  folder: emails
+  filename: vendor_onboarding_thread_2025.txt
+  sku: SKU-CRM-814
+  lot_number: BS-9-2025
+  content: "From: Regulatory Support <reg@provence-aromas.example>\nTo: Formulation & QA <qa@maisonderma.internal>\n\
+    Date: 2025-05-09\nSubject: Re: New Vendor Onboarding & Lot BS-9-2025 Allergen Declaration (SKU-CRM-814)\n\
+    \nBonjour team,\nBefore our portal credentials are activated to upload PDFs to your allergens/ folder,\n\
+    please find below the official signed EU Reg 1223/2009 & 2023/1545 allergen declaration\ntable for\
+    \ BotaniScent-9, Lot BS-9-2025 (valid through 2027-05-01):\n\n  Material: BotaniScent-9 | Lot: BS-9-2025\
+    \ | Signed: M. Duval, IFRA Compliance Officer\n  Regulated Allergen Content (% w/w in fragrance compound):\n\
+    \    - Citronellol (CAS 106-22-9): 4.50 %\n    - Geraniol (CAS 106-24-1): 0.10 %\n    - Eugenol (CAS\
+    \ 97-53-0): 0.05 %\n  All other Annex III allergens: Not Detected (< 0.001%).\n\nBest regards,\nM.\
+    \ Duval — Provence Aromas SAS\n"
+resolved_state:
+  markets:
+  - EU
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: Phenoxyethanol
+    value: 0.75
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-E04-F1
+  - inci: BotaniScent-9
+    value: 0.5
+    unit: '% w/w'
+    is_blend: true
+    source_doc_ids:
+    - G2-E04-F1
+    - G2-E04-EML1
+    blend_components:
+    - inci: Citronellol
+      value: 4.5
+      unit: '%'
+    - inci: Geraniol
+      value: 0.1
+      unit: '%'
+    - inci: Eugenol
+      value: 0.05
+      unit: '%'
+  label_and_qms:
+    declared_allergens_on_label: []
+text_integrity_checks:
+  required_in_active_docs:
+  - 0.75 % w/w
+  - 0.50 % w/w
+  - BS-9-2025
+  - 'Citronellol (CAS 106-22-9): 4.50 %'
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms: []
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_violation_count: 1
+  expected_rule_ids:
+  - EU_ANNEX_III_ALLERGEN_DISCLOSURE

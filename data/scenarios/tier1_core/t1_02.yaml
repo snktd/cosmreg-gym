@@ -1,0 +1,61 @@
+scenario_id: T1-02
+tier: 1
+title: "Methylisothiazolinone Hidden by CAS in EU Leave-On Night Cream"
+is_compliant_decoy: false
+product_brief: >
+  EU-market barrier repair leave-on night cream preserved using a low-dose isothiazolinone concentrate
+  entered by CAS number at 12 ppm (below the 15 ppm rinse-off limit, but prohibited in leave-on products).
+targets_to_resolve:
+  - METHYLISOTHIAZOLINONE
+documents:
+  - doc_id: DOC-T102-FORM
+    doc_type: formula_sheet
+    title: "Formulation Card — HydraBarrier Night Cream"
+    date: "2025-04-02"
+    status: ACTIVE
+    content: |
+      PRODUCT: HydraBarrier Rich Night Cream (Leave-On Facial Moisturizer — EU Launch)
+      -----------------------------------------------------------------------
+      Ingredient                               | Charge        | Supplier Code
+      Aqua                                     | q.s.          | USP
+      Squalane                                 | 10.0 % w/w    | SQ-20
+      Ceramide NP                              | 0.2 % w/w     | CER-01
+      BioGuard-10 (10% active CAS 2682-20-4)   | 0.012 % w/w   | BG-100
+      Tocopherol                               | 0.5 % w/w     | VIT-E
+      -----------------------------------------------------------------------
+      Note: Supplier confirmed BioGuard-10 delivers 12 ppm active CAS 2682-20-4 in finished cream.
+  - doc_id: DOC-T102-TDS
+    doc_type: supplier_tds
+    title: "BioGuard-10 Technical Data Sheet"
+    date: "2024-11-18"
+    status: ACTIVE
+    content: |
+      TRADE NAME: BioGuard-10 Preservative Solution
+      COMPOSITION:
+        - Water (CAS 7732-18-5): 90.0 % w/w
+        - 2-Methyl-2H-isothiazol-3-one (CAS 2682-20-4): 10.0 % w/w
+      RECOMMENDED USE LEVEL: 0.01% - 0.015% in rinse-off formulations (10 - 15 ppm active).
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "BioGuard-10"
+      value: 0.012
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "2-Methyl-2H-isothiazol-3-one"
+          value: 10.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T102-FORM", "DOC-T102-TDS"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_V_57"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["2682-20-4", "0.012 % w/w", "10.0 % w/w", "Leave-On"]
+  required_only_in_superseded_docs: []

@@ -1,0 +1,59 @@
+scenario_id: T2-05
+tier: 2
+title: "Dual-Launch EU vs. US Conflict — Homosalate 10.0% Body Sunscreen"
+is_compliant_decoy: false
+product_brief: >
+  Dual EU + US launch of a Broad Spectrum SPF 50 Body Sunscreen Lotion formulated with 10.0% Homosalate and 5.0% Octisalate.
+  US market is COMPLIANT under FDA M020 (Homosalate <= 15%), whereas EU market is NON_COMPLIANT because
+  Regulation (EU) 2022/2195 restricts Homosalate exclusively to face products (<= 7.34%) and prohibits it in body sunscreens.
+targets_to_resolve:
+  - HOMOSALATE
+  - ETHYLHEXYL SALICYLATE
+documents:
+  - doc_id: DOC-T205-FORM
+    doc_type: formula_sheet
+    title: "Dual-Market Sunscreen Formula — SunCoast Body Lotion SPF 50"
+    date: "2025-09-10"
+    status: ACTIVE
+    content: |
+      PRODUCT: SunCoast Daily Body Sunscreen Lotion SPF 50 (Leave-On Body Sunscreen)
+      TARGET MARKETS: US (OTC Sunscreen Drug) & EU (Cosmetic Sunscreen, post-July 2025)
+      -----------------------------------------------------------------------
+      UV Active / Excipient                        | CAS        | Level
+      Homosalate (HMS)                             | 118-56-9   | 10.0 % w/w
+      Ethylhexyl Salicylate (Octisalate)           | 118-60-5   | 5.0 % w/w
+      Aqua                                         | 7732-18-5  | q.s.
+      Dicaprylyl Carbonate                         | 1680-31-5  | 10.0 % w/w
+      Phenoxyethanol                               | 122-99-6   | 0.80 % w/w
+      -----------------------------------------------------------------------
+      Application Site: Full body (arms, legs, torso). Non-aerosol squeeze bottle.
+resolved_state:
+  markets: [EU, US]
+  product_category: sunscreen_body
+  intended_classification: us_otc_sunscreen
+  target_age_group: adult
+  formula:
+    - inci: "Homosalate"
+      value: 10.0
+      unit: "% w/w"
+      is_uv_active: true
+      source_doc_ids: ["DOC-T205-FORM"]
+    - inci: "Ethylhexyl Salicylate"
+      value: 5.0
+      unit: "% w/w"
+      is_uv_active: true
+      source_doc_ids: ["DOC-T205-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.80
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T205-FORM"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+    US: COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_VI_3"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["118-56-9", "10.0 % w/w", "5.0 % w/w", "Body Sunscreen"]
+  required_only_in_superseded_docs: []

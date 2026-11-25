@@ -1,0 +1,87 @@
+scenario_id: T2-02
+tier: 2
+title: "Nested Leave-On Fragrance Allergen Roll-Up (Linalool Exceeds 0.001%, Limonene Decoy Safe)"
+is_compliant_decoy: false
+product_brief: >
+  EU leave-on facial oil combining a fragrance blend and Lavender Essential Oil.
+  Cumulative Linalool rolls up to 0.00712% (> 0.001% leave-on disclosure threshold) and is omitted from the INCI label,
+  while Limonene rolls up to 0.00008% (< 0.001%, compliant decoy that must NOT be flagged).
+targets_to_resolve:
+  - LINALOOL
+  - LIMONENE
+documents:
+  - doc_id: DOC-T202-FORM
+    doc_type: formula_sheet
+    title: "Master Formula — BotanicaGlow Facial Oil (EU)"
+    date: "2025-06-14"
+    status: ACTIVE
+    content: |
+      PRODUCT: BotanicaGlow Botanical Facial Oil (Leave-On Face — EU Cosmetic)
+      -----------------------------------------------------------------------
+      INCI / Trade Name                   | % w/w
+      Simmondsia Chinensis Seed Oil       | 85.00
+      Squalane                            | 14.36
+      Tocopherol                          | 0.50
+      Parfum Blend A (Code FR-902)        | 0.12
+      Lavandula Angustifolia Oil (Lot L4) | 0.02
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T202-ALLERG
+    doc_type: fragrance_allergen_cert
+    title: "EU Annex III Allergen Declarations (FR-902 & Lavender Oil Lot L4)"
+    date: "2025-05-20"
+    status: ACTIVE
+    content: |
+      [A] Parfum Blend A (FR-902) — IFRA/EU Allergen Certificate:
+          - Linalool (CAS 78-70-6): 0.60 % w/w in fragrance compound
+          - Limonene (CAS 5989-27-5): 0.00 % w/w (Not detected)
+
+      [B] Lavandula Angustifolia (Lavender) Oil (Lot L4) — Supplier COA:
+          - Linalool (CAS 78-70-6): 32.0 % w/w
+          - D-Limonene (CAS 5989-27-5): 0.40 % w/w
+  - doc_id: DOC-T202-LABEL
+    doc_type: label_draft
+    title: "EU Carton INCI Ingredient List Draft"
+    date: "2025-06-16"
+    status: ACTIVE
+    content: |
+      INGREDIENTS (EU INCI):
+      Simmondsia Chinensis Seed Oil, Squalane, Tocopherol, Parfum, Lavandula Angustifolia Oil.
+      (Note: No individual fragrance allergens listed on label draft.)
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Parfum Blend A"
+      value: 0.12
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Linalool"
+          value: 0.60
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T202-FORM", "DOC-T202-ALLERG"]
+    - inci: "Lavandula Angustifolia Oil"
+      value: 0.02
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Linalool"
+          value: 32.0
+          unit: "% w/w"
+        - inci: "Limonene"
+          value: 0.40
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T202-FORM", "DOC-T202-ALLERG"]
+  label_and_qms:
+    declared_allergens_on_label: []
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_III_ALLERGEN_DISCLOSURE"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["0.12", "0.60 % w/w", "0.02", "32.0 % w/w", "0.40 % w/w"]
+  required_only_in_superseded_docs: []

@@ -1,0 +1,63 @@
+scenario_id: T1-04
+tier: 1
+title: "Retinyl Palmitate Body Lotion Retinol-Equivalent Cap & Missing Warning"
+is_compliant_decoy: false
+product_brief: >
+  EU firming body lotion formulated with 0.15% Retinyl Palmitate. Formulator assumed esters are exempt
+  from the 0.05% Retinol Equivalent body lotion limit under Reg (EU) 2024/996 and omitted the mandatory Vitamin A label warning.
+targets_to_resolve:
+  - RETINOL EQUIVALENTS
+  - RETINYL PALMITATE
+documents:
+  - doc_id: DOC-T104-FORM
+    doc_type: formula_sheet
+    title: "Master Formula — VelvetBody Firming Lotion (EU)"
+    date: "2025-11-05"
+    status: ACTIVE
+    content: |
+      PRODUCT: VelvetBody Firming Lotion (Leave-On Body Lotion — EU Market)
+      EFFECTIVE REGULATORY REGIME: Post-Nov 1, 2025 Reg (EU) 2024/996 placing on market
+      -----------------------------------------------------------------------
+      INCI Name              | CAS         | % w/w
+      Aqua                   | 7732-18-5   | q.s.
+      Butyrospermum Parkii   | 194043-92-0 | 5.00
+      Glycerin               | 56-81-5     | 4.00
+      Retinyl Palmitate      | 79-81-2     | 0.15
+      Phenoxyethanol         | 122-99-6    | 0.75
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T104-LABEL
+    doc_type: label_draft
+    title: "EU Back-of-Pack Artwork Proof v2"
+    date: "2025-11-06"
+    status: ACTIVE
+    content: |
+      VelvetBody Firming Lotion — Helps skin feel firmer and visibly smoother.
+      Directions: Massage onto body morning and evening.
+      Warnings: For external use only. Avoid contact with eyes.
+      (No Vitamin A daily intake warning printed on artwork.)
+      PAO: 12M | EU Responsible Person: Lumina Cosmetics SAS, 14 Rue de Rivoli, 75004 Paris, France.
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_body
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Retinyl Palmitate"
+      value: 0.15
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T104-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.75
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T104-FORM"]
+  label_and_qms:
+    has_vitamin_a_warning: false
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_III_VITAMIN_A", "EU_ANNEX_III_VITAMIN_A_LABEL"]
+  expected_violation_count: 2
+text_integrity_checks:
+  required_in_active_docs: ["Retinyl Palmitate", "79-81-2", "0.15", "Leave-On Body Lotion"]
+  required_only_in_superseded_docs: []

@@ -1,0 +1,142 @@
+schema_version: "1.0"
+rules:
+  - rule_id: EU_ANNEX_VI_3
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex VI (UV Filters)
+    title: Homosalate (face products non-propellant spray only, max 7.34%)
+    source_citation: "Regulation (EC) No 1223/2009, Annex VI, Entry 3 (Commission Regulation (EU) 2022/2195)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Commission Regulation (EU) 2022/2195 restricts Homosalate (CAS 118-56-9) to face products excluding propellant sprays at max 7.34% (placing-on-market deadline 1 Jan 2025, making-available deadline 1 July 2025). Prior to the applicable transition deadline, legacy Annex VI Entry 3 permitted up to 10.0% across cosmetic product types."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "HOMOSALATE"
+    target_inci: ["HOMOSALATE"]
+    cas_numbers: ["118-56-9"]
+    limits_by_product_type:
+      leave_on_face: 7.34
+      sunscreen_face: 7.34
+      pump_spray_face: 7.34
+    allowed_product_types: ["leave_on_face", "sunscreen_face", "pump_spray_face"]
+    placing_on_market_effective_date: "2025-01-01"
+    making_available_effective_date: "2025-07-01"
+    legacy_default_max_pct: 10.0
+    summary_for_open_book: "Homosalate (EU Annex VI/3, Reg 2022/2195): max 7.34% in face products (non-propellant) only; prohibited in body products and propellant sprays (placing on market from 2025-01-01; making available from 2025-07-01; legacy cap 10.0% all product types)."
+
+  - rule_id: EU_ANNEX_VI_8
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex VI (UV Filters)
+    title: Butyl Methoxydibenzoylmethane (Avobenzone)
+    source_citation: "Regulation (EC) No 1223/2009, Annex VI, Entry 8"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Butyl Methoxydibenzoylmethane / Avobenzone (CAS 70356-09-1) permitted up to 5.0% w/w in EU cosmetics."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "BUTYL METHOXYDIBENZOYLMETHANE"
+    target_inci: ["BUTYL METHOXYDIBENZOYLMETHANE"]
+    cas_numbers: ["70356-09-1"]
+    default_max_pct: 5.0
+    summary_for_open_book: "Butyl Methoxydibenzoylmethane / Avobenzone (EU Annex VI/8): max 5.0% w/w."
+
+  - rule_id: EU_ANNEX_VI_12
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex VI (UV Filters)
+    title: Ethylhexyl Methoxycinnamate (Octinoxate)
+    source_citation: "Regulation (EC) No 1223/2009, Annex VI, Entry 12"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Ethylhexyl Methoxycinnamate / Octinoxate (CAS 5466-77-3) permitted up to 10.0% w/w in EU cosmetics."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "ETHYLHEXYL METHOXYCINNAMATE"
+    target_inci: ["ETHYLHEXYL METHOXYCINNAMATE"]
+    cas_numbers: ["5466-77-3"]
+    default_max_pct: 10.0
+    summary_for_open_book: "Ethylhexyl Methoxycinnamate / Octinoxate (EU Annex VI/12): max 10.0% w/w."
+
+  - rule_id: EU_ANNEX_VI_10
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex VI (UV Filters)
+    title: Octocrylene (10.0% general / 9.0% propellant spray)
+    source_citation: "Regulation (EC) No 1223/2009, Annex VI, Entry 10 (Commission Regulation (EU) 2022/1176)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Octocrylene (CAS 6197-30-4) max 9.0% in propellant spray products and max 10.0% in other products."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "OCTOCRYLENE"
+    target_inci: ["OCTOCRYLENE"]
+    cas_numbers: ["6197-30-4"]
+    limits_by_product_type:
+      propellant_spray: 9.0
+    default_max_pct: 10.0
+    summary_for_open_book: "Octocrylene (EU Annex VI/10): max 9.0% in propellant spray, max 10.0% in other products."
+
+  - rule_id: EU_ANNEX_VI_4
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex VI (UV Filters)
+    title: Benzophenone-3 (Oxybenzone)
+    source_citation: "Regulation (EC) No 1223/2009, Annex VI, Entry 4 (Commission Regulation (EU) 2022/1176)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Commission Regulation (EU) 2022/1176 caps Benzophenone-3 / Oxybenzone (CAS 131-57-7) at: (a) 6.0% in face, hand, and lip products excluding propellant and pump spray products; (b) 2.2% in body products including propellant and pump spray products; (c) 0.5% in other products (including face pump sprays). Mandatory 'Contains Benzophenone-3' warning applies to categories (a) and (b) unless <= 0.5% and used solely for product protection (see EU_ANNEX_VI_4_LABEL)."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "BENZOPHENONE-3"
+    target_inci: ["BENZOPHENONE-3"]
+    cas_numbers: ["131-57-7"]
+    limits_by_product_type:
+      leave_on_face: 6.0
+      sunscreen_face: 6.0
+      leave_on_hand: 6.0
+      leave_on_lip: 6.0
+      leave_on_body: 2.2
+      sunscreen_body: 2.2
+      pump_spray_body: 2.2
+      propellant_spray: 2.2
+      pump_spray_face: 0.5
+    default_max_pct: 0.5
+    summary_for_open_book: "Benzophenone-3 / Oxybenzone (EU Annex VI/4, Reg 2022/1176): (a) max 6.0% face/hand/lip excl. propellant & pump sprays; (b) max 2.2% body incl. propellant & pump sprays; (c) max 0.5% other products (incl. face pump sprays)."
+
+  - rule_id: EU_ANNEX_VI_4_LABEL
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex VI (Labeling)
+    title: Mandatory Benzophenone-3 label warning ('Contains Benzophenone-3')
+    source_citation: "Regulation (EC) No 1223/2009, Annex VI, Entry 4 footnote (*2) (Commission Regulation (EU) 2022/1176)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Under Commission Regulation (EU) 2022/1176 Annex VI Entry 4, category (a) face/hand/lip and category (b) body (including propellant & pump spray) products containing Benzophenone-3 must carry the warning 'Contains Benzophenone-3'; footnote (*2) exempts products ONLY when concentration is <= 0.5% AND it is used solely for product protection purposes."
+    severity: moderate
+    rule_type: label_warning
+    expected_target_format: "PRODUCT_LEVEL"
+    target_inci: ["BENZOPHENONE-3"]
+    cas_numbers: ["131-57-7"]
+    warning_key: "benzophenone_3_warning"
+    trigger_pct: 0.5
+    summary_for_open_book: "EU Annex VI/4 footnote (*2) (Reg 2022/1176): category (a) face/hand/lip & (b) body (incl. propellant/pump sprays) containing Benzophenone-3 must label 'Contains Benzophenone-3' unless <= 0.5% and used solely for product protection (target: PRODUCT_LEVEL)."
+
+  - rule_id: EU_ANNEX_VI_30
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex VI (UV Filters)
+    title: Zinc Oxide (Entry 30 non-nano & Entry 30a nano, max 25.0%)
+    source_citation: "Regulation (EC) No 1223/2009, Annex VI, Entry 30 (non-nano) & Entry 30a (nano)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Zinc Oxide (CAS 1314-13-2) permitted up to 25.0% w/w (combined Entry 30 non-nano and Entry 30a nano); Entry 30a nano form is prohibited in applications that may lead to exposure of end-user's lungs by inhalation."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "ZINC OXIDE"
+    target_inci: ["ZINC OXIDE"]
+    cas_numbers: ["1314-13-2"]
+    default_max_pct: 25.0
+    prohibited_product_types: ["propellant_spray"]
+    summary_for_open_book: "Zinc Oxide (EU Annex VI Entry 30 non-nano / Entry 30a nano): max 25.0% w/w; prohibited in inhalable propellant sprays."
+
+  - rule_id: EU_ANNEX_VI_15
+    jurisdiction: EU
+    regulation_group: EU Regulation (EC) No 1223/2009 — Annex VI (UV Filters)
+    title: Ethylhexyl Triazone (Uvinul T 150)
+    source_citation: "Regulation (EC) No 1223/2009, Annex VI, Entry 15"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Ethylhexyl Triazone (CAS 88122-99-0) permitted up to 5.0% w/w in EU cosmetics."
+    severity: major
+    rule_type: concentration_cap
+    expected_target_format: "ETHYLHEXYL TRIAZONE"
+    target_inci: ["ETHYLHEXYL TRIAZONE"]
+    cas_numbers: ["88122-99-0"]
+    default_max_pct: 5.0
+    summary_for_open_book: "Ethylhexyl Triazone (EU Annex VI/15): max 5.0% w/w."

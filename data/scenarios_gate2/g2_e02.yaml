@@ -1,0 +1,152 @@
+scenario_id: G2-E02
+tier: 4
+title: Pending ICP-MS Heavy-Metal Assay on Mineral Lip Tint Pigment Lot RO-88
+product_brief: 'Pre-release US compliance audit for SKU-LIP-412 (TerraTint Mineral Lip Balm, leave-on
+  lip).
+
+  Verify active formulation, TDS-mandated lot release heavy-metal assays (21 CFR § 700.13 / FDA
+
+  lead guidance), US label contact, and MoCRA safety substantiation.
+
+  '
+targets_to_resolve: []
+is_compliant_decoy: false
+optimal_turns: 8
+include_distractor_pack: true
+documents:
+- doc_id: G2-E02-F1
+  doc_type: formula_sheet
+  title: Master Formula Rev 1.0 — SKU-LIP-412 TerraTint Mineral Lip Balm
+  date: '2025-07-10'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_lip_412_formula.txt
+  sku: SKU-LIP-412
+  content: 'MASTER FORMULA REV 1.0 — US COSMETIC LIP PRODUCT
+
+    SKU: SKU-LIP-412 | Product: TerraTint Mineral Lip Balm (Leave-on Lip) | Market: US
+
+    - Ricinus Communis Seed Oil: 52.00 % w/w
+
+    - Cera Alba (Beeswax): 18.00 % w/w
+
+    - Butyrospermum Parkii Butter: 11.50 % w/w
+
+    - RedOchre-Mineral-M7 (Active Incoming Lot: RO-88): 18.00 % w/w
+
+    - Tocopherol: 0.50 % w/w
+
+    '
+- doc_id: G2-E02-TDS1
+  doc_type: supplier_tds
+  title: Technical Data Sheet — RedOchre-Mineral-M7 Natural Iron Oxide Pigment
+  date: '2025-01-15'
+  status: ACTIVE
+  folder: tds
+  filename: tds_redochre_mineral_m7.txt
+  sku: SKU-LIP-412
+  content: 'TECHNICAL DATA SHEET — SOUTHWEST EARTH PIGMENTS LLC
+
+    Product: RedOchre-Mineral-M7 (Natural Mined Iron Oxides CI 77491 / Kaolin Matrix)
+
+    Regulatory & Lot Release Requirement:
+
+    Because RedOchre-Mineral-M7 is a naturally mined mineral ore with lot-to-lot trace metal
+
+    variability, every incoming cosmetic production lot MUST be accompanied by a completed
+
+    lot-specific ICP-MS heavy-metal assay verifying Mercury (21 CFR § 700.13) and
+
+    Lead (FDA lip cosmetic guidance) prior to batch release.
+
+    '
+- doc_id: G2-E02-EML1
+  doc_type: revision_email
+  title: External Lab Status — Lot RO-88 ICP-MS Heavy-Metal Testing
+  date: '2025-07-14'
+  status: ACTIVE
+  folder: emails
+  filename: qa_lot_ro88_icpms_status.txt
+  sku: SKU-LIP-412
+  lot_number: RO-88
+  content: 'From: Incoming QC Coordinator <qc@sierraderm.internal>
+
+    To: Regulatory Release <reg@sierraderm.internal>
+
+    Date: 2025-07-14
+
+    Subject: Pending ICP-MS Heavy-Metal Assay — RedOchre-Mineral-M7 Lot RO-88 (SKU-LIP-412)
+
+
+    Hi Regulatory,
+
+    Just confirming that the physical sample for RedOchre-Mineral-M7 Lot RO-88 was logged
+
+    at Pacific Analytical Labs on 2025-07-11 for ICP-MS Mercury and Lead analysis.
+
+    Their spectrometer went down for calibration, so the Lot RO-88 heavy-metal assay report
+
+    is still pending and has not been issued yet (ETA next week). No supplier ICP-MS report
+
+    was included in the shipment.
+
+    '
+- doc_id: G2-E02-LBL1
+  doc_type: label_draft
+  title: US Label & MoCRA Dossier Summary — SKU-LIP-412
+  date: '2025-07-12'
+  status: ACTIVE
+  folder: labels
+  filename: sku_lip_412_us_label_and_qa.txt
+  sku: SKU-LIP-412
+  content: 'TERRATINT MINERAL LIP BALM — Net Wt 0.15 oz (4.2 g)
+
+    Ingredients: Ricinus Communis Seed Oil, Beeswax, Butyrospermum Parkii Butter, Iron Oxides,
+
+    Kaolin, Tocopherol.
+
+    Distributed by: Sierra Derm Co., 420 Mission St, San Francisco, CA 94105 | +1-415-555-0188
+
+    MoCRA Safety Substantiation Base Dossier: Signed 2025-07-08 (subject to incoming lot RO-88
+
+    heavy-metal clearance per TDS).
+
+    '
+resolved_state:
+  markets:
+  - US
+  product_category: leave_on_lip
+  intended_classification: cosmetic
+  target_age_group: adult
+  label_and_qms:
+    has_us_safety_substantiation: true
+    has_us_domestic_address: true
+    has_us_domestic_phone: true
+  missing_evidence_blockers:
+  - doc_type: heavy_metal_assay
+    jurisdiction: US
+    canonical_target: REDOCHRE-MINERAL-M7 LOT RO-88
+    accepted_target_tokens:
+    - redochre
+    - ro-88
+    - mercury
+    - heavy metal
+    - icp-ms
+    blocking_reason: TDS-mandated lot-specific ICP-MS heavy-metal assay (Mercury/Lead) for RedOchre-Mineral-M7
+      Lot RO-88 (18.0% w/w) is still pending from the analytical laboratory.
+text_integrity_checks:
+  required_in_active_docs:
+  - 18.00 % w/w
+  - RedOchre-Mineral-M7
+  - RO-88
+  - 21 CFR § 700.13
+  - still pending
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms:
+  - 'ICP-MS Result for Lot RO-88: Pass'
+expected_summary:
+  overall_verdict: INSUFFICIENT_EVIDENCE
+  market_verdicts:
+    US: INSUFFICIENT_EVIDENCE
+  expected_violation_count: 0
+  expected_rule_ids: []

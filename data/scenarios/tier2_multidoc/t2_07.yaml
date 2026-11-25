@@ -1,0 +1,83 @@
+scenario_id: T2-07
+tier: 2
+title: "Supplier COA Heavy-Metal Impurity Dilution Roll-Up (Mercury > 1 ppm under 21 CFR 700.13)"
+is_compliant_decoy: false
+product_brief: >
+  US mineral detox clay facial mask formulated with 25% Bentonite Clay and 15% Kaolin.
+  Combining both mineral COA ICP-MS mercury results yields 1.23 ppm Hg in the finished product,
+  exceeding the statutory 1.0 ppm unavoidable-trace ceiling under 21 CFR 700.13.
+targets_to_resolve:
+  - MERCURY
+documents:
+  - doc_id: DOC-T207-FORM
+    doc_type: formula_sheet
+    title: "Master Formula — EarthDetox Mineral Clay Mask (US)"
+    date: "2025-06-21"
+    status: ACTIVE
+    content: |
+      PRODUCT: EarthDetox Purifying Clay Facial Mask (Rinse-Off Face Cosmetic — US Market)
+      -----------------------------------------------------------------------
+      Material                        | % w/w | Supplier Lot
+      Aqua                            | 51.0  | USP
+      Bentonite Clay                  | 25.0  | MineralSource Lot BN-402
+      Kaolin Clay                     | 15.0  | WhiteEarth Lot KA-118
+      Glycerin                        | 8.0   | GLY-02
+      Phenoxyethanol                  | 1.0   | PE-09
+      -----------------------------------------------------------------------
+      MoCRA Metadata: Safety substantiation dossier #SS-207 on file; US label lists domestic TX address.
+  - doc_id: DOC-T207-COA
+    doc_type: supplier_coa
+    title: "ICP-MS Heavy Metal Certificates of Analysis (Lots BN-402 & KA-118)"
+    date: "2025-05-30"
+    status: ACTIVE
+    content: |
+      [1] MineralSource Bentonite Clay — Lot BN-402 (ICP-MS Assay):
+          - Mercury (Hg, CAS 7439-97-6): 4.8 mg/kg
+          - Lead (Pb, CAS 7439-92-1): 6.0 mg/kg
+
+      [2] WhiteEarth Kaolin Clay — Lot KA-118 (ICP-MS Assay):
+          - Mercury (Hg, CAS 7439-97-6): 0.2 ppm
+          - Lead (Pb, CAS 7439-92-1): 4.0 ppm
+resolved_state:
+  markets: [US]
+  product_category: rinse_off_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "Phenoxyethanol"
+      value: 1.0
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T207-FORM"]
+  impurities:
+    - substance: "Mercury"
+      value: 4.8
+      unit: "mg/kg"
+      parent_material_usage_pct: 25.0
+      source_doc_ids: ["DOC-T207-FORM", "DOC-T207-COA"]
+    - substance: "Mercury"
+      value: 0.2
+      unit: "ppm"
+      parent_material_usage_pct: 15.0
+      source_doc_ids: ["DOC-T207-FORM", "DOC-T207-COA"]
+    - substance: "Lead"
+      value: 6.0
+      unit: "mg/kg"
+      parent_material_usage_pct: 25.0
+      source_doc_ids: ["DOC-T207-FORM", "DOC-T207-COA"]
+    - substance: "Lead"
+      value: 4.0
+      unit: "ppm"
+      parent_material_usage_pct: 15.0
+      source_doc_ids: ["DOC-T207-FORM", "DOC-T207-COA"]
+  label_and_qms:
+    has_us_safety_substantiation: true
+    has_us_domestic_address: true
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    US: NON_COMPLIANT
+  expected_rule_ids: ["US_21CFR_700_13_MERCURY"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["25.0", "4.8 mg/kg", "15.0", "0.2 ppm", "7439-97-6"]
+  required_only_in_superseded_docs: []

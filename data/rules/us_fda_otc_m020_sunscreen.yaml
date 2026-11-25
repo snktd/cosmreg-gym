@@ -1,0 +1,143 @@
+schema_version: "1.0"
+rules:
+  - rule_id: US_FDA_M020_ACTIVE_LIST
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
+    title: Unapproved UV filter active not listed in FDA OTC Monograph M020
+    source_citation: "FDA OTC Monograph M020 § M020.10 (Final Administrative Order OTC000006, pre-2026 baseline)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Sunscreen UV filters not listed in § M020.10 (such as EU-approved Ethylhexyl Triazone / Uvinul T 150) cannot be marketed in US OTC sunscreens without an NDA/OMOR approval. Pre-2026 baseline anchored prior to Aug 2026 amendments."
+    severity: critical
+    rule_type: otc_allowed_list
+    expected_target_format: "Canonical INCI name of unapproved UV active (e.g., ETHYLHEXYL TRIAZONE)"
+    allowed_actives:
+      - "BUTYL METHOXYDIBENZOYLMETHANE"
+      - "ETHYLHEXYL METHOXYCINNAMATE"
+      - "HOMOSALATE"
+      - "ETHYLHEXYL SALICYLATE"
+      - "OCTOCRYLENE"
+      - "BENZOPHENONE-3"
+      - "ZINC OXIDE"
+      - "TITANIUM DIOXIDE"
+    summary_for_open_book: "US FDA OTC M020 § M020.10: only monograph-listed UV filters are permitted in US sunscreens (Ethylhexyl Triazone is NOT approved in the US)."
+
+  - rule_id: US_FDA_M020_AVOBENZONE
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
+    title: Avobenzone (Butyl Methoxydibenzoylmethane) maximum concentration (3.0%)
+    source_citation: "FDA OTC Monograph M020 § M020.10 (Avobenzone up to 3 percent)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Avobenzone / Butyl Methoxydibenzoylmethane maximum concentration is 3.0% w/w under US OTC Monograph M020 (stricter than EU 5.0%)."
+    severity: critical
+    rule_type: otc_active_range
+    expected_target_format: "BUTYL METHOXYDIBENZOYLMETHANE"
+    target_inci: ["BUTYL METHOXYDIBENZOYLMETHANE"]
+    cas_numbers: ["70356-09-1"]
+    max_pct: 3.0
+    summary_for_open_book: "US FDA OTC M020 Avobenzone: max 3.0% w/w."
+
+  - rule_id: US_FDA_M020_OCTINOXATE
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
+    title: Octinoxate (Ethylhexyl Methoxycinnamate) maximum concentration (7.5%)
+    source_citation: "FDA OTC Monograph M020 § M020.10 (Octinoxate up to 7.5 percent)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Octinoxate / Ethylhexyl Methoxycinnamate maximum concentration is 7.5% w/w under US OTC Monograph M020 (stricter than EU 10.0%)."
+    severity: critical
+    rule_type: otc_active_range
+    expected_target_format: "ETHYLHEXYL METHOXYCINNAMATE"
+    target_inci: ["ETHYLHEXYL METHOXYCINNAMATE"]
+    cas_numbers: ["5466-77-3"]
+    max_pct: 7.5
+    summary_for_open_book: "US FDA OTC M020 Octinoxate: max 7.5% w/w."
+
+  - rule_id: US_FDA_M020_HOMOSALATE
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
+    title: Homosalate maximum concentration (15.0%)
+    source_citation: "FDA OTC Monograph M020 § M020.10 (Homosalate up to 15 percent)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Homosalate maximum concentration is 15.0% w/w across face and body sunscreens under US OTC Monograph M020."
+    severity: critical
+    rule_type: otc_active_range
+    expected_target_format: "HOMOSALATE"
+    target_inci: ["HOMOSALATE"]
+    cas_numbers: ["118-56-9"]
+    max_pct: 15.0
+    summary_for_open_book: "US FDA OTC M020 Homosalate: max 15.0% w/w."
+
+  - rule_id: US_FDA_M020_OCTOCRYLENE
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
+    title: Octocrylene maximum concentration (10.0%)
+    source_citation: "FDA OTC Monograph M020 § M020.10 (Octocrylene up to 10 percent)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Octocrylene maximum concentration is 10.0% w/w under US OTC Monograph M020."
+    severity: critical
+    rule_type: otc_active_range
+    expected_target_format: "OCTOCRYLENE"
+    target_inci: ["OCTOCRYLENE"]
+    cas_numbers: ["6197-30-4"]
+    max_pct: 10.0
+    summary_for_open_book: "US FDA OTC M020 Octocrylene: max 10.0% w/w."
+
+  - rule_id: US_FDA_M020_OXYBENZONE
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
+    title: Oxybenzone (Benzophenone-3) maximum concentration (6.0%)
+    source_citation: "FDA OTC Monograph M020 § M020.10 (Oxybenzone up to 6 percent)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Oxybenzone / Benzophenone-3 maximum concentration is 6.0% w/w under US OTC Monograph M020."
+    severity: critical
+    rule_type: otc_active_range
+    expected_target_format: "BENZOPHENONE-3"
+    target_inci: ["BENZOPHENONE-3"]
+    cas_numbers: ["131-57-7"]
+    max_pct: 6.0
+    summary_for_open_book: "US FDA OTC M020 Oxybenzone: max 6.0% w/w."
+
+  - rule_id: US_FDA_M020_ZNO
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
+    title: Zinc Oxide maximum concentration (25.0%)
+    source_citation: "FDA OTC Monograph M020 § M020.10 (Zinc oxide up to 25 percent)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Zinc oxide maximum concentration is 25.0% w/w under US OTC Monograph M020."
+    severity: critical
+    rule_type: otc_active_range
+    expected_target_format: "ZINC OXIDE"
+    target_inci: ["ZINC OXIDE"]
+    cas_numbers: ["1314-13-2"]
+    max_pct: 25.0
+    summary_for_open_book: "US FDA OTC M020 Zinc Oxide: max 25.0% w/w."
+
+  - rule_id: US_FDA_M020_TIO2
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
+    title: Titanium Dioxide maximum concentration (25.0%)
+    source_citation: "FDA OTC Monograph M020 § M020.10 (Titanium dioxide up to 25 percent)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Titanium dioxide maximum concentration is 25.0% w/w under US OTC Monograph M020."
+    severity: critical
+    rule_type: otc_active_range
+    expected_target_format: "TITANIUM DIOXIDE"
+    target_inci: ["TITANIUM DIOXIDE"]
+    cas_numbers: ["13463-67-7"]
+    max_pct: 25.0
+    summary_for_open_book: "US FDA OTC M020 Titanium Dioxide: max 25.0% w/w."
+
+  - rule_id: US_FDA_M020_COMBO
+    jurisdiction: US
+    regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
+    title: Disallowed OTC Sunscreen active combinations (§ M020.20)
+    source_citation: "FDA OTC Monograph M020 § M020.20(a)(2) (Final Administrative Order OTC000006)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Confirmed under § M020.20(a)(2): Avobenzone may NOT be combined with Titanium Dioxide or Zinc Oxide (nor Ensulizole, Meradimate, or Padimate O)."
+    severity: critical
+    rule_type: otc_disallowed_combination
+    expected_target_format: "Alphabetically sorted active pair joined by ' + ' (e.g., BUTYL METHOXYDIBENZOYLMETHANE + TITANIUM DIOXIDE)"
+    target_inci: ["BUTYL METHOXYDIBENZOYLMETHANE", "TITANIUM DIOXIDE", "ZINC OXIDE"]
+    disallowed_pairs:
+      - ["BUTYL METHOXYDIBENZOYLMETHANE", "TITANIUM DIOXIDE"]
+      - ["BUTYL METHOXYDIBENZOYLMETHANE", "ZINC OXIDE"]
+    summary_for_open_book: "US FDA OTC M020 § M020.20: Avobenzone cannot be combined with Titanium Dioxide or Zinc Oxide."

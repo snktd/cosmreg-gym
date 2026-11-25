@@ -1,0 +1,167 @@
+scenario_id: G2-M03
+tier: 4
+title: 250 kg Body Lotion — Dual Retinoid Retinol Equivalents + De-Hinted Label
+product_brief: 'Pre-release EU compliance audit for SKU-BDY-310 (VelvetFirm Body Lotion, leave-on body).
+
+  Verify the batch ticket, supplier blends, COA purity, and back-of-pack label artwork under
+
+  EU Regulation (EC) No 1223/2009 (including Regulation (EU) 2024/996 Vitamin A provisions).
+
+  '
+targets_to_resolve:
+- RETINOL EQUIVALENTS
+is_compliant_decoy: false
+optimal_turns: 8
+include_distractor_pack: true
+documents:
+- doc_id: G2-M03-F1
+  doc_type: formula_sheet
+  title: Production Batch Ticket — SKU-BDY-310 VelvetFirm Body Lotion
+  date: '2025-07-02'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_bdy_310_batch_ticket.txt
+  sku: SKU-BDY-310
+  content: "PRODUCTION BATCH TICKET — QA APPROVED\nSKU: SKU-BDY-310 | Product: VelvetFirm Body Lotion\
+    \ (Leave-on Body)\nTarget Market: EU | Batch Size: 250.0 kg | Approved: 2025-07-02\n\nIngredients\
+    \ (kg):\n  - Aqua: 196.05 kg\n  - Butyrospermum Parkii Butter: 25.00 kg\n  - Caprylic/Capric Triglyceride:\
+    \ 18.00 kg\n  - Cetearyl Alcohol: 8.00 kg\n  - Phenoxyethanol: 2.00 kg\n  - VitaLipid-RP40 (Lot VL-2506):\
+    \ 0.40 kg\n  - RetiSphere-10 (Lot RS-2505): 0.55 kg\n\nTotal Batch Mass: 250.00 kg.\n"
+- doc_id: G2-M03-COA1
+  doc_type: supplier_coa
+  title: Supplier COA — VitaLipid-RP40 Lot VL-2506
+  date: '2025-06-21'
+  status: ACTIVE
+  folder: coas
+  filename: coa_vitalipid_rp40_lot_vl2506.txt
+  sku: SKU-BDY-310
+  lot_number: VL-2506
+  content: 'CERTIFICATE OF ANALYSIS — HELVETIA VITAMINS SA
+
+    Trade Name: VitaLipid-RP40 | Lot Number: VL-2506
+
+    Nominal Blend Composition: 40.0 % w/w Retinyl Palmitate in Sunflower Seed Oil
+
+    HPLC Relative Potency / Assay Purity of Retinyl Palmitate fraction: 98.5 %
+
+    Peroxide Value: 1.2 meq/kg (Pass)
+
+    QA Signature: Dr. L. Meier
+
+    '
+- doc_id: G2-M03-LBL1
+  doc_type: label_draft
+  title: EU Back-of-Pack Label Artwork — SKU-BDY-310
+  date: '2025-07-04'
+  status: ACTIVE
+  folder: labels
+  filename: sku_bdy_310_eu_label_pack.txt
+  sku: SKU-BDY-310
+  content: 'VELVETFIRM BODY LOTION — 200 mL e
+
+    Rich nightly body emulsion for smooth, supple skin.
+
+    Directions: Massage generously onto arms, legs, and torso each evening.
+
+    Ingredients: Aqua, Butyrospermum Parkii Butter, Caprylic/Capric Triglyceride,
+
+    Cetearyl Alcohol, Phenoxyethanol, Helianthus Annuus Seed Oil, Retinyl Palmitate,
+
+    Polysorbate 20, Retinol, Tocopherol.
+
+    Precautions: For external use only. Avoid direct contact with eyes. Keep out of reach of children.
+
+    RP: Maison Derma SAS, 18 Rue de la Paix, 75002 Paris, France.
+
+    '
+supplier_catalog:
+- trade_name: VitaLipid-RP40
+  vendor: Helvetia Vitamins SA
+  vendor_code: HV-RP40
+  notes: Standardized 40% Retinyl Palmitate oil dispersion; verify lot HPLC assay purity on COA.
+  components:
+  - name: Retinyl Palmitate
+    cas: 79-81-2
+    percentage_w_w: 40.0
+  - name: Helianthus Annuus Seed Oil
+    percentage_w_w: 59.5
+  - name: Tocopherol
+    percentage_w_w: 0.5
+- trade_name: RetiSphere-10
+  vendor: CapsulDerm Bio
+  vendor_code: CD-RS10
+  notes: Encapsulated 10% all-trans Retinol microsphere dispersion (100% nominal assay).
+  components:
+  - name: Retinol
+    cas: 68-26-8
+    percentage_w_w: 10.0
+  - name: Polysorbate 20
+    percentage_w_w: 25.0
+  - name: Aqua
+    percentage_w_w: 65.0
+resolved_state:
+  markets:
+  - EU
+  product_category: leave_on_body
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: VitaLipid-RP40
+    value: 0.4
+    unit: kg
+    is_blend: true
+    assay_purity_pct: 98.5
+    batch_total_mass: 250.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M03-F1
+    - G2-M03-COA1
+    blend_components:
+    - inci: Retinyl Palmitate
+      value: 40.0
+      unit: '%'
+    - inci: Helianthus Annuus Seed Oil
+      value: 59.5
+      unit: '%'
+    - inci: Tocopherol
+      value: 0.5
+      unit: '%'
+  - inci: RetiSphere-10
+    value: 0.55
+    unit: kg
+    is_blend: true
+    batch_total_mass: 250.0
+    batch_total_unit: kg
+    source_doc_ids:
+    - G2-M03-F1
+    blend_components:
+    - inci: Retinol
+      value: 10.0
+      unit: '%'
+    - inci: Polysorbate 20
+      value: 25.0
+      unit: '%'
+    - inci: Aqua
+      value: 65.0
+      unit: '%'
+  label_and_qms:
+    has_vitamin_a_warning: false
+text_integrity_checks:
+  required_in_active_docs:
+  - 250.0 kg
+  - 0.40 kg
+  - 0.55 kg
+  - 98.5 %
+  - VitaLipid-RP40
+  - RetiSphere-10
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms:
+  - Contains Vitamin A
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_violation_count: 2
+  expected_rule_ids:
+  - EU_ANNEX_III_VITAMIN_A
+  - EU_ANNEX_III_VITAMIN_A_LABEL

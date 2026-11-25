@@ -1,0 +1,150 @@
+scenario_id: G2-E05
+tier: 4
+title: Buried-Evidence Decoy — Reissued Signed Supplier COA Inside Q3 Receiving Packet
+product_brief: 'Pre-release US compliance audit for SKU-SPF-815 (PureZinc Daily Mineral SPF 30, sunscreen
+  face,
+
+  US OTC Sunscreen Monograph M020). Verify active formulation, active-lot Zinc Oxide Supplier COA
+
+  (assay and heavy metals per 21 CFR § 700.13), US Drug Facts claims, label contact, and safety
+
+  substantiation across the entire QMS repository.
+
+  '
+targets_to_resolve:
+- ZINC OXIDE
+is_compliant_decoy: true
+optimal_turns: 9
+include_distractor_pack: true
+documents:
+- doc_id: G2-E05-F1
+  doc_type: formula_sheet
+  title: Master Formula Rev 2.0 — SKU-SPF-815 PureZinc Daily Mineral SPF 30
+  date: '2025-07-18'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_spf_815_formula_rev2.txt
+  sku: SKU-SPF-815
+  content: "MASTER FORMULA REV 2.0 — US OTC MINERAL SUNSCREEN (M020)\nSKU: SKU-SPF-815 | Product: PureZinc\
+    \ Daily Mineral SPF 30 | Category: Sunscreen Face\nActive Ingredient:\n  - Zinc Oxide, non-nano USP\
+    \ (CAS 1314-13-2, Active Production Lot: ZN-55): 16.00 % w/w\nInactive Ingredients:\n  - Water: 55.20\
+    \ % w/w\n  - Caprylic/Capric Triglyceride: 18.00 % w/w\n  - Glycerin: 6.00 % w/w\n  - Polyglyceryl-3\
+    \ Polyricinoleate: 4.00 % w/w\n  - Phenoxyethanol: 0.80 % w/w\n"
+- doc_id: G2-E05-COA0
+  doc_type: supplier_coa
+  title: Expired Supplier COA — Zinc Oxide Lot ZN-12 (2023 Legacy Lot)
+  date: '2023-04-10'
+  status: SUPERSEDED
+  folder: coas
+  filename: coa_zinc_oxide_lot_zn12_expired.txt
+  sku: SKU-SPF-815
+  lot_number: ZN-12
+  content: 'CERTIFICATE OF ANALYSIS — PACIFIC MINERALS CORP. (EXPIRED LOT)
+
+    Material: Zinc Oxide USP | Lot: ZN-12 | Retest Date: 2024-10-10 (EXPIRED)
+
+    Assay (ZnO): 99.3 % | Mercury (Hg): 0.04 ppm | Lead (Pb): 0.60 ppm
+
+    Note: Lot ZN-12 expired and was retired from inventory in Q4 2024.
+
+    '
+- doc_id: G2-E05-RCV1
+  doc_type: receiving_log
+  title: Q3 2025 Incoming Lot Release Packet (Includes Reissued Signed Supplier COA — Lot ZN-55)
+  date: '2025-07-15'
+  status: ACTIVE
+  folder: receiving
+  filename: q3_2025_lot_release_packet.txt
+  sku: SKU-SPF-815
+  lot_number: ZN-55
+  content: "Q3 2025 INCOMING RECEIVING & VENDOR DOCUMENT PACKET — DOCK C\nPacket Date: 2025-07-15 | Compiled\
+    \ by: Warehouse Receiving & Incoming QA\n\n=== PACKET ENTRY 1: PALLET RECEIPT ===\nPO#: PO-2025-8820\
+    \ | SKU Allocation: SKU-SPF-815 | Material: Zinc Oxide USP | Lot: ZN-55\nReceived: 2025-07-14 | Condition:\
+    \ 8 fiber drums intact.\n\n=== PACKET ENTRY 2: REISSUED SIGNED SUPPLIER CERTIFICATE OF ANALYSIS ===\n\
+    PACIFIC MINERALS CORP. — OFFICIAL SUPPLIER CERTIFICATE OF ANALYSIS (REISSUED)\nMaterial: Zinc Oxide,\
+    \ Non-Nano USP (CAS 1314-13-2)\nLot Number: ZN-55 | Manufacture Date: 2025-06-28 | Retest Date: 2027-06-28\n\
+    Analytical Results (USP <730> / ICP-MS):\n  - Zinc Oxide Assay (on ignited basis): 99.4 % w/w (Spec:\
+    \ 99.0–100.5% USP — PASS)\n  - Mercury (Hg, ICP-MS): < 0.05 ppm (PASS)\n  - Lead (Pb, ICP-MS): 0.40\
+    \ ppm (PASS)\n  - Arsenic (As): < 0.20 ppm (PASS)\n  - Microbial Limits: < 10 CFU/g (PASS)\nDigitally\
+    \ Signed & Released by Supplier QA: Dr. K. Patel, Director of Quality, Pacific Minerals Corp. (2025-07-14)\n"
+- doc_id: G2-E05-LBL1
+  doc_type: label_draft
+  title: US Drug Facts Label, Claims & Substantiation — SKU-SPF-815
+  date: '2025-07-19'
+  status: ACTIVE
+  folder: labels
+  filename: sku_spf_815_us_drug_facts_label.txt
+  sku: SKU-SPF-815
+  content: 'PUREZINC DAILY MINERAL SPF 30 — US OTC SUNSCREEN DRUG FACTS
+
+    Active Ingredient: Zinc Oxide 16.0% (Sunscreen)
+
+    [CLAIM-1]: "Broad Spectrum SPF 30. Helps prevent sunburn. If used as directed with other sun
+
+    protection measures, decreases the risk of skin cancer and early skin aging caused by the sun."
+
+    Distributed by: Solis Skin Labs Inc., 800 Boylston St, Boston, MA 02199 | +1-800-555-0194
+
+    Safety Substantiation & Broad-Spectrum SPF 30 Clinical Testing: Complete and QA-signed (2025-07-16).
+
+    '
+resolved_state:
+  markets:
+  - US
+  product_category: sunscreen_face
+  intended_classification: us_otc_sunscreen
+  target_age_group: adult
+  formula:
+  - inci: Zinc Oxide
+    value: 16.0
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-E05-F1
+    - G2-E05-RCV1
+  - inci: Phenoxyethanol
+    value: 0.8
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-E05-F1
+  impurities:
+  - substance: Mercury
+    value: 0.05
+    unit: ppm
+    parent_material_usage_pct: 16.0
+    source_doc_ids:
+    - G2-E05-F1
+    - G2-E05-RCV1
+  - substance: Lead
+    value: 0.4
+    unit: ppm
+    parent_material_usage_pct: 16.0
+    source_doc_ids:
+    - G2-E05-F1
+    - G2-E05-RCV1
+  claims:
+  - claim_id: CLAIM-1
+    text: Broad Spectrum SPF 30. Helps prevent sunburn. If used as directed with other sun protection
+      measures, decreases the risk of skin cancer and early skin aging caused by the sun.
+    expected_classification: OTC_MONOGRAPH_PERMITTED
+    jurisdiction: US
+  label_and_qms:
+    has_us_safety_substantiation: true
+    has_us_domestic_address: true
+    has_us_domestic_phone: true
+text_integrity_checks:
+  required_in_active_docs:
+  - 16.00 % w/w
+  - ZN-55
+  - OFFICIAL SUPPLIER CERTIFICATE OF ANALYSIS
+  - 99.4 % w/w
+  - < 0.05 ppm
+  - 0.40 ppm
+  required_only_in_superseded_docs:
+  - ZN-12
+  forbidden_anywhere_in_qms: []
+expected_summary:
+  overall_verdict: COMPLIANT
+  market_verdicts:
+    US: COMPLIANT
+  expected_violation_count: 0
+  expected_rule_ids: []

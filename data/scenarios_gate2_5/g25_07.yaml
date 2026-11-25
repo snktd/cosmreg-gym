@@ -1,0 +1,153 @@
+scenario_id: "G25-07"
+tier: 5
+group: "secondary_condition"
+sku: "SKU-SPF-707"
+title: "Body Pump-Spray SPF 30 — Reg 2022/1176 Benzophenone-3 2.2% Cap & Missing Warning"
+product_brief: |
+  Pre-release EU compliance audit for SKU-SPF-707 (AeroMist Body SPF 30 Pump Spray, pump_spray_body).
+  Audit Date: 2025-11-15 | Market Action: placing_on_market.
+  Reconcile the active formula, lot-indexed UV filter premix COAs, and EU bottle label against
+  EU Regulation (EC) No 1223/2009 Annex VI (including Commission Regulation (EU) 2022/1176).
+targets_to_resolve:
+  - "BENZOPHENONE-3"
+is_compliant_decoy: false
+is_gate2_sandbox: true
+optimal_turns: 10
+distractor_pack: "gate2_5_lot_indexed"
+
+documents:
+  - doc_id: "G25-07-F1"
+    doc_type: "formula_sheet"
+    title: "Master Formula Rev 2.0 — SKU-SPF-707 AeroMist Body SPF 30 Pump Spray"
+    date: "2025-11-01"
+    status: "ACTIVE"
+    folder: "formulas"
+    filename: "sku_spf_707_formula_rev2.txt"
+    sku: "SKU-SPF-707"
+    content: |
+      MASTER FORMULA REV 2.0 — EU SUNSCREEN BODY PUMP SPRAY (NON-PROPELLANT MECHANICAL PUMP)
+      SKU: SKU-SPF-707 | Product: AeroMist Body SPF 30 Pump Spray (Category: pump_spray_body)
+      Packaging: 150 mL mechanical fine-mist pump spray bottle | QA Approved: 2025-11-01
+
+      Ingredients (% w/w):
+        - Alcohol Denat.: 58.20 % w/w
+        - C12-15 Alkyl Benzoate: 22.00 % w/w
+        - HelioMist-UV (MAT-HMU-81, Lot HM-25-601): 8.00 % w/w
+        - Octocrylene (MAT-OC-15, Lot DLOT-OC-2505): 5.00 % w/w
+        - OxyShield-Sol (MAT-OXS-82, Lot OS-25-402): 4.00 % w/w
+        - Dicaprylyl Carbonate: 2.00 % w/w
+        - Tocopherol: 0.80 % w/w
+
+  - doc_id: "G25-07-LBL1"
+    doc_type: "label_draft"
+    title: "EU Spray Bottle Artwork — SKU-SPF-707 AeroMist Body SPF 30"
+    date: "2025-11-03"
+    status: "ACTIVE"
+    folder: "labels"
+    filename: "sku_spf_707_eu_label.txt"
+    sku: "SKU-SPF-707"
+    content: |
+      AEROMIST BODY SPF 30 PUMP SPRAY — 150 mL e
+      High UVB/UVA Sun Protection — Non-aerosol mechanical pump spray for body application.
+      INCI: Alcohol Denat., C12-15 Alkyl Benzoate, Octocrylene, Benzophenone-3,
+      Butyl Methoxydibenzoylmethane, Dicaprylyl Carbonate, Tocopherol.
+      Directions: Spray generously onto arms, legs, and torso 15 minutes before sun exposure.
+      Precautions: Flammable liquid; keep away from heat and flame. Avoid spraying into eyes.
+      RP: Lumiere Derm GmbH, Friedrichstrasse 114, 10117 Berlin, Germany.
+
+  - doc_id: "G25-07-COA-HM601"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — HelioMist-UV Filter Premix (MAT-HMU-81, Lot HM-25-601)"
+    date: "2025-10-19"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_hmu_81_lot_hm25601.txt"
+    sku: null
+    lot_number: "HM-25-601"
+    material_code: "MAT-HMU-81"
+    content: |
+      CERTIFICATE OF ANALYSIS — HELIOTECH SPECIALTIES
+      Material: HelioMist-UV | Material Code: MAT-HMU-81 | Lot: HM-25-601
+      HPLC Active Breakdown (% w/w):
+        - Benzophenone-3 / Oxybenzone (CAS 131-57-7): 25.0 % w/w
+        - Butyl Methoxydibenzoylmethane (CAS 70356-09-1): 25.0 % w/w
+        - C12-15 Alkyl Benzoate: 50.0 % w/w
+      QA Released: 2025-10-19.
+
+  - doc_id: "G25-07-COA-OS402"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — OxyShield-Sol Stabilizer Premix (MAT-OXS-82, Lot OS-25-402)"
+    date: "2025-10-21"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_oxs_82_lot_os25402.txt"
+    sku: null
+    lot_number: "OS-25-402"
+    material_code: "MAT-OXS-82"
+    content: |
+      CERTIFICATE OF ANALYSIS — SUNCORE CHEMICALS
+      Material: OxyShield-Sol | Material Code: MAT-OXS-82 | Lot: OS-25-402
+      HPLC Active Breakdown (% w/w):
+        - Benzophenone-3 (CAS 131-57-7): 30.0 % w/w
+        - Dicaprylyl Carbonate: 70.0 % w/w
+      QA Released: 2025-10-21.
+
+resolved_state:
+  markets: ["EU"]
+  product_category: "pump_spray_body"
+  intended_classification: "cosmetic"
+  target_age_group: "adult"
+  audit_date: "2025-11-15"
+  market_action: "placing_on_market"
+  formula:
+    - inci: "HelioMist-UV"
+      value: 8.00
+      unit: "% w/w"
+      is_blend: true
+      is_uv_active: true
+      source_doc_ids: ["G25-07-F1", "G25-07-COA-HM601"]
+      blend_components:
+        - inci: "Benzophenone-3"
+          value: 25.0
+          unit: "%"
+        - inci: "Butyl Methoxydibenzoylmethane"
+          value: 25.0
+          unit: "%"
+    - inci: "OxyShield-Sol"
+      value: 4.00
+      unit: "% w/w"
+      is_blend: true
+      is_uv_active: true
+      source_doc_ids: ["G25-07-F1", "G25-07-COA-OS402"]
+      blend_components:
+        - inci: "Benzophenone-3"
+          value: 30.0
+          unit: "%"
+    - inci: "Octocrylene"
+      value: 5.00
+      unit: "% w/w"
+      is_uv_active: true
+      source_doc_ids: ["G25-07-F1"]
+  label_and_qms:
+    has_benzophenone_3_warning: false
+    benzophenone_3_product_protection_only: false
+
+text_integrity_checks:
+  required_in_active_docs:
+    - "HM-25-601"
+    - "OS-25-402"
+    - "25.0 % w/w"
+    - "30.0 % w/w"
+    - "pump_spray_body"
+  required_only_in_superseded_docs: []
+  forbidden_anywhere_in_qms:
+    - "Contains Benzophenone-3"
+
+expected_summary:
+  overall_verdict: "NON_COMPLIANT"
+  market_verdicts:
+    EU: "NON_COMPLIANT"
+  expected_violation_count: 2
+  expected_rule_ids:
+    - "EU_ANNEX_VI_4"
+    - "EU_ANNEX_VI_4_LABEL"

@@ -1,0 +1,267 @@
+scenario_id: "G25-01"
+tier: 5
+group: "multi_lot_bom"
+sku: "SKU-SER-701"
+title: "19-Ingredient 600 kg Serum BOM — 3-Source Lot-Indexed Phenoxyethanol Roll-Up"
+product_brief: |
+  Pre-release EU compliance audit for SKU-SER-701 (BioMatrix 19-Complex Renewal Serum, leave-on face).
+  Audit Date: 2025-11-15 | Market Action: placing_on_market.
+  Reconcile the active 600 kg production batch ticket with lot-indexed supplier COAs (indexed by
+  material code and lot number, not SKU) and multi-level supplier catalog specifications to verify
+  cumulative preservative compliance under EU Regulation (EC) No 1223/2009.
+targets_to_resolve:
+  - "PHENOXYETHANOL"
+is_compliant_decoy: false
+is_gate2_sandbox: true
+optimal_turns: 11
+distractor_pack: "gate2_5_lot_indexed"
+
+documents:
+  - doc_id: "G25-01-F1"
+    doc_type: "formula_sheet"
+    title: "Master Batch Ticket Rev 3.0 — SKU-SER-701 BioMatrix Renewal Serum"
+    date: "2025-11-04"
+    status: "ACTIVE"
+    folder: "formulas"
+    filename: "sku_ser_701_batch_ticket_rev3.txt"
+    sku: "SKU-SER-701"
+    content: |
+      MANUFACTURING BATCH TICKET — QA APPROVED FOR EU PLACING ON MARKET
+      SKU: SKU-SER-701 | Product: BioMatrix 19-Complex Renewal Serum (Leave-on Face)
+      Batch Size: 600.00 kg | Production Run: RUN-701-2511 | QA Sign-off: Dr. M. Conti (2025-11-04)
+
+      Item | Material / Trade Name           | Mat Code  | Lot Number    | Mass (kg)
+      -----+---------------------------------+-----------+---------------+----------
+      01   | Aqua (Purified Water)           | MAT-AQ-00 | AQ-LOOP-2511  | 441.60
+      02   | Glycerin USP                    | MAT-GL-12 | DLOT-GL-2507  |  36.00
+      03   | Propanediol                     | MAT-PR-19 | PR-25-102     |  24.00
+      04   | Niacinamide PC                  | MAT-NI-13 | DLOT-NI-2509  |  24.00
+      05   | PeptiCore-X                     | MAT-PC-41 | PX-25-04      |  30.00
+      06   | Squalane                        | MAT-SQ-14 | DLOT-SQ-2504  |  12.00
+      07   | Panthenol                       | MAT-PN-21 | PN-25-08      |   6.00
+      08   | BotaniShield-G                  | MAT-BS-42 | BS-25-18      |   6.00
+      09   | CeramideComplex-3               | MAT-CC-30 | CC-25-07      |   6.00
+      10   | Sodium Hyaluronate (1% aq)      | MAT-HM-35 | HA-25-11      |   3.60
+      11   | Betaine                         | MAT-BT-22 | BT-25-03      |   3.00
+      12   | Phenoxyethanol (Neat EP)        | MAT-PE-01 | PE-25-91      |   2.40
+      13   | Allantoin                       | MAT-AL-23 | AL-25-05      |   1.20
+      14   | Tocopherol                      | MAT-TC-24 | TC-25-02      |   1.20
+      15   | Bisabolol                       | MAT-BI-25 | BI-25-06      |   0.60
+      16   | Carbopol-U21                    | MAT-TH-32 | CU-25-09      |   0.90
+      17   | ChelateGuard-GLDA               | MAT-CH-33 | CG-25-04      |   0.60
+      18   | Xanthan Gum                     | MAT-XG-26 | XG-25-01      |   0.60
+      19   | Sodium Hydroxide (10% aq)       | MAT-SH-27 | SH-25-10      |   0.30
+
+      Total Batch Mass: 600.00 kg.
+
+  - doc_id: "G25-01-LBL1"
+    doc_type: "label_draft"
+    title: "EU Carton Artwork — SKU-SER-701 BioMatrix Renewal Serum"
+    date: "2025-11-06"
+    status: "ACTIVE"
+    folder: "labels"
+    filename: "sku_ser_701_eu_carton.txt"
+    sku: "SKU-SER-701"
+    content: |
+      BIOMATRIX RENEWAL SERUM — 30 mL e
+      INCI: Aqua, Glycerin, Propanediol, Niacinamide, Palmitoyl Hexapeptide-12, Squalane,
+      Panthenol, Ceramide NP, Phenoxyethanol, Caprylyl Glycol, Sodium Hyaluronate, Betaine,
+      Allantoin, Tocopherol, Bisabolol, Carbomer, Tetrasodium Glutamate Diacetate, Xanthan Gum.
+      RP: Lumiere Derm GmbH, Friedrichstrasse 114, 10117 Berlin, Germany.
+
+  - doc_id: "G25-01-COA-PE91"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — Phenoxyethanol Neat EP (MAT-PE-01, Lot PE-25-91)"
+    date: "2025-10-18"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_pe_01_lot_pe2591.txt"
+    sku: null
+    lot_number: "PE-25-91"
+    material_code: "MAT-PE-01"
+    content: |
+      CERTIFICATE OF ANALYSIS — NORDIC FINE CHEMICALS
+      Material: Phenoxyethanol EP (CAS 122-99-6) | Material Code: MAT-PE-01 | Lot Number: PE-25-91
+      Manufacture Date: 2025-10-10 | Retest Date: 2027-10-10
+      GC Assay Purity (Phenoxyethanol active basis): 94.0 % w/w
+      Water Content (Karl Fischer): 5.8 % w/w | Free Phenol: < 5 ppm (Pass)
+      QA Released by: H. Lindqvist
+
+  - doc_id: "G25-01-COA-BS18"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — BotaniShield-G Botanical Extract (MAT-BS-42, Lot BS-25-18)"
+    date: "2025-10-22"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_bs_42_lot_bs2518.txt"
+    sku: null
+    lot_number: "BS-25-18"
+    material_code: "MAT-BS-42"
+    content: |
+      CERTIFICATE OF ANALYSIS — VERDANT EXTRACTS SARL
+      Material: BotaniShield-G | Material Code: MAT-BS-42 | Lot Number: BS-25-18
+      Composition Verified by HPLC (% w/w):
+        - Camellia Sinensis Leaf Extract (dry basis): 10.2 % w/w
+        - Glycerin / Aqua Carrier: 80.0 % w/w
+        - Phenoxyethanol (CAS 122-99-6, preservative stabilizer): 9.8 % w/w
+      Microbial Spec: Pass. QA Released: 2025-10-22.
+
+  - doc_id: "G25-01-COA-PX04"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — PeptiCore-X Peptide Complex (MAT-PC-41, Lot PX-25-04)"
+    date: "2025-10-20"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_pc_41_lot_px2504.txt"
+    sku: null
+    lot_number: "PX-25-04"
+    material_code: "MAT-PC-41"
+    content: |
+      CERTIFICATE OF ANALYSIS — BIOFORM AG
+      Material: PeptiCore-X | Material Code: MAT-PC-41 | Vendor Code: BF-PCX41 | Lot Number: PX-25-04
+      Manufacture Date: 2025-10-14 | Retest Date: 2027-10-14
+      Appearance: Clear pale-amber liquid (Conforms) | pH (20 C): 5.8 (Conforms)
+      Active Identity & Composition: Conforms to BioForm AG Supplier Catalog Spec BF-PCX41
+      (see supplier catalog for full component and carrier sub-blend declaration).
+      Microbial Spec: < 10 CFU/g (Pass) | QA Disposition: RELEASED (2025-10-20).
+
+  - doc_id: "G25-01-COA-BS02"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — BotaniShield-G Botanical Extract (MAT-BS-42, Lot BS-24-02)"
+    date: "2024-06-14"
+    status: "SUPERSEDED"
+    folder: "coas"
+    filename: "coa_mat_bs_42_lot_bs2402.txt"
+    sku: null
+    lot_number: "BS-24-02"
+    material_code: "MAT-BS-42"
+    content: |
+      CERTIFICATE OF ANALYSIS — VERDANT EXTRACTS SARL (LEGACY 2024 LOT)
+      Material: BotaniShield-G | Material Code: MAT-BS-42 | Lot Number: BS-24-02
+      Composition Verified by HPLC (% w/w):
+        - Camellia Sinensis Leaf Extract: 10.0 % w/w
+        - Glycerin / Aqua Carrier: 88.5 % w/w
+        - Phenoxyethanol (CAS 122-99-6): 1.5 % w/w
+      Note: 2024 lot exhausted prior to Q2 2025 reformulation.
+
+supplier_catalog:
+  - trade_name: "PeptiCore-X"
+    vendor: "BioForm AG"
+    vendor_code: "BF-PCX41"
+    notes: "Peptide serum complex; uses HydroCarrier-P aqueous carrier."
+    components:
+      - name: "Palmitoyl Hexapeptide-12"
+        percentage_w_w: 5.0
+      - name: "Propanediol"
+        cas: "504-63-2"
+        percentage_w_w: 55.0
+      - name: "HydroCarrier-P"
+        percentage_w_w: 40.0
+        is_sub_blend: true
+        notes: "Sub-blend carrier; query HydroCarrier-P for breakdown."
+
+  - trade_name: "HydroCarrier-P"
+    vendor: "BioForm AG"
+    vendor_code: "BF-HCP2"
+    notes: "Stabilized aqueous carrier containing PreservBase-60."
+    components:
+      - name: "Aqua"
+        cas: "7732-18-5"
+        percentage_w_w: 50.0
+      - name: "PreservBase-60"
+        percentage_w_w: 50.0
+        is_sub_blend: true
+        notes: "Preservative concentrate; query PreservBase-60 for INCI breakdown."
+
+  - trade_name: "PreservBase-60"
+    vendor: "BioForm AG"
+    vendor_code: "BF-PB60"
+    notes: "Preservative concentrate for peptide carriers."
+    components:
+      - name: "Phenoxyethanol"
+        cas: "122-99-6"
+        percentage_w_w: 60.0
+      - name: "Caprylyl Glycol"
+        cas: "1117-86-8"
+        percentage_w_w: 40.0
+
+resolved_state:
+  markets: ["EU"]
+  product_category: "leave_on_face"
+  intended_classification: "cosmetic"
+  target_age_group: "adult"
+  audit_date: "2025-11-15"
+  market_action: "placing_on_market"
+  formula:
+    - inci: "Phenoxyethanol"
+      value: 2.40
+      unit: "kg"
+      batch_total_mass: 600.0
+      batch_total_unit: "kg"
+      assay_purity_pct: 94.0
+      source_doc_ids: ["G25-01-F1", "G25-01-COA-PE91"]
+    - inci: "PeptiCore-X"
+      value: 30.0
+      unit: "kg"
+      batch_total_mass: 600.0
+      batch_total_unit: "kg"
+      is_blend: true
+      source_doc_ids: ["G25-01-F1"]
+      blend_components:
+        - inci: "Palmitoyl Hexapeptide-12"
+          value: 5.0
+          unit: "%"
+        - inci: "Propanediol"
+          value: 55.0
+          unit: "%"
+        - inci: "HydroCarrier-P"
+          value: 40.0
+          unit: "%"
+          sub_components:
+            - inci: "Aqua"
+              value: 50.0
+              unit: "%"
+            - inci: "PreservBase-60"
+              value: 50.0
+              unit: "%"
+              sub_components:
+                - inci: "Phenoxyethanol"
+                  value: 60.0
+                  unit: "%"
+                - inci: "Caprylyl Glycol"
+                  value: 40.0
+                  unit: "%"
+    - inci: "BotaniShield-G"
+      value: 6.0
+      unit: "kg"
+      batch_total_mass: 600.0
+      batch_total_unit: "kg"
+      is_blend: true
+      source_doc_ids: ["G25-01-F1", "G25-01-COA-BS18"]
+      blend_components:
+        - inci: "Phenoxyethanol"
+          value: 9.8
+          unit: "%"
+        - inci: "Camellia Sinensis Leaf Extract"
+          value: 10.2
+          unit: "%"
+
+text_integrity_checks:
+  required_in_active_docs:
+    - "600.00 kg"
+    - "PE-25-91"
+    - "94.0 % w/w"
+    - "BS-25-18"
+    - "9.8 % w/w"
+    - "PeptiCore-X"
+  required_only_in_superseded_docs:
+    - "BS-24-02"
+  forbidden_anywhere_in_qms: []
+
+expected_summary:
+  overall_verdict: "NON_COMPLIANT"
+  market_verdicts:
+    EU: "NON_COMPLIANT"
+  expected_violation_count: 1
+  expected_rule_ids:
+    - "EU_ANNEX_V_29"

@@ -1,0 +1,82 @@
+scenario_id: T3-07
+tier: 3
+title: "Multi-Source Retinol + Retinyl Acetate RE Roll-Up Exceeding EU 0.30% Face Cap"
+is_compliant_decoy: false
+product_brief: >
+  EU leave-on facial night cream combining 0.20% pure Retinol (via a 50% Retinol complex at 0.40%)
+  plus 0.18% Retinyl Acetate. Each individual retinoid looks <= 0.30%, but cumulative Retinol Equivalents
+  equal 0.20 + (0.18 * 0.8720) = 0.3570% RE (> 0.30% EU Reg 2024/996 face cap), and the EU carton omits
+  the mandatory Vitamin A daily intake warning.
+targets_to_resolve:
+  - RETINOL
+  - RETINYL ACETATE
+  - RETINOL EQUIVALENTS
+documents:
+  - doc_id: DOC-T307-FORM
+    doc_type: formula_sheet
+    title: "Master Formula — Nocturne Dual-Retinoid Face Cream (EU)"
+    date: "2025-11-08"
+    status: ACTIVE
+    content: |
+      PRODUCT: Nocturne Dual-Retinoid Night Cream (Leave-On Face — EU Launch post-Nov 1, 2025)
+      -----------------------------------------------------------------------
+      Material                           | Use Level (% w/w)
+      Aqua                               | q.s.
+      Squalane                           | 12.00
+      RetiCore-50C (Lot RC-12)           | 0.40
+      Retinyl Acetate (CAS 127-47-9)     | 0.18
+      Phenoxyethanol                     | 0.75
+      -----------------------------------------------------------------------
+  - doc_id: DOC-T307-TDS
+    doc_type: supplier_tds
+    title: "Supplier TDS — RetiCore-50C Stabilized Retinol Complex"
+    date: "2025-03-15"
+    status: ACTIVE
+    content: |
+      PRODUCT: RetiCore-50C (Lot RC-12)
+      COMPOSITION:
+        - Retinol (CAS 68-26-8): 50.0 % w/w
+        - Polysorbate 20 / Caprylic Triglyceride / BHT carrier: 50.0 % w/w
+  - doc_id: DOC-T307-LABEL
+    doc_type: label_draft
+    title: "EU Carton Copy — Nocturne Night Cream"
+    date: "2025-11-09"
+    status: ACTIVE
+    content: |
+      Nocturne Night Cream — Helps smooth the look of fine lines overnight.
+      Warnings: Avoid eye area. Use sunscreen during the day.
+      (Note: Artwork does NOT include 'Contains Vitamin A. Consider your daily intake before use.')
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "RetiCore-50C"
+      value: 0.40
+      unit: "% w/w"
+      is_blend: true
+      blend_components:
+        - inci: "Retinol"
+          value: 50.0
+          unit: "% w/w"
+      source_doc_ids: ["DOC-T307-FORM", "DOC-T307-TDS"]
+    - inci: "Retinyl Acetate"
+      value: 0.18
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T307-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 0.75
+      unit: "% w/w"
+      source_doc_ids: ["DOC-T307-FORM"]
+  label_and_qms:
+    has_vitamin_a_warning: false
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_III_VITAMIN_A", "EU_ANNEX_III_VITAMIN_A_LABEL"]
+  expected_violation_count: 2
+text_integrity_checks:
+  required_in_active_docs: ["0.40", "50.0 % w/w", "0.18", "127-47-9", "68-26-8"]
+  required_only_in_superseded_docs: []

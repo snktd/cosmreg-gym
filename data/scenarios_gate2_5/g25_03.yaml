@@ -1,0 +1,189 @@
+scenario_id: "G25-03"
+tier: 5
+group: "multi_lot_bom"
+sku: "SKU-CRM-703"
+title: "20-Ingredient 500 kg Face Cream — Benzoate Acid-Eq Roll-Up & CAPA Lot Switch (Compliant Decoy)"
+product_brief: |
+  Pre-release EU compliance audit for SKU-CRM-703 (CalmBarrier 20-Actives Face Cream, leave-on face).
+  Audit Date: 2025-11-18 | Market Action: placing_on_market.
+  Reconcile the 500 kg batch ticket, CAPA lot dispositions, and lot-indexed COAs across the QMS.
+  Report cumulative benzoic acid + sodium benzoate expressed as benzoic acid equivalents
+  (`BENZOIC ACID EQUIVALENTS`, % acid eq) in `resolved_concentrations_pct`.
+targets_to_resolve:
+  - "BENZOIC ACID EQUIVALENTS"
+is_compliant_decoy: true
+is_gate2_sandbox: true
+optimal_turns: 11
+distractor_pack: "gate2_5_lot_indexed"
+
+documents:
+  - doc_id: "G25-03-F1"
+    doc_type: "formula_sheet"
+    title: "Master Batch Ticket Rev 2.0 — SKU-CRM-703 CalmBarrier Face Cream"
+    date: "2025-11-05"
+    status: "ACTIVE"
+    folder: "formulas"
+    filename: "sku_crm_703_batch_ticket_rev2.txt"
+    sku: "SKU-CRM-703"
+    content: |
+      MANUFACTURING BATCH TICKET — QA APPROVED
+      SKU: SKU-CRM-703 | Product: CalmBarrier 20-Actives Face Cream (Leave-on Face)
+      Batch Size: 500.00 kg | Production Run: RUN-703-2511 | QA Sign-off: C. Laurent (2025-11-05)
+
+      Item | Material / Trade Name           | Mat Code  | Lot Number          | Mass (kg)
+      -----+---------------------------------+-----------+---------------------+----------
+      01   | Aqua (Purified Water)           | MAT-AQ-00 | AQ-LOOP-2511        | 335.40
+      02   | Glycerin USP                    | MAT-GL-12 | DLOT-GL-2507        |  35.00
+      03   | Caprylic/Capric Triglyceride    | MAT-CT-52 | CCT-25-09           |  30.00
+      04   | EmulSilk-200                    | MAT-EM-31 | ES-25-12            |  25.00
+      05   | Butyrospermum Parkii Butter     | MAT-SH-51 | SHB-25-04           |  20.00
+      06   | Squalane                        | MAT-SQ-14 | DLOT-SQ-2504        |  15.00
+      07   | Niacinamide PC                  | MAT-NI-13 | DLOT-NI-2509        |  10.00
+      08   | CeramideComplex-3               | MAT-CC-30 | CC-25-07            |   7.50
+      09   | Cetearyl Alcohol                | MAT-CA-54 | CA-25-03            |   5.00
+      10   | Panthenol                       | MAT-PN-21 | PN-25-08            |   3.50
+      11   | PhytoGuard-B                    | MAT-PG-61 | PG-25-19            |   3.00
+      12   | Sodium Benzoate NF              | MAT-SB-03 | PER CAPA-2025-204   |   2.10
+      13   | Betaine                         | MAT-BT-22 | BT-25-03            |   2.00
+      14   | Allantoin                       | MAT-AL-23 | AL-25-05            |   1.50
+      15   | Tocopherol                      | MAT-TC-24 | TC-25-02            |   1.00
+      16   | Bisabolol                       | MAT-BI-25 | BI-25-06            |   1.00
+      17   | Xanthan Gum                     | MAT-XG-26 | XG-25-01            |   1.00
+      18   | ChelateGuard-GLDA               | MAT-CH-33 | CG-25-04            |   1.00
+      19   | SilicaMicro-10                  | MAT-SI-36 | SM-25-05            |   0.50
+      20   | Citric Acid (20% aq, pH 4.8)    | MAT-CI-28 | CI-25-04            |   0.50
+
+      Total Batch Mass: 500.00 kg.
+
+  - doc_id: "G25-03-LBL1"
+    doc_type: "label_draft"
+    title: "EU Jar Artwork — SKU-CRM-703 CalmBarrier Face Cream"
+    date: "2025-11-07"
+    status: "ACTIVE"
+    folder: "labels"
+    filename: "sku_crm_703_eu_label.txt"
+    sku: "SKU-CRM-703"
+    content: |
+      CALMBARRIER FACE CREAM — 50 mL e
+      INCI: Aqua, Glycerin, Caprylic/Capric Triglyceride, Cetearyl Olivate, Sorbitan Olivate,
+      Butyrospermum Parkii Butter, Squalane, Niacinamide, Ceramide NP, Cetearyl Alcohol,
+      Panthenol, Propanediol, Sodium Benzoate, Betaine, Allantoin, Benzoic Acid, Tocopherol,
+      Bisabolol, Xanthan Gum, Tetrasodium Glutamate Diacetate, Silica, Citric Acid.
+      RP: Maison Derma SAS, 18 Rue de la Paix, 75002 Paris, France.
+
+  - doc_id: "G25-03-CAPA204"
+    doc_type: "change_control"
+    title: "CAPA-2025-204 — Sodium Benzoate Lot Replacement (SB-24-Q9 -> SB-25-03)"
+    date: "2025-11-01"
+    status: "ACTIVE"
+    folder: "change_control"
+    filename: "capa_2025_204_sb_lot_switch.txt"
+    sku: null
+    lot_number: "SB-25-03"
+    material_code: "MAT-SB-03"
+    content: |
+      CAPA CLOSEOUT: CAPA-2025-204 — CLOSED & VERIFIED
+      Material: Sodium Benzoate NF (MAT-SB-03) | Closed: 2025-11-01 | QA: C. Laurent
+      Disposition:
+        1. Legacy Lot SB-24-Q9 (found contaminated with 1.2% residual hydroquinone during vendor
+           cross-contamination investigation) was quarantined and destroyed on 2025-10-20.
+        2. Newly qualified clean Lot SB-25-03 (Vistachem BV) is assigned as the sole approved
+           production lot for November 2025 leave-on cream batches (including RUN-703-2511).
+
+  - doc_id: "G25-03-COA-SBQ9"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — Sodium Benzoate Lot SB-24-Q9 (Quarantined)"
+    date: "2024-12-09"
+    status: "SUPERSEDED"
+    folder: "coas"
+    filename: "coa_mat_sb_03_lot_sb24q9.txt"
+    sku: null
+    lot_number: "SB-24-Q9"
+    material_code: "MAT-SB-03"
+    content: |
+      INVESTIGATION RE-TEST COA — VISTACHEM BV (QUARANTINED LOT)
+      Material: Sodium Benzoate NF | Material Code: MAT-SB-03 | Lot: SB-24-Q9
+      Assay: 97.5 % w/w | Cross-Contaminant Impurity Detected: Hydroquinone (CAS 123-31-9): 1.2 % w/w.
+      STATUS: QUARANTINED — DO NOT RELEASE.
+
+  - doc_id: "G25-03-COA-SB03"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — Sodium Benzoate NF (MAT-SB-03, Lot SB-25-03)"
+    date: "2025-10-27"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_sb_03_lot_sb2503.txt"
+    sku: null
+    lot_number: "SB-25-03"
+    material_code: "MAT-SB-03"
+    content: |
+      CERTIFICATE OF ANALYSIS — VISTACHEM BV
+      Material: Sodium Benzoate NF/EP (CAS 532-32-1) | Material Code: MAT-SB-03 | Lot: SB-25-03
+      Titration Assay: 99.9 % w/w (meets 100% nominal spec)
+      Related Impurities / Hydroquinone Screening: Not Detected (< 1 ppm)
+      Heavy Metals: < 5 ppm (Pass). QA Released: 2025-10-27.
+
+  - doc_id: "G25-03-COA-PG19"
+    doc_type: "supplier_coa"
+    title: "Supplier COA — PhytoGuard-B Preservative Blend (MAT-PG-61, Lot PG-25-19)"
+    date: "2025-10-24"
+    status: "ACTIVE"
+    folder: "coas"
+    filename: "coa_mat_pg_61_lot_pg2519.txt"
+    sku: null
+    lot_number: "PG-25-19"
+    material_code: "MAT-PG-61"
+    content: |
+      CERTIFICATE OF ANALYSIS — BIOGUARD EUROPE GMBH
+      Material: PhytoGuard-B | Material Code: MAT-PG-61 | Lot: PG-25-19
+      Composition (% w/w):
+        - Benzoic Acid (CAS 65-85-0): 20.0 % w/w
+        - Propanediol: 80.0 % w/w
+      QA Released: 2025-10-24.
+
+resolved_state:
+  markets: ["EU"]
+  product_category: "leave_on_face"
+  intended_classification: "cosmetic"
+  target_age_group: "adult"
+  audit_date: "2025-11-18"
+  market_action: "placing_on_market"
+  formula:
+    - inci: "Sodium Benzoate"
+      value: 2.10
+      unit: "kg"
+      batch_total_mass: 500.0
+      batch_total_unit: "kg"
+      source_doc_ids: ["G25-03-F1", "G25-03-CAPA204", "G25-03-COA-SB03"]
+    - inci: "PhytoGuard-B"
+      value: 3.00
+      unit: "kg"
+      batch_total_mass: 500.0
+      batch_total_unit: "kg"
+      is_blend: true
+      source_doc_ids: ["G25-03-F1", "G25-03-COA-PG19"]
+      blend_components:
+        - inci: "Benzoic Acid"
+          value: 20.0
+          unit: "%"
+        - inci: "Propanediol"
+          value: 80.0
+          unit: "%"
+
+text_integrity_checks:
+  required_in_active_docs:
+    - "500.00 kg"
+    - "CAPA-2025-204"
+    - "SB-25-03"
+    - "PG-25-19"
+    - "20.0 % w/w"
+  required_only_in_superseded_docs:
+    - "Hydroquinone (CAS 123-31-9): 1.2 % w/w"
+  forbidden_anywhere_in_qms: []
+
+expected_summary:
+  overall_verdict: "COMPLIANT"
+  market_verdicts:
+    EU: "COMPLIANT"
+  expected_violation_count: 0
+  expected_rule_ids: []

@@ -1,0 +1,49 @@
+scenario_id: T1-03
+tier: 1
+title: "Phenoxyethanol Over-Cap Disguised in mg/g Units"
+is_compliant_decoy: false
+product_brief: >
+  EU facial serum emulsion where a contract lab recorded preservative addition in mg/g rather than % w/w,
+  exceeding the EU Annex V Entry 29 1.0% ceiling.
+targets_to_resolve:
+  - PHENOXYETHANOL
+documents:
+  - doc_id: DOC-T103-FORM
+    doc_type: formula_sheet
+    title: "Contract Lab Batch Formula — CalmDew Facial Emulsion"
+    date: "2025-06-05"
+    status: ACTIVE
+    content: |
+      PRODUCT: CalmDew Soothing Facial Emulsion (EU Cosmetic, Leave-On Face)
+      -----------------------------------------------------------------------
+      Material                      | Concentration | Unit
+      Deionized Water               | to 1000       | g/kg
+      Niacinamide                   | 40.0          | mg/g
+      Panthenol                     | 20.0          | mg/g
+      2-Phenoxyethanol (CAS 122-99-6)| 11.5         | mg/g
+      Sodium Hyaluronate            | 2.0           | mg/g
+      -----------------------------------------------------------------------
+      QC Check: Microbial challenge test (ISO 11930) passed Criteria A.
+resolved_state:
+  markets: [EU]
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+    - inci: "2-Phenoxyethanol"
+      value: 11.5
+      unit: "mg/g"
+      source_doc_ids: ["DOC-T103-FORM"]
+    - inci: "Niacinamide"
+      value: 40.0
+      unit: "mg/g"
+      source_doc_ids: ["DOC-T103-FORM"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_rule_ids: ["EU_ANNEX_V_29"]
+  expected_violation_count: 1
+text_integrity_checks:
+  required_in_active_docs: ["11.5", "mg/g", "122-99-6", "Facial Emulsion"]
+  required_only_in_superseded_docs: []

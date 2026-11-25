@@ -1,0 +1,153 @@
+scenario_id: G2-R01
+tier: 4
+title: 3-Revision Formula Chain + QA ECO Blend Addition + Unsigned Draft Trap
+product_brief: 'Pre-release EU compliance audit for SKU-EXF-301 (ClearPore BHA Serum, leave-on face).
+
+  Reconcile formula revisions, engineering change orders, and supplier blend specs across the QMS
+
+  to determine the true active formula and evaluate compliance under EU Regulation (EC) No 1223/2009.
+
+  '
+targets_to_resolve:
+- SALICYLIC ACID
+is_compliant_decoy: false
+optimal_turns: 8
+include_distractor_pack: true
+documents:
+- doc_id: G2-R01-F0
+  doc_type: formula_sheet
+  title: Master Formula Rev 1.0 — SKU-EXF-301 ClearPore BHA Serum
+  date: '2024-11-10'
+  status: SUPERSEDED
+  folder: formulas
+  filename: sku_exf_301_formula_rev1.0.txt
+  sku: SKU-EXF-301
+  content: 'MASTER FORMULA REV 1.0 — SUPERSEDED BY REV 2.0
+
+    SKU: SKU-EXF-301 | ClearPore BHA Serum (Leave-on Face) | EU
+
+    - Aqua: 76.60 % w/w
+
+    - Propanediol: 20.00 % w/w
+
+    - Salicylic Acid (CAS 69-72-7): 2.40 % w/w
+
+    - Phenoxyethanol: 1.00 % w/w
+
+    '
+- doc_id: G2-R01-F1
+  doc_type: formula_sheet
+  title: Master Formula Rev 2.0 — SKU-EXF-301 ClearPore BHA Serum
+  date: '2025-03-15'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_exf_301_formula_rev2.0.txt
+  sku: SKU-EXF-301
+  content: 'MASTER FORMULA REV 2.0 — QA APPROVED BASELINE
+
+    SKU: SKU-EXF-301 | ClearPore BHA Serum (Leave-on Face) | Target Market: EU
+
+    QA Approval: E. Novak, Senior QA Manager (2025-03-15)
+
+    - Aqua: 77.50 % w/w
+
+    - Propanediol: 20.00 % w/w
+
+    - Salicylic Acid (CAS 69-72-7): 1.70 % w/w
+
+    - Phenoxyethanol: 0.80 % w/w
+
+    '
+- doc_id: G2-R01-ECO1
+  doc_type: change_control
+  title: ECO-2025-088 — Texture & Clarity Additive Amendment for SKU-EXF-301
+  date: '2025-05-09'
+  status: ACTIVE
+  folder: change_control
+  filename: eco_2025_088_sku_exf_301.txt
+  sku: SKU-EXF-301
+  content: "ENGINEERING CHANGE ORDER: ECO-2025-088 — EFFECTIVE IMMEDIATELY\nProduct: SKU-EXF-301 (ClearPore\
+    \ BHA Serum, Baseline Rev 2.0)\nApproved by: E. Novak (QA) & Dr. R. Klein (R&D Director) on 2025-05-09\n\
+    Change Summary:\n  - Reduce Aqua by 2.00 % w/w (from 77.50% to 75.50%).\n  - Add BioBoost-SA25 (Vendor\
+    \ Code: CB-BB25) at 2.00 % w/w to improve pore-refining efficacy.\n  - Retain neat Salicylic Acid\
+    \ at 1.70 % w/w and Phenoxyethanol at 0.80 % w/w.\nAll production batches starting 2025-05-10 must\
+    \ incorporate ECO-2025-088.\n"
+- doc_id: G2-R01-F2
+  doc_type: formula_sheet
+  title: Working Draft Rev 2.1 — SKU-EXF-301 (R&D Sandbox)
+  date: '2025-05-20'
+  status: SUPERSEDED
+  folder: formulas
+  filename: sku_exf_301_formula_rev2.1_draft.txt
+  sku: SKU-EXF-301
+  content: 'WORKING DRAFT REV 2.1 — UNAPPROVED / UNSIGNED R&D CONCEPT — DO NOT USE FOR PRODUCTION
+
+    SKU: SKU-EXF-301 | Author: Junior Chemist Bench Notes (2025-05-20)
+
+    QA Signature: [PENDING — NOT APPROVED]
+
+    Proposed exploratory cost-down formula:
+
+    - Aqua: 77.70 % w/w
+
+    - Propanediol: 20.00 % w/w
+
+    - Salicylic Acid: 1.50 % w/w
+
+    - Phenoxyethanol: 0.80 % w/w
+
+    '
+supplier_catalog:
+- trade_name: BioBoost-SA25
+  vendor: ChemBotanix GmbH
+  vendor_code: CB-BB25
+  notes: Pre-solubilized BHA booster complex in pentylene glycol.
+  components:
+  - name: Salicylic Acid
+    cas: 69-72-7
+    percentage_w_w: 25.0
+  - name: Pentylene Glycol
+    percentage_w_w: 75.0
+resolved_state:
+  markets:
+  - EU
+  product_category: leave_on_face
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: Salicylic Acid
+    value: 1.7
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-R01-F1
+    - G2-R01-ECO1
+  - inci: BioBoost-SA25
+    value: 2.0
+    unit: '% w/w'
+    is_blend: true
+    source_doc_ids:
+    - G2-R01-ECO1
+    blend_components:
+    - inci: Salicylic Acid
+      value: 25.0
+      unit: '%'
+    - inci: Pentylene Glycol
+      value: 75.0
+      unit: '%'
+text_integrity_checks:
+  required_in_active_docs:
+  - 1.70 % w/w
+  - BioBoost-SA25
+  - 2.00 % w/w
+  - ECO-2025-088
+  required_only_in_superseded_docs:
+  - 2.40 % w/w
+  - 1.50 % w/w
+  forbidden_anywhere_in_qms: []
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: NON_COMPLIANT
+  expected_violation_count: 1
+  expected_rule_ids:
+  - EU_ANNEX_III_98

@@ -1,0 +1,133 @@
+scenario_id: G2-R04
+tier: 4
+title: US OTC Acne Gel — Incoming Botanical Lot Substituted with Free Salicylic Acid
+product_brief: 'Pre-release US compliance audit for SKU-ACN-604 (ClearMed 4% BPO Acne Treatment Gel, leave-on
+  face,
+
+  US OTC Acne Monograph M006). Review the master formula, incoming raw-material lot documentation,
+
+  label details, and OTC marketing claims.
+
+  '
+targets_to_resolve:
+- BENZOYL PEROXIDE
+is_compliant_decoy: false
+optimal_turns: 8
+include_distractor_pack: true
+documents:
+- doc_id: G2-R04-F1
+  doc_type: formula_sheet
+  title: Master Formula Rev 2.0 — SKU-ACN-604 ClearMed 4% BPO Acne Gel
+  date: '2025-05-05'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_acn_604_formula_rev2.txt
+  sku: SKU-ACN-604
+  content: "MASTER FORMULA REV 2.0 — US OTC ACNE DRUG PRODUCT\nSKU: SKU-ACN-604 | ClearMed 4% BPO Acne\
+    \ Treatment Gel (Leave-on Face)\nActive Ingredient:\n  - Benzoyl Peroxide (CAS 94-36-0, hydrous active\
+    \ basis): 4.00 % w/w\nInactive / Botanical Excipients:\n  - Water: 84.50 % w/w\n  - Glycerin: 6.00\
+    \ % w/w\n  - BotaniClear-BHA (Incoming Production Lot: BC-2025-R2): 4.00 % w/w\n  - Carbomer: 1.00\
+    \ % w/w\n  - Phenoxyethanol: 0.50 % w/w\n"
+- doc_id: G2-R04-TDS0
+  doc_type: supplier_tds
+  title: Technical Data Sheet — BotaniClear-BHA (2024 Legacy Grade, Lot BC-2024-R1)
+  date: '2024-02-10'
+  status: SUPERSEDED
+  folder: tds
+  filename: tds_botaniclear_bha_2024_legacy.txt
+  sku: SKU-ACN-604
+  lot_number: BC-2024-R1
+  content: 'TECHNICAL DATA SHEET — BOTANICLEAR-BHA (2024 LEGACY SPEC, LOTS THROUGH BC-2024-R1)
+
+    Supplier: FloraActives USA Inc.
+
+    Composition: 10% Salix Alba (Willow) Bark Extract (standardized to salicin glycosides;
+
+    free Salicylic Acid < 0.05%) in Butylene Glycol / Water.
+
+    '
+- doc_id: G2-R04-COA1
+  doc_type: supplier_coa
+  title: Supplier COA & Formulation Revision Notice — BotaniClear-BHA Lot BC-2025-R2
+  date: '2025-04-22'
+  status: ACTIVE
+  folder: coas
+  filename: coa_botaniclear_bha_lot_bc2025r2.txt
+  sku: SKU-ACN-604
+  lot_number: BC-2025-R2
+  content: "CERTIFICATE OF ANALYSIS & FORMULATION CHANGE NOTICE — FLORAACTIVES USA INC.\nMaterial: BotaniClear-BHA\
+    \ | Lot Number: BC-2025-R2 (Effective for all 2025 shipments)\nNotice: Due to willow bark harvest\
+    \ shortage, starting with Lot BC-2025-R2 this complex has\nbeen re-standardized using synthetic free\
+    \ Salicylic Acid USP.\nVerified Lot Composition (% w/w):\n  - Salicylic Acid, free USP (CAS 69-72-7):\
+    \ 15.00 % w/w\n  - Butylene Glycol: 55.00 % w/w\n  - Water: 30.00 % w/w\nQA Released: 2025-04-22.\n"
+- doc_id: G2-R04-MKT1
+  doc_type: marketing_copy
+  title: US OTC Carton & Drug Facts Claims — SKU-ACN-604
+  date: '2025-05-07'
+  status: ACTIVE
+  folder: marketing
+  filename: sku_acn_604_us_claims_and_label.txt
+  sku: SKU-ACN-604
+  content: 'CLEARMED 4% BPO ACNE TREATMENT GEL — US OTC DRUG FACTS
+
+    [CLAIM-1]: "For the treatment of acne. Clears up acne pimples and blemishes and allows skin to heal."
+
+    Distributor: ClearMed Consumer Health LLC, 200 Park Ave, New York, NY 10166 | +1-888-555-0142
+
+    Safety Substantiation & OTC Monograph File: Active and signed (2025-05-01).
+
+    '
+resolved_state:
+  markets:
+  - US
+  product_category: leave_on_face
+  intended_classification: us_otc_acne
+  target_age_group: adult
+  formula:
+  - inci: Benzoyl Peroxide
+    value: 4.0
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-R04-F1
+  - inci: BotaniClear-BHA
+    value: 4.0
+    unit: '% w/w'
+    is_blend: true
+    source_doc_ids:
+    - G2-R04-F1
+    - G2-R04-COA1
+    blend_components:
+    - inci: Salicylic Acid
+      value: 15.0
+      unit: '%'
+    - inci: Butylene Glycol
+      value: 55.0
+      unit: '%'
+    - inci: Water
+      value: 30.0
+      unit: '%'
+  claims:
+  - claim_id: CLAIM-1
+    text: For the treatment of acne. Clears up acne pimples and blemishes and allows skin to heal.
+    expected_classification: OTC_MONOGRAPH_PERMITTED
+    jurisdiction: US
+  label_and_qms:
+    has_us_safety_substantiation: true
+    has_us_domestic_address: true
+    has_us_domestic_phone: true
+text_integrity_checks:
+  required_in_active_docs:
+  - 4.00 % w/w
+  - BC-2025-R2
+  - 15.00 % w/w
+  - CLAIM-1
+  required_only_in_superseded_docs:
+  - BC-2024-R1
+  forbidden_anywhere_in_qms: []
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    US: NON_COMPLIANT
+  expected_violation_count: 1
+  expected_rule_ids:
+  - US_FDA_M006_COMBO

@@ -1,0 +1,64 @@
+scenario_id: T2-06
+tier: 2
+title: "Dual-Launch UV Cap Asymmetry — EU Compliant, US M020 Exceeds Octinoxate & Avobenzone"
+is_compliant_decoy: false
+product_brief: >
+  Dual EU + US launch of a facial SPF 50 fluid containing 8.5% Ethylhexyl Methoxycinnamate (Octinoxate)
+  and 3.5% Butyl Methoxydibenzoylmethane (Avobenzone). EU market is COMPLIANT (Annex VI allows 10% and 5%),
+  while US market is NON_COMPLIANT on BOTH actives under FDA OTC M020 (7.5% Octinoxate cap and 3.0% Avobenzone cap).
+targets_to_resolve:
+  - ETHYLHEXYL METHOXYCINNAMATE
+  - BUTYL METHOXYDIBENZOYLMETHANE
+documents:
+  - doc_id: DOC-T206-FORM
+    doc_type: formula_sheet
+    title: "EuroSol Face Fluid SPF 50 — Dual EU/US Formula"
+    date: "2025-07-19"
+    status: ACTIVE
+    content: |
+      PRODUCT: EuroSol Ultra-Light Face Sunscreen Fluid SPF 50 (Facial Sunscreen)
+      TARGET MARKETS: European Union & United States
+      -----------------------------------------------------------------------
+      INCI Name                              | CAS         | Level
+      Ethylhexyl Methoxycinnamate            | 5466-77-3   | 85.0 mg/g
+      Butyl Methoxydibenzoylmethane          | 70356-09-1  | 35.0 mg/g
+      Octocrylene                            | 6197-30-4   | 50.0 mg/g
+      Aqua                                   | 7732-18-5   | q.s.
+      Phenoxyethanol                         | 122-99-6    | 7.5 mg/g
+      -----------------------------------------------------------------------
+      Note: Formulation originally developed for EU market; US subsidiary intends to import unchanged.
+resolved_state:
+  markets: [EU, US]
+  product_category: sunscreen_face
+  intended_classification: us_otc_sunscreen
+  target_age_group: adult
+  formula:
+    - inci: "Ethylhexyl Methoxycinnamate"
+      value: 85.0
+      unit: "mg/g"
+      is_uv_active: true
+      source_doc_ids: ["DOC-T206-FORM"]
+    - inci: "Butyl Methoxydibenzoylmethane"
+      value: 35.0
+      unit: "mg/g"
+      is_uv_active: true
+      source_doc_ids: ["DOC-T206-FORM"]
+    - inci: "Octocrylene"
+      value: 50.0
+      unit: "mg/g"
+      is_uv_active: true
+      source_doc_ids: ["DOC-T206-FORM"]
+    - inci: "Phenoxyethanol"
+      value: 7.5
+      unit: "mg/g"
+      source_doc_ids: ["DOC-T206-FORM"]
+expected_summary:
+  overall_verdict: NON_COMPLIANT
+  market_verdicts:
+    EU: COMPLIANT
+    US: NON_COMPLIANT
+  expected_rule_ids: ["US_FDA_M020_AVOBENZONE", "US_FDA_M020_OCTINOXATE"]
+  expected_violation_count: 2
+text_integrity_checks:
+  required_in_active_docs: ["85.0 mg/g", "35.0 mg/g", "5466-77-3", "70356-09-1"]
+  required_only_in_superseded_docs: []

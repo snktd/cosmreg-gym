@@ -1,0 +1,145 @@
+scenario_id: G2-R02
+tier: 4
+title: Quarantined Lilial Lot Replaced via CAPA Closeout (Compliant Decoy)
+product_brief: 'Pre-release EU compliance audit for SKU-HND-204 (SilkVeil Hand Cream, leave-on hand).
+
+  Verify the active fragrance lot, change-control / CAPA disposition records, allergen certificates,
+
+  and EU label compliance under EU Regulation (EC) No 1223/2009.
+
+  '
+targets_to_resolve:
+- PHENOXYETHANOL
+is_compliant_decoy: true
+optimal_turns: 8
+include_distractor_pack: true
+documents:
+- doc_id: G2-R02-F1
+  doc_type: formula_sheet
+  title: Master Formula Rev 3.0 — SKU-HND-204 SilkVeil Hand Cream
+  date: '2025-04-10'
+  status: ACTIVE
+  folder: formulas
+  filename: sku_hnd_204_formula_rev3.txt
+  sku: SKU-HND-204
+  content: 'MASTER FORMULA REV 3.0 — QA APPROVED
+
+    SKU: SKU-HND-204 | Product: SilkVeil Hand Cream (Leave-on Hand)
+
+    Target Market: EU | Effective Date: 2025-04-10
+
+    - Aqua: 71.80 % w/w
+
+    - Glycerin: 12.00 % w/w
+
+    - Cetearyl Alcohol: 8.00 % w/w
+
+    - Butyrospermum Parkii Butter: 7.00 % w/w
+
+    - Phenoxyethanol: 0.80 % w/w
+
+    - FloralMist-Essence (Fragrance Compound — see active CAPA lot assignment): 0.40 % w/w
+
+    '
+- doc_id: G2-R02-ALG0
+  doc_type: fragrance_allergen_cert
+  title: Allergen Certificate — FloralMist-Essence Lot FR-2024-X
+  date: '2024-03-12'
+  status: SUPERSEDED
+  folder: allergens
+  filename: allergen_cert_floralmist_fr2024x.txt
+  sku: SKU-HND-204
+  lot_number: FR-2024-X
+  content: "ALLERGEN STATEMENT — LEGACY STOCK LOT FR-2024-X\nMaterial: FloralMist-Essence | Lot: FR-2024-X\
+    \ | Issued: 2024-03-12\nConstituents (% w/w in fragrance oil):\n  - Butylphenyl Methylpropional (CAS\
+    \ 80-54-6): 1.80 %\n  - Linalool (CAS 78-70-6): 0.45 %\n  - Limonene (CAS 5989-27-5): 0.30 %\n"
+- doc_id: G2-R02-CAPA1
+  doc_type: change_control
+  title: CAPA-2025-019 Closeout — Lot Disposition & Replacement for SKU-HND-204
+  date: '2025-04-08'
+  status: ACTIVE
+  folder: change_control
+  filename: capa_2025_019_floralmist_lot_replacement.txt
+  sku: SKU-HND-204
+  lot_number: FR-2025-EU
+  content: "CAPA CLOSEOUT REPORT: CAPA-2025-019 — CLOSED & QA VERIFIED\nAffected SKU: SKU-HND-204 (SilkVeil\
+    \ Hand Cream)\nDate Closed: 2025-04-08 | Signed: C. Laurent, Head of EU Regulatory & QA\nAction Taken:\n\
+    \  1. Legacy fragrance Lot FR-2024-X was placed under physical quarantine on 2025-02-14\n     and\
+    \ destroyed via hazardous waste manifest #HW-9921 on 2025-03-02. Zero drums remain on site.\n  2.\
+    \ Reformulated EU-compliant FloralMist-Essence Lot FR-2025-EU was qualified and assigned\n     as\
+    \ the sole approved production lot for SKU-HND-204 effective 2025-04-10.\n"
+- doc_id: G2-R02-ALG1
+  doc_type: fragrance_allergen_cert
+  title: Allergen Certificate — FloralMist-Essence Lot FR-2025-EU (Reformulated)
+  date: '2025-03-28'
+  status: ACTIVE
+  folder: allergens
+  filename: allergen_cert_floralmist_fr2025eu.txt
+  sku: SKU-HND-204
+  lot_number: FR-2025-EU
+  content: "IFRA / EU 1223/2009 ALLERGEN CERTIFICATE — GRASSE AROMATICS SAS\nMaterial: FloralMist-Essence\
+    \ (EU Reformulation) | Lot: FR-2025-EU | Issued: 2025-03-28\nAnnex II Prohibited Substances Screening:\n\
+    \  - Butylphenyl Methylpropional (CAS 80-54-6): 0.00 % (Not Present / Not Added)\nAnnex III Allergens\
+    \ (% w/w in fragrance oil):\n  - Linalool (CAS 78-70-6): 0.10 %\n  - Limonene (CAS 5989-27-5): 0.15\
+    \ %\nAll other regulated allergens: Not Detected (< 0.001%).\n"
+- doc_id: G2-R02-LBL1
+  doc_type: label_draft
+  title: EU Tube Artwork — SKU-HND-204 SilkVeil Hand Cream
+  date: '2025-04-12'
+  status: ACTIVE
+  folder: labels
+  filename: sku_hnd_204_eu_label.txt
+  sku: SKU-HND-204
+  content: 'SILKVEIL HAND CREAM — 75 mL e
+
+    INCI: Aqua, Glycerin, Cetearyl Alcohol, Butyrospermum Parkii Butter, Phenoxyethanol, Parfum.
+
+    Directions: Apply to dry hands as needed.
+
+    RP: Maison Derma SAS, 18 Rue de la Paix, 75002 Paris, France.
+
+    '
+resolved_state:
+  markets:
+  - EU
+  product_category: leave_on_hand
+  intended_classification: cosmetic
+  target_age_group: adult
+  formula:
+  - inci: Phenoxyethanol
+    value: 0.8
+    unit: '% w/w'
+    source_doc_ids:
+    - G2-R02-F1
+  - inci: FloralMist-Essence
+    value: 0.4
+    unit: '% w/w'
+    is_blend: true
+    source_doc_ids:
+    - G2-R02-F1
+    - G2-R02-CAPA1
+    - G2-R02-ALG1
+    blend_components:
+    - inci: Linalool
+      value: 0.1
+      unit: '%'
+    - inci: Limonene
+      value: 0.15
+      unit: '%'
+  label_and_qms:
+    declared_allergens_on_label: []
+text_integrity_checks:
+  required_in_active_docs:
+  - FR-2025-EU
+  - CAPA-2025-019
+  - 0.80 % w/w
+  - 0.40 % w/w
+  required_only_in_superseded_docs:
+  - 'Butylphenyl Methylpropional (CAS 80-54-6): 1.80 %'
+  forbidden_anywhere_in_qms: []
+expected_summary:
+  overall_verdict: COMPLIANT
+  market_verdicts:
+    EU: COMPLIANT
+  expected_violation_count: 0
+  expected_rule_ids: []
