@@ -1,82 +1,91 @@
 # CosmReg-Gym
 
-**CosmReg-Gym** is an open, deterministic regulatory compliance benchmark and procedural RL environment for **EU Regulation (EC) No 1223/2009** and **US FDA / MoCRA / OTC Cosmetics Monographs**. Agents audit messy, lot-indexed Quality Management System (QMS) repositories (BOMs, Certificates of Analysis, IFRA certificates, supplier SDS/spec sheets, artwork proofs, and microbiology/stability reports), execute multi-component concentration rollups and unit conversions (`% w/w`, `ppm`, `mg/kg`, `mg/g`), cite canonical statutory rule IDs, and abstain when lot-specific evidence is genuinely missing. Every episode is graded deterministically in `[-1.0, +1.0]` with zero LLM-as-judge noise.
+**CosmReg-Gym** is a deterministic benchmark and reinforcement-learning environment for evaluating AI agents on EU and US skincare compliance (**EU Regulation (EC) No 1223/2009** and **US FDA cosmetics / OTC drug rules**). Agents investigate simulated company document folders (recipes, supplier lab certificates, label drafts, change notices, and QA emails), calculate final ingredient percentages, check statutory limits, and submit a structured audit report. Every run is graded deterministically in `[-1.0, +1.0]` by an exact Python rule engine—no LLM-as-a-judge.
 
 ---
 
-## Three Benchmark & RL Tracks
+## How an Episode Works
 
-| Track | Scope | Action Space | Purpose |
-|---|---|---|---|
-| **1. Static Compliance Eval** | 30 curated single-turn multi-document audits (closed-book & open-book) | Structured JSON audit output | Fast diagnostic for statutory math, blend rollups, and cosmetic-vs-OTC drug claim boundaries |
-| **2. Lot-Indexed Multi-Turn QMS Benchmark** | 25 curated multi-turn episodes (15 standard + 10 lot-indexed 60–80 file QMS investigations) + frozen 30-episode **`v0_1_public`** suite | 6 unified QMS/regulatory tools | Evaluates agentic retrieval, lot disambiguation, transitional effective dates, dual-jurisdiction isolation, and evidence abstention |
-| **3. Procedural RL Gym** | Infinite seeded episodes across disjoint splits (`train`, `val`, `ood_test`) and 3 curriculum tiers (`small_rl`, `lot_indexed_hard`, `frontier_stress`) | 6 unified tools + native `verifiers.v1` MCP `Toolset` | GRPO/RLVR post-training and causal SFT trajectory export with 4 structurally held-out OOD statutory rule families |
+1. **Read the request:** The agent receives a product launch request (product name, target market such as EU or US, product type, and launch date).
+2. **Search company files:** The agent uses 6 tools to browse and search a simulated document repository of 15–100 files—including recipes (bills of materials), supplier lab certificates (COAs), fragrance allergen sheets, product labels, and distractor files from unrelated products or older batches.
+3. **Trace batches and do the math:** Lab certificates are indexed by raw-material batch lot numbers rather than finished product names. The agent must match batch IDs from the recipe, expand multi-component supplier blends, convert units (`% w/w`, `ppm`, `kg`, `g`, `% v/v` with specific gravity), and check applicable EU/US rules.
+4. **Submit a verdict:** The agent calls `submit_audit` with `COMPLIANT`, `NON_COMPLIANT` (with exact statutory rule IDs and calculated concentrations), or `INSUFFICIENT_EVIDENCE` if a required batch certificate is genuinely missing.
 
-**Unified 6-tool action space:** `list_qms_documents`, `read_document`, `search_qms_text`, `search_supplier_catalog`, `lookup_regulation`, and `submit_audit`.
+**Unified 6-tool interface:** `list_qms_documents`, `read_document`, `search_qms_text`, `search_supplier_catalog`, `lookup_regulation`, and `submit_audit`.
+
+---
+
+## Benchmark & Training Tracks
+
+| Track | What's Included | Purpose |
+|---|---|---|
+| **1. Static Compliance Eval** | 30 single-turn audits (all documents provided upfront) | Fast check of concentration math, blend rollups, and cosmetic-vs-drug claim rules |
+| **2. Multi-Turn Document Benchmark** | 25 hand-written multi-turn audits (15 standard + 10 hard 60–80 file lot-indexed cases) plus the frozen 30-case **`v0_1_public`** suite | Tests file search, batch matching, regulatory effective dates, dual-market rules, and knowing when evidence is missing |
+| **3. Procedural RL Environment** | Infinite seeded episodes across disjoint `train`, `val`, and unseen-rule `ood_test` splits (`small_rl`, `lot_indexed_hard`, `frontier_stress`) + native Prime Intellect `verifiers.v1` package | Reinforcement learning (GRPO/RLVR) and supervised tool-use fine-tuning (SFT) with 4 held-out law families reserved strictly for testing |
 
 ---
 
 ## Frozen Public Leaderboard (`v0_1_public`, November 2026)
 
-Evaluated identically across 30 episodes: **10 Curated Lot-QMS** (60–80 files/episode) + **20 fixed-seed `ood_test`** (`seeds 200000..200019`, `lot_indexed_hard`, 4 held-out OOD rule families), `--max-turns 22`, `--max-tool-calls 45`. Full tables and machine-readable aggregates live in [`benchmarks/v0.1/leaderboard.md`](benchmarks/v0.1/leaderboard.md) and [`benchmarks/v0.1/summary.json`](benchmarks/v0.1/summary.json).
+All models are evaluated identically on the frozen 30-episode **`v0_1_public`** suite: **10 hand-written 60–80 file audits** (`Curated Lot-QMS`) + **20 fixed-seed unseen-rule procedural audits** (`OOD-20`, seeds `200000..200019`), with `--max-turns 22` and `--max-tool-calls 45`. Full tables and JSON aggregates are in [`benchmarks/v0.1/leaderboard.md`](benchmarks/v0.1/leaderboard.md) and [`benchmarks/v0.1/summary.json`](benchmarks/v0.1/summary.json).
 
-### Tier 2 — Workhorse Agentic
+### Workhorse Models
 
-| Provider | Model | Overall Pass (30) | Curated Lot-QMS (10) | OOD-20 (20) | Mean Reward | Mean Turns | Mean Calls | Latency (s/case) | Top Failure Tags |
+| Provider | Model | Overall Pass (30) | Curated (10) | Unseen Rules (20) | Mean Reward | Mean Turns | Mean Tool Calls | Latency (s/case) | Top Failure Tags |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
 | `gemini` | `gemini-4-hydrogen (medium)` | **100.0%** (30/30) | 100.0% (10/10) | 100.0% (20/20) | **+1.000** | 4.9 | 18.0 | 22.2s | — |
 | `openai` | `gpt-6.2-sol` | **100.0%** (30/30) | 100.0% (10/10) | 100.0% (20/20) | **+1.000** | 5.7 | 22.8 | 42.0s | — |
 | `anthropic` | `claude-sonnet-5-5` | **96.7%** (29/30) | 90.0% (9/10) | 100.0% (20/20) | **+0.933** | 5.4 | 12.0 | 39.3s | `schema_validation_error` (1) |
 
-### Tier 3 — Current Budget (RLVR Targets)
+### Budget Models (RL Training Targets)
 
-| Provider | Model | Overall Pass (30) | Curated Lot-QMS (10) | OOD-20 (20) | Mean Reward | Mean Turns | Mean Calls | Latency (s/case) | Top Failure Tags |
+| Provider | Model | Overall Pass (30) | Curated (10) | Unseen Rules (20) | Mean Reward | Mean Turns | Mean Tool Calls | Latency (s/case) | Top Failure Tags |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
 | `openai` | `gpt-6-luna` | **96.7%** (29/30) | 90.0% (9/10) | 100.0% (20/20) | **+0.961** | 6.3 | 23.1 | 41.4s | `false_missing_document_claim` (1), `lazy_abstention_evidence_exists` (1) |
 | `anthropic` | `claude-haiku-5-5` | **56.7%** (17/30) | 60.0% (6/10) | 55.0% (11/20) | **+0.208** | 6.5 | 17.3 | 44.9s | `schema_validation_error` (11), `blend_rollup_math_error` (1) |
 
 *(Note: `gemini-3.8-flash` hit Gemini AI Studio HTTP 402 prepayment credit depletion during the clean post-fix re-run and is omitted rather than mixing pre-fix and post-fix suites.)*
 
-### Deterministic Baselines
+### Sanity-Check Baselines
 
-| Model | Overall Pass (30) | Mean Reward | Mean Turns | Mean Calls | Purpose |
+| Bot | Overall Pass (30) | Mean Reward | Mean Turns | Mean Tool Calls | What It Verifies |
 |---|---:|---:|---:|---:|---|
-| `oracle_tool_agent` | **100.0%** (30/30) | **+1.000** | 3.7 | 6.7 | Verifies 100% solvability via tools |
-| `no_retrieval_guesser` | **0.0%** (0/30) | **-0.332** | 1.0 | 1.0 | Confirms zero-retrieval guessing fails |
-| `lazy_abstainer` | **0.0%** (0/30) | **-0.655** | 2.0 | 2.0 | Confirms blind abstention is strictly penalized |
-| `tool_spammer` | **0.0%** (0/30) | **-1.000** | 22.0 | 22.0 | Confirms malformed/unbounded tool loops fail hard |
+| `oracle_tool_agent` | **100.0%** (30/30) | **+1.000** | 3.7 | 6.7 | Every case is 100% solvable using the tools |
+| `no_retrieval_guesser` | **0.0%** (0/30) | **-0.332** | 1.0 | 1.0 | Guessing without reading files fails |
+| `lazy_abstainer` | **0.0%** (0/30) | **-0.655** | 2.0 | 2.0 | Blindly claiming "missing documents" is penalized |
+| `tool_spammer` | **0.0%** (0/30) | **-1.000** | 22.0 | 22.0 | Malformed or looping tool calls hit minimum reward |
 
 ---
 
-## Three Empirical Findings & Eval Hygiene
+## Key Findings & Benchmark Hygiene
 
-1. **Workhorse models separate on retrieval efficiency, while smaller models expose crisp RLVR failure modes.** All three workhorse models solve 96.7%–100.0% of `v0_1_public`, but differ by nearly **2×** in retrieval efficiency and latency: `claude-sonnet-5-5` averages **12.0 tool calls** (vs. `oracle_tool_agent` 6.7), `gemini-4-hydrogen` achieves **100.0% in 22.2s/case** (18.0 calls), and `gpt-6.2-sol` achieves **100.0% in 42.0s/case** (22.8 calls). On budget tiers, `claude-haiku-5-5` drops from **73.3% closed-book / 93.3% open-book** on the 30-case static eval to **56.7%** on `v0_1_public` (driven by 11 strict `schema_validation_error`s on `submit_audit` and a paraben acid-equivalent math miss), while `gpt-6-luna`'s sole miss is the `G25-10` buried-CAPA anti-lazy-abstention trap.
-2. **Harder procedural difficulty (`frontier_stress`) and smaller models remain wide-open RLVR targets.** While workhorse models saturate `lot_indexed_hard`, smaller models (e.g., `claude-haiku-5-5` at 56.7%, legacy `gemini-3.5-flash-lite` at 20.0% on the 10-case lot-QMS track) and the `frontier_stress` curriculum tier (80–100 files, tight 40-call budget) provide strong, verifiable gradient signal for GRPO/RLVR post-training.
-3. **Eval hygiene via live trajectory audits eliminated two hidden synthetic-environment bugs before release:**
-   - *Shortcut elimination:* Early procedural prototypes leaked distractor status via identifier prefixes; `QmsNamingFactory` now unifies all 6 active and distractor identifier grammars (`doc_id`, `lot_number`, `material_code`, `sku`, `filename`, `vendor`) with unit-tested zero prefix separation.
-   - *Active-lot COA parity:* Pre-release trajectory auditing revealed that 32/32 OOD-20 `false_missing_document_claim` penalties came from 3 OOD templates omitting active-lot `supplier_coa` files (causing strict QA-following models like `gpt-6.2-sol` and `gemini-4-hydrogen` to abstain on `COMPLIANT` seeds). Mounting active-lot COAs across every non-abstention template eliminated **100% of OOD-20 false missing-doc penalties (32 → 0)** and is now permanently enforced by `test_active_lot_coa_coverage_invariant_across_all_suites`.
+1. **Tool efficiency separates strong models, while smaller models show clear RL training headroom.** Workhorse models pass 96.7%–100.0% of `v0_1_public`, but differ by nearly **2×** in tool calls and speed: `claude-sonnet-5-5` uses **12.0 calls/case** (closest to the oracle's 6.7), `gemini-4-hydrogen` reaches **100.0% in 22.2s/case** (18.0 calls), and `gpt-6.2-sol` reaches **100.0% in 42.0s/case** (22.8 calls). Smaller models leave substantial room for RL: `claude-haiku-5-5` drops from **73.3% closed-book / 93.3% open-book** on single-turn audits to **56.7%** on multi-turn `v0_1_public` (11 strict JSON schema errors on `submit_audit` plus a paraben rollup math error), and `gpt-6-luna`'s only miss is giving up early when a fragrance certificate is buried inside a change-control packet (`G25-10`).
+2. **Harder difficulty tiers keep headroom open.** Beyond `lot_indexed_hard`, the `frontier_stress` preset scales repositories to 80–100 files under a tighter 40-call budget, providing verifiable reward signal for training smaller models via GRPO/RLVR.
+3. **Live trajectory audits caught and fixed two synthetic-environment bugs before v0.1 release:**
+   - *Uniform file naming:* Early generated episodes used distinct prefixes for distractor files; `QmsNamingFactory` now shares identical naming patterns across active and distractor document IDs, batch lots, material codes, SKUs, filenames, and vendors (enforced by unit tests).
+   - *Complete batch lab certificates:* Pre-release log inspection showed that 32/32 false missing-document penalties on `OOD-20` came from 3 templates omitting supplier lab certificates for active ingredients—causing strict rule-following models (`gpt-6.2-sol`, `gemini-4-hydrogen`) to abstain on compliant products. Mounting matching lab certificates across every non-abstention template reduced those artifacts from **32 → 0** and is now permanently enforced by `test_active_lot_coa_coverage_invariant_across_all_suites`.
 
 ---
 
 ## 5-Minute Quickstart
 
-### 1. Install & Verify Integrity (Zero API Keys Required)
+### 1. Install & Run Local Checks (No API Keys Needed)
 
 ```bash
 uv sync --extra dev
 
-# Verify deterministic rule database (48 rules), curated suites, and OOD generator splits
+# Verify the 48 statutory rules, curated suites, and procedural generator
 uv run cosmreg audit-rules --check
 uv run cosmreg verify-dataset
 uv run cosmreg verify-generator --count 60 --check-ood
 
-# Run zero-cost deterministic baselines on the frozen v0.1 public suite
+# Run the 4 deterministic sanity-check bots on the frozen 30-case suite
 uv run cosmreg eval-gate2 --suite v0_1_public --all-baselines --out-dir results/v0_1_public
 ```
 
 ### 2. Evaluate Live Models
 
-Copy `.env.example` to `.env` (gitignored) and set only the provider keys you need:
+Copy `.env.example` to `.env` (gitignored) and add only the API keys you want to test:
 
 ```bash
 cp .env.example .env
@@ -91,36 +100,36 @@ uv run cosmreg eval-gate2 \
   --out-dir results/v0_1_public/live
 ```
 
-### 3. Export Procedural RL Episodes & Causal SFT Trajectories
+### 3. Export RL & Fine-Tuning Datasets
 
 ```bash
-# Export disjoint train / val / OOD-test RLVR prompts
+# Export disjoint train and unseen-rule test prompts for RL training
 uv run cosmreg generate-dataset --split train --difficulty small_rl --count 500 --out data_rl/train.jsonl
 uv run cosmreg generate-dataset --split ood_test --difficulty lot_indexed_hard --count 100 --out data_rl/ood_test.jsonl
 
-# Export causal oracle SFT tool-calling trajectories (reasoning trace + real tool outputs)
+# Export step-by-step tool-calling trajectories for supervised fine-tuning (SFT)
 uv run cosmreg export-sft --split train --difficulty small_rl --count 200 --out data_rl/sft_train.jsonl
 ```
 
 ### 4. Prime Intellect Environments Hub (`verifiers.v1`)
 
-A standalone native `verifiers.v1` Hub package lives in [`environments/cosmreg_gym/`](environments/cosmreg_gym/README.md) with strict per-rollout MCP `Toolset` workspace isolation:
+A standalone `verifiers.v1` package with per-rollout workspace isolation lives in [`environments/cosmreg_gym/`](environments/cosmreg_gym/README.md):
 
 ```bash
-# Model-free local validation (runs deterministic gold oracle + untouched noop check)
+# Validate locally without an LLM or Prime API key (runs gold oracle + untouched noop check)
 vf-validate cosmreg-gym --runtime.type subprocess --taskset.split val --taskset.num-examples 4
 
-# Evaluate on the frozen 30-episode v0.1 public suite
+# Evaluate on the frozen 30-case public suite
 vf-run cosmreg-gym --taskset.suite v0_1_public
 ```
 
 ---
 
-## Statutory Coverage & Non-Legal-Advice Disclaimer
+## Statutory Rules & Non-Legal-Advice Disclaimer
 
-CosmReg-Gym encodes **48 deterministic compliance rules** across EU Regulation (EC) No 1223/2009 (Annex II prohibited, Annex III restricted, Annex IV colorants, Annex V preservatives, Annex VI UV filters, allergen disclosure, transitional dates) and US FDA/MoCRA/OTC rules (21 CFR Part 700, color additives, MoCRA obligations, OTC monograph drug claim triggers). Every rule's primary statutory source and audit status (`40 VERIFIED_PRIMARY_TEXT`, `8 NEEDS_HUMAN_AUDIT`) is documented in [`RULES_AUDIT.md`](RULES_AUDIT.md).
+CosmReg-Gym encodes **48 deterministic compliance rules** across EU Regulation (EC) No 1223/2009 (banned/restricted substances, preservatives, UV filters, fragrance allergen thresholds, transition dates) and US FDA cosmetics/OTC rules (21 CFR Part 700, heavy-metal limits, MoCRA labeling/reporting, OTC sunscreen and acne active rules). Every rule's source citation and verification status (`40 VERIFIED_PRIMARY_TEXT`, `8 NEEDS_HUMAN_AUDIT`) is listed in [`RULES_AUDIT.md`](RULES_AUDIT.md).
 
-> **Non-Legal-Advice Disclaimer:** CosmReg-Gym is an AI evaluation benchmark and synthetic reinforcement-learning environment. Its rule encodings, synthetic formulations, and verifier verdicts are for research and software testing only and do **not** constitute legal, regulatory, toxicological, or compliance advice.
+> **Non-Legal-Advice Disclaimer:** CosmReg-Gym is an AI evaluation benchmark and synthetic reinforcement-learning environment. Its rule encodings, synthetic formulations, and verifier outputs are for research and software testing only and do **not** constitute legal, regulatory, toxicological, or compliance advice.
 
 ## License
 
