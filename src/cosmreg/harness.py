@@ -21,6 +21,7 @@ from cosmreg.env import (
     DEFAULT_GATE2_5_MAX_TURNS,
     DEFAULT_GATE2_MAX_TOOL_CALLS,
     DEFAULT_GATE2_MAX_TURNS,
+    DEFAULT_MAX_SCHEMA_RETRIES,
     CosmRegEnv,
     build_gate2_5_env,
     build_gate2_env,
@@ -38,7 +39,9 @@ from cosmreg.scenarios import load_gate2_5_scenarios, load_gate2_scenarios
 from cosmreg.schemas import (
     ComplianceAuditOutput,
     DetectedViolation,
+    FailureTag,
     MissingDocumentItem,
+    RegulationMode,
     Scenario,
     Verdict,
 )
@@ -971,8 +974,31 @@ def _compute_gate2_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
     total_invalid_tools = sum(
         (r["trajectory_metrics"] or {}).get("invalid_tool_calls", 0) for r in records
     )
+    total_schema_retries = sum(
+        int((r["trajectory_metrics"] or {}).get("schema_retries", 0)) for r in records
+    )
     mean_latency = sum(r["latency_ms"] for r in records) / n
     total_tokens = sum(r["usage"].get("total_tokens", 0) for r in records)
+
+    # Split formatting vs. compliance auditing diagnostics (Stage 2A)
+    schema_tag = FailureTag.SCHEMA_VALIDATION_ERROR.value
+    valid_json_records = [
+        r
+        for r in records
+        if bool((r["trajectory_metrics"] or {}).get("submitted", True))
+        and schema_tag not in (r["verification"].get("failure_tags") or [])
+    ]
+    valid_json_count = len(valid_json_records)
+    valid_json_rate = round(valid_json_count / n, 4)
+    format_failure_count = n - valid_json_count
+    format_failure_rate = round(format_failure_count / n, 4)
+    audit_pass_rate_given_valid_json = (
+        round(passed / valid_json_count, 4) if valid_json_count > 0 else None
+    )
+    compliance_failure_count = sum(
+        1 for r in valid_json_records if not r["verification"]["passed"]
+    )
+    compliance_failure_rate = round(compliance_failure_count / n, 4)
 
     present_groups = sorted({r["group"] for r in records if r["group"] != "Other"})
     group_breakdown: dict[str, dict[str, Any]] = {}
@@ -1014,6 +1040,15 @@ def _compute_gate2_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
         "total_scenarios": n,
         "passed_count": passed,
         "pass_rate": round(passed / n, 4),
+        "valid_json_count": valid_json_count,
+        "valid_json_rate": valid_json_rate,
+        "format_failure_count": format_failure_count,
+        "format_failure_rate": format_failure_rate,
+        "audit_pass_rate_given_valid_json": audit_pass_rate_given_valid_json,
+        "total_schema_retries": total_schema_retries,
+        "mean_schema_retries": round(total_schema_retries / n, 2),
+        "compliance_failure_count": compliance_failure_count,
+        "compliance_failure_rate": compliance_failure_rate,
         "mean_reward": round(mean_reward, 4),
         "mean_outcome_reward": round(mean_outcome_reward, 4),
         "mean_turns": round(mean_turns, 2),
@@ -1029,14 +1064,18 @@ def _compute_gate2_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
     return metrics_out
 
 
+def _fmt_opt_pct(val: float | None) -> str:
+    return f"{val * 100:.1f}%" if val is not None else "—"
+
+
 def render_gate2_markdown_report(runs: list[dict[str, Any]]) -> str:
     is_v01 = any(r.get("suite") == "v0_1_public" for r in runs)
     if is_v01:
         lines = [
-            "# CosmReg-Gym v0.1 — Public Multi-Turn QMS & OOD Leaderboard (30 Episodes)",
+            "# CosmReg-Gym — Public Multi-Turn QMS & OOD Leaderboard (30 Episodes)",
             "",
-            "| Provider | Model | Overall Pass (30) | Curated Lot-QMS (10) | OOD-20 (20) | Mean Reward | Mean Turns | Mean Calls | Latency (s/case) | Tokens | Top Failure Tags |",
-            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+            "| Provider | Model | Overall Pass (30) | Valid-JSON Rate | Audit Pass (Given Valid JSON) | Schema Retries | Compliance Failure Rate | Curated Lot-QMS (10) | OOD-20 (20) | Mean Reward | Mean Turns | Mean Calls | Latency (s/case) | Tokens | Top Failure Tags |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
         ]
         for run in runs:
             m = run["metrics"]
@@ -1054,6 +1093,10 @@ def render_gate2_markdown_report(runs: list[dict[str, Any]]) -> str:
             lines.append(
                 f"| {run['provider']} | {model_label} | "
                 f"**{m['pass_rate'] * 100:.1f}%** ({m['passed_count']}/{m['total_scenarios']}) | "
+                f"{_fmt_opt_pct(m.get('valid_json_rate'))} | "
+                f"{_fmt_opt_pct(m.get('audit_pass_rate_given_valid_json'))} | "
+                f"{m.get('total_schema_retries', 0)} | "
+                f"{_fmt_opt_pct(m.get('compliance_failure_rate'))} | "
                 f"{_s('curated_lot_qms')} | {_s('ood_20')} | "
                 f"{m['mean_reward']:+.3f} | {m['mean_turns']:.1f} | {m['mean_tool_calls']:.1f} | "
                 f"{m['mean_latency_ms'] / 1000.0:.1f}s | {m['total_tokens']:,} | {top_tags} |"
@@ -1066,8 +1109,8 @@ def render_gate2_markdown_report(runs: list[dict[str, Any]]) -> str:
         lines = [
             "# CosmReg-Gym Gate 3 — Procedural Calibration Leaderboard",
             "",
-            "| Provider | Model | Suite | Max Calls | Pass Rate | Mean Reward | Mean Turns | Mean Calls | Invalid | Latency (ms) | Tokens | Top Failure Tags |",
-            "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+            "| Provider | Model | Suite | Reg Mode | Overall Pass Rate | Valid-JSON Rate | Audit Pass (Given Valid JSON) | Schema Retries | Compliance Failure Rate | Mean Reward | Mean Turns | Mean Calls | Latency (s/case) | Tokens | Top Failure Tags |",
+            "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
         ]
         for run in runs:
             m = run["metrics"]
@@ -1075,12 +1118,16 @@ def render_gate2_markdown_report(runs: list[dict[str, Any]]) -> str:
             top_tags = ", ".join(f"`{k}` ({v})" for k, v in list(tags.items())[:4]) or "—"
             effort = run.get("reasoning_effort")
             model_label = f"`{run['model']}` ({effort})" if effort else f"`{run['model']}`"
+            reg_mode = run.get("regulation_mode", "raw_statute")
             lines.append(
-                f"| {run['provider']} | {model_label} | `{run['suite']}` | {run['max_tool_calls']} | "
+                f"| {run['provider']} | {model_label} | `{run['suite']}` | `{reg_mode}` | "
                 f"**{m['pass_rate'] * 100:.1f}%** ({m['passed_count']}/{m['total_scenarios']}) | "
+                f"{_fmt_opt_pct(m.get('valid_json_rate'))} | "
+                f"{_fmt_opt_pct(m.get('audit_pass_rate_given_valid_json'))} | "
+                f"{m.get('total_schema_retries', 0)} | "
+                f"{_fmt_opt_pct(m.get('compliance_failure_rate'))} | "
                 f"{m['mean_reward']:+.3f} | {m['mean_turns']:.1f} | {m['mean_tool_calls']:.1f} | "
-                f"{m['total_invalid_tool_calls']} | {m['mean_latency_ms']:.0f} | "
-                f"{m['total_tokens']:,} | {top_tags} |"
+                f"{m['mean_latency_ms'] / 1000.0:.1f}s | {m['total_tokens']:,} | {top_tags} |"
             )
         lines.append("")
         return "\n".join(lines)
@@ -1090,8 +1137,8 @@ def render_gate2_markdown_report(runs: list[dict[str, Any]]) -> str:
         lines = [
             "# CosmReg-Gym Gate 2.5 — Lot-Indexed QMS Frontier Leaderboard",
             "",
-            "| Provider | Model | Max Turns | Pass Rate | Mean Reward | Multi-Lot BOM | Trans. Date | Sec. Cond | Hard Abst. | Mean Turns | Mean Calls | Invalid | Latency (ms) | Tokens | Top Failure Tags |",
-            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+            "| Provider | Model | Max Turns | Overall Pass Rate | Valid-JSON Rate | Audit Pass (Given Valid JSON) | Schema Retries | Compliance Failure Rate | Mean Reward | Multi-Lot BOM | Trans. Date | Sec. Cond | Hard Abst. | Mean Turns | Mean Calls | Invalid | Latency (ms) | Tokens | Top Failure Tags |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
         ]
         for run in runs:
             m = run["metrics"]
@@ -1107,6 +1154,10 @@ def render_gate2_markdown_report(runs: list[dict[str, Any]]) -> str:
             lines.append(
                 f"| {run['provider']} | {model_label} | {run['max_turns']} | "
                 f"**{m['pass_rate'] * 100:.1f}%** ({m['passed_count']}/{m['total_scenarios']}) | "
+                f"{_fmt_opt_pct(m.get('valid_json_rate'))} | "
+                f"{_fmt_opt_pct(m.get('audit_pass_rate_given_valid_json'))} | "
+                f"{m.get('total_schema_retries', 0)} | "
+                f"{_fmt_opt_pct(m.get('compliance_failure_rate'))} | "
                 f"{m['mean_reward']:+.3f} | {_g25('A_MultiLotBOM')} | {_g25('B_TransitionDate')} | "
                 f"{_g25('C_SecondaryCond')} | {_g25('D_HardAbstention')} | {m['mean_turns']:.1f} | "
                 f"{m['mean_tool_calls']:.1f} | {m['total_invalid_tool_calls']} | "
@@ -1118,8 +1169,8 @@ def render_gate2_markdown_report(runs: list[dict[str, Any]]) -> str:
     lines = [
         "# CosmReg-Gym Gate 2 — Stateful Multi-Turn QMS Leaderboard",
         "",
-        "| Provider | Model | Max Turns | Pass Rate | Mean Reward | Group A (Math) | Group B (Rev) | Group C (Abst) | Mean Turns | Invalid Tools | Latency (ms) | Tokens | Top Failure Tags |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+        "| Provider | Model | Max Turns | Overall Pass Rate | Valid-JSON Rate | Audit Pass (Given Valid JSON) | Schema Retries | Compliance Failure Rate | Mean Reward | Group A (Math) | Group B (Rev) | Group C (Abst) | Mean Turns | Invalid Tools | Latency (ms) | Tokens | Top Failure Tags |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for run in runs:
         m = run["metrics"]
@@ -1135,6 +1186,10 @@ def render_gate2_markdown_report(runs: list[dict[str, Any]]) -> str:
         lines.append(
             f"| {run['provider']} | {model_label} | {run['max_turns']} | "
             f"**{m['pass_rate'] * 100:.1f}%** ({m['passed_count']}/{m['total_scenarios']}) | "
+            f"{_fmt_opt_pct(m.get('valid_json_rate'))} | "
+            f"{_fmt_opt_pct(m.get('audit_pass_rate_given_valid_json'))} | "
+            f"{m.get('total_schema_retries', 0)} | "
+            f"{_fmt_opt_pct(m.get('compliance_failure_rate'))} | "
             f"{m['mean_reward']:+.3f} | {_g('A_MultiHopMath')} | {_g('B_CrossLotRev')} | "
             f"{_g('C_AbstentionTrap')} | {m['mean_turns']:.1f} | {m['total_invalid_tool_calls']} | "
             f"{m['mean_latency_ms']:.0f} | {m['total_tokens']:,} | {top_tags} |"
@@ -1152,6 +1207,8 @@ def evaluate_gate2_model(
     rule_engine: RuleEngine | None = None,
     max_turns: int | None = None,
     max_tool_calls: int | None = None,
+    regulation_mode: RegulationMode = "raw_statute",
+    max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
     reasoning_effort: ReasoningEffort | None = None,
     concurrency: int = 1,
     out_dir: Path | None = None,
@@ -1238,8 +1295,10 @@ def evaluate_gate2_model(
                 gate2_mode=True,
                 enable_text_search=True,
                 workspace_difficulty=ws_diff,  # type: ignore[arg-type]
+                regulation_mode=regulation_mode,
                 max_turns=eff_max_turns,
                 max_tool_calls=eff_max_calls,
+                max_schema_retries=max_schema_retries,
             )
         elif is_g3:
             env = CosmRegEnv(
@@ -1248,8 +1307,10 @@ def evaluate_gate2_model(
                 gate2_mode=True,
                 enable_text_search=True,
                 workspace_difficulty="auto",
+                regulation_mode=regulation_mode,
                 max_turns=eff_max_turns,
                 max_tool_calls=eff_max_calls,
+                max_schema_retries=max_schema_retries,
             )
         elif is_g25:
             env = build_gate2_5_env(
@@ -1257,6 +1318,8 @@ def evaluate_gate2_model(
                 rule_engine=engine,
                 max_turns=eff_max_turns,
                 max_tool_calls=eff_max_calls,
+                regulation_mode=regulation_mode,
+                max_schema_retries=max_schema_retries,
             )
         else:
             env = build_gate2_env(
@@ -1264,6 +1327,8 @@ def evaluate_gate2_model(
                 rule_engine=engine,
                 max_turns=eff_max_turns,
                 max_tool_calls=eff_max_calls,
+                regulation_mode=regulation_mode,
+                max_schema_retries=max_schema_retries,
             )
         harness = MultiTurnHarness(
             provider=provider,
@@ -1293,6 +1358,8 @@ def evaluate_gate2_model(
         "provider": provider,
         "model": model,
         "reasoning_effort": reasoning_effort,
+        "regulation_mode": regulation_mode,
+        "max_schema_retries": max_schema_retries,
         "max_turns": eff_max_turns,
         "max_tool_calls": eff_max_calls,
         "metrics": _compute_gate2_metrics(records),

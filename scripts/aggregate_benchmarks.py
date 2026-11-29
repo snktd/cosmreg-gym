@@ -309,22 +309,43 @@ def _parse_iso_utc(ts: str) -> datetime:
     return datetime.fromisoformat(ts).astimezone(UTC)
 
 
-def build_summary(trajectories_dir: Path) -> dict[str, Any]:
+def build_summary(
+    trajectories_dir: Path,
+    *,
+    format_version: str = "auto",
+) -> dict[str, Any]:
     """Deterministically build `summary.json` directly from trajectory JSON files."""
     traj_files = sorted(trajectories_dir.glob("*.json"))
     if not traj_files:
         raise FileNotFoundError(f"No trajectory JSON files found in {trajectories_dir}")
 
+    loaded_runs: list[tuple[Path, dict[str, Any]]] = [
+        (path, json.loads(path.read_text(encoding="utf-8"))) for path in traj_files
+    ]
+    if format_version == "auto":
+        use_v02 = any(
+            ("regulation_mode" in run or "max_schema_retries" in run)
+            for _, run in loaded_runs
+        )
+    elif format_version == "v0.2":
+        use_v02 = True
+    elif format_version == "v0.1":
+        use_v02 = False
+    else:
+        raise ValueError(f"Unsupported format_version: {format_version!r}")
+
+    schema_tag = FailureTag.SCHEMA_VALIDATION_ERROR.value
     models_entries: list[dict[str, Any]] = []
     timestamps: list[datetime] = []
+    suites_seen: set[str] = set()
 
-    for path in traj_files:
-        run = json.loads(path.read_text(encoding="utf-8"))
+    for path, run in loaded_runs:
         provider = str(run["provider"])
         model = str(run["model"])
         reasoning_effort = run.get("reasoning_effort")
         ts_raw = str(run["timestamp_utc"])
         timestamps.append(_parse_iso_utc(ts_raw))
+        suites_seen.add(str(run.get("suite", "v0_1_public")))
 
         scenarios_out: list[dict[str, Any]] = []
         tag_counts: Counter[str] = Counter()
@@ -333,6 +354,9 @@ def build_summary(trajectories_dir: Path) -> dict[str, Any]:
 
         total_tokens = 0
         total_invalid_calls = 0
+        total_schema_retries = 0
+        valid_json_count = 0
+        compliance_failure_count = 0
 
         for s in run["scenarios"]:
             sid = str(s["scenario_id"])
@@ -355,26 +379,42 @@ def build_summary(trajectories_dir: Path) -> dict[str, Any]:
                     f"Inconsistent tool_calls={tool_calls} on non-empty tool_history ({provider}/{model} {sid})"
                 )
 
+            schema_retries = int(tm.get("schema_retries", 0))
+            is_valid_json = bool(tm.get("submitted", True)) and schema_tag not in failure_tags
+            if is_valid_json:
+                valid_json_count += 1
+                if not passed:
+                    compliance_failure_count += 1
+
             for tag in failure_tags:
                 tag_counts[str(tag)] += 1
 
             total_tokens += int((s.get("usage") or {}).get("total_tokens", 0))
             total_invalid_calls += int(tm.get("invalid_tool_calls", 0))
+            total_schema_retries += schema_retries
 
-            row = {
+            math_acc = (
+                round(float(sub["math_accuracy"]), 4)
+                if sub.get("math_accuracy") is not None
+                else None
+            )
+            row: dict[str, Any] = {
                 "scenario_id": sid,
                 "split": split,
                 "passed": passed,
                 "reward": round(float(v["reward"]), 4),
                 "safety_recall": round(float(sub["safety_recall"]), 4),
                 "precision": round(float(sub["precision"]), 4),
-                "math_accuracy": round(float(sub["math_accuracy"]), 4),
+                "math_accuracy": math_acc,
                 "citation_accuracy": round(float(sub["citation_accuracy"]), 4),
                 "turns_used": int(tm["turns_used"]),
                 "tool_calls": tool_calls,
                 "latency_ms": round(float(s.get("latency_ms", 0.0)), 1),
                 "failure_tags": failure_tags,
             }
+            if use_v02:
+                row["valid_json"] = is_valid_json
+                row["schema_retries"] = schema_retries
             scenarios_out.append(row)
             if split == "curated_lot_qms":
                 curated_rows.append(row)
@@ -401,50 +441,74 @@ def build_summary(trajectories_dir: Path) -> dict[str, Any]:
             for tag, count in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
         ]
 
-        models_entries.append(
+        metrics_dict: dict[str, Any] = {
+            "total_scenarios": n,
+            "passed_count": passed_count,
+            "pass_rate": round(passed_count / n, 4),
+        }
+        if use_v02:
+            metrics_dict.update(
+                {
+                    "valid_json_count": valid_json_count,
+                    "valid_json_rate": round(valid_json_count / n, 4),
+                    "format_failure_count": n - valid_json_count,
+                    "format_failure_rate": round((n - valid_json_count) / n, 4),
+                    "audit_pass_rate_given_valid_json": (
+                        round(passed_count / valid_json_count, 4) if valid_json_count > 0 else None
+                    ),
+                    "total_schema_retries": total_schema_retries,
+                    "mean_schema_retries": round(total_schema_retries / n, 2),
+                    "compliance_failure_count": compliance_failure_count,
+                    "compliance_failure_rate": round(compliance_failure_count / n, 4),
+                }
+            )
+        metrics_dict.update(
             {
-                "tier": _resolve_tier(provider, model),
-                "provider": provider,
-                "model": model,
-                "display_model": _display_model(model, reasoning_effort),
-                "reasoning_effort": reasoning_effort,
-                "timestamp_utc": ts_raw,
-                "trajectory_file": f"trajectories/{path.name}",
-                "max_turns": int(run["max_turns"]),
-                "max_tool_calls": int(run["max_tool_calls"]),
-                "metrics": {
-                    "total_scenarios": n,
-                    "passed_count": passed_count,
-                    "pass_rate": round(passed_count / n, 4),
-                    "curated_lot_qms_passed": curated_passed,
-                    "curated_lot_qms_count": len(curated_rows),
-                    "curated_lot_qms_pass_rate": round(curated_passed / len(curated_rows), 4)
-                    if curated_rows
-                    else 0.0,
-                    "curated_lot_qms_mean_reward": round(
-                        sum(r["reward"] for r in curated_rows) / len(curated_rows), 4
-                    )
-                    if curated_rows
-                    else 0.0,
-                    "ood_20_passed": ood_passed,
-                    "ood_20_count": len(ood_rows),
-                    "ood_20_pass_rate": round(ood_passed / len(ood_rows), 4) if ood_rows else 0.0,
-                    "ood_20_mean_reward": round(
-                        sum(r["reward"] for r in ood_rows) / len(ood_rows), 4
-                    )
-                    if ood_rows
-                    else 0.0,
-                    "mean_reward": mean_reward,
-                    "mean_turns": mean_turns,
-                    "mean_tool_calls": mean_tool_calls,
-                    "total_invalid_tool_calls": total_invalid_calls,
-                    "mean_latency_s": mean_latency_s,
-                    "total_tokens": total_tokens,
-                    "top_failure_tags": top_failure_tags,
-                },
-                "scenarios": scenarios_out,
+                "curated_lot_qms_passed": curated_passed,
+                "curated_lot_qms_count": len(curated_rows),
+                "curated_lot_qms_pass_rate": round(curated_passed / len(curated_rows), 4)
+                if curated_rows
+                else 0.0,
+                "curated_lot_qms_mean_reward": round(
+                    sum(r["reward"] for r in curated_rows) / len(curated_rows), 4
+                )
+                if curated_rows
+                else 0.0,
+                "ood_20_passed": ood_passed,
+                "ood_20_count": len(ood_rows),
+                "ood_20_pass_rate": round(ood_passed / len(ood_rows), 4) if ood_rows else 0.0,
+                "ood_20_mean_reward": round(
+                    sum(r["reward"] for r in ood_rows) / len(ood_rows), 4
+                )
+                if ood_rows
+                else 0.0,
+                "mean_reward": mean_reward,
+                "mean_turns": mean_turns,
+                "mean_tool_calls": mean_tool_calls,
+                "total_invalid_tool_calls": total_invalid_calls,
+                "mean_latency_s": mean_latency_s,
+                "total_tokens": total_tokens,
+                "top_failure_tags": top_failure_tags,
             }
         )
+
+        entry: dict[str, Any] = {
+            "tier": _resolve_tier(provider, model),
+            "provider": provider,
+            "model": model,
+            "display_model": _display_model(model, reasoning_effort),
+            "reasoning_effort": reasoning_effort,
+            "timestamp_utc": ts_raw,
+            "trajectory_file": f"trajectories/{path.name}",
+            "max_turns": int(run["max_turns"]),
+            "max_tool_calls": int(run["max_tool_calls"]),
+        }
+        if use_v02:
+            entry["regulation_mode"] = run.get("regulation_mode", "raw_statute")
+            entry["max_schema_retries"] = int(run.get("max_schema_retries", 0))
+        entry["metrics"] = metrics_dict
+        entry["scenarios"] = scenarios_out
+        models_entries.append(entry)
 
     tier_rank = {name: idx for idx, name in enumerate(_TIER_ORDER)}
     models_entries.sort(
@@ -459,6 +523,33 @@ def build_summary(trajectories_dir: Path) -> dict[str, Any]:
 
     # Deterministic timestamp derived strictly from trajectory files for byte-for-byte reproducibility
     latest_ts = max(timestamps).strftime("%Y-%m-%dT%H:%M:%SZ")
+    suite_name = next(iter(suites_seen)) if len(suites_seen) == 1 else "mixed"
+
+    if use_v02:
+        sample_model = models_entries[0]
+        return {
+            "benchmark": "CosmReg-Gym",
+            "release_version": "0.2.0",
+            "suite": suite_name,
+            "regulation_mode": sample_model.get("regulation_mode", "raw_statute"),
+            "max_schema_retries": sample_model.get("max_schema_retries", 1),
+            "suite_composition": {
+                "total_episodes": sample_model["metrics"]["total_scenarios"],
+                "tools": [
+                    "list_qms_documents",
+                    "read_document",
+                    "search_qms_text",
+                    "search_supplier_catalog",
+                    "lookup_regulation",
+                    "submit_audit",
+                ],
+                "max_turns": sample_model["max_turns"],
+                "max_tool_calls": sample_model["max_tool_calls"],
+            },
+            "snapshot_date": SNAPSHOT_DATE,
+            "generated_utc": latest_ts,
+            "models": models_entries,
+        }
 
     return {
         "benchmark": "CosmReg-Gym",
@@ -490,6 +581,10 @@ def _fmt_pct_count(passed: int, total: int, *, bold: bool = False) -> str:
     return f"**{pct}** ({passed}/{total})" if bold else f"{pct} ({passed}/{total})"
 
 
+def _fmt_opt_pct(val: float | None) -> str:
+    return f"{val * 100:.1f}%" if val is not None else "—"
+
+
 def _fmt_reward(val: float) -> str:
     return f"**{val:+.3f}**"
 
@@ -507,8 +602,54 @@ def _fmt_tags(tags: list[dict[str, Any]]) -> str:
 
 
 def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
-    """Render `benchmarks/v0.1/leaderboard.md` deterministically from `summary`."""
-    lines: list[str] = [
+    """Render `leaderboard.md` deterministically from `summary` (v0.1 frozen or v0.2 split-metric)."""
+    is_v02 = str(summary.get("release_version", "")).startswith("0.2")
+    if is_v02:
+        total_ep = summary["suite_composition"]["total_episodes"]
+        reg_mode = summary.get("regulation_mode", "raw_statute")
+        retries = summary.get("max_schema_retries", 1)
+        lines: list[str] = [
+            f"# CosmReg-Gym v0.2 — Benchmark Leaderboard ({summary['snapshot_date']})",
+            "",
+            f"- **Suite:** `{summary['suite']}` ({total_ep} episodes) | **Regulation Mode:** `{reg_mode}` | **Max Schema Retries:** `{retries}` (`-0.10` penalty/retry)",
+            f"- **Budgets:** `--max-turns {summary['suite_composition']['max_turns']}`, `--max-tool-calls {summary['suite_composition']['max_tool_calls']}`, deterministic verifier reward in `[-1.0, +1.0]`.",
+            "",
+        ]
+
+        tiers_present: list[str] = []
+        for m in summary["models"]:
+            if m["tier"] not in tiers_present:
+                tiers_present.append(m["tier"])
+
+        for tier in tiers_present:
+            lines.append(f"## {tier}")
+            lines.append("")
+            lines.append(
+                "| Provider | Model | Overall Pass Rate | Valid-JSON Rate | Audit Pass Rate (Given Valid JSON) | Schema Retries | Compliance Failure Rate | Mean Reward | Mean Turns | Mean Calls | Latency (s/case) | Total Tokens | Top Failure Tags |"
+            )
+            lines.append("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+            for m in summary["models"]:
+                if m["tier"] != tier:
+                    continue
+                met = m["metrics"]
+                lines.append(
+                    f"| `{m['provider']}` | `{m['display_model']}` "
+                    f"| {_fmt_pct_count(met['passed_count'], met['total_scenarios'], bold=True)} "
+                    f"| {_fmt_opt_pct(met.get('valid_json_rate'))} "
+                    f"| {_fmt_opt_pct(met.get('audit_pass_rate_given_valid_json'))} "
+                    f"| {met.get('total_schema_retries', 0)} "
+                    f"| {_fmt_opt_pct(met.get('compliance_failure_rate'))} "
+                    f"| {_fmt_reward(met['mean_reward'])} "
+                    f"| {met['mean_turns']:.1f} "
+                    f"| {met['mean_tool_calls']:.1f} "
+                    f"| {met['mean_latency_s']:.1f}s "
+                    f"| {_fmt_tokens(met['total_tokens'], m['provider'])} "
+                    f"| {_fmt_tags(met['top_failure_tags'])} |"
+                )
+            lines.append("")
+        return "\n".join(lines)
+
+    lines = [
         f"# CosmReg-Gym v0.1 — Frozen Public Leaderboard ({summary['snapshot_date']})",
         "",
         "All models are evaluated identically on the frozen 30-episode **`v0_1_public`** suite:",
@@ -519,7 +660,7 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
         "",
     ]
 
-    tiers_present: list[str] = []
+    tiers_present = []
     for m in summary["models"]:
         if m["tier"] not in tiers_present:
             tiers_present.append(m["tier"])
@@ -573,9 +714,14 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def aggregate_to_dir(trajectories_dir: Path, out_dir: Path) -> tuple[Path, Path, dict[str, Any]]:
+def aggregate_to_dir(
+    trajectories_dir: Path,
+    out_dir: Path,
+    *,
+    format_version: str = "auto",
+) -> tuple[Path, Path, dict[str, Any]]:
     """Build and write `summary.json` and `leaderboard.md` from `trajectories_dir`."""
-    summary = build_summary(trajectories_dir)
+    summary = build_summary(trajectories_dir, format_version=format_version)
     out_dir.mkdir(parents=True, exist_ok=True)
     summary_path = out_dir / "summary.json"
     leaderboard_path = out_dir / "leaderboard.md"
@@ -593,7 +739,7 @@ def aggregate_to_dir(trajectories_dir: Path, out_dir: Path) -> tuple[Path, Path,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Export secret-redacted v0_1_public trajectories and deterministically aggregate summary.json & leaderboard.md."
+        description="Export secret-redacted benchmark trajectories and deterministically aggregate summary.json & leaderboard.md."
     )
     parser.add_argument(
         "--trajectories-dir",
@@ -612,6 +758,12 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="Optional raw run results directory (e.g. results/v0_1_public) to sanitize, offline-rescore, and export into --trajectories-dir before aggregating.",
+    )
+    parser.add_argument(
+        "--format-version",
+        choices=["auto", "v0.1", "v0.2"],
+        default="auto",
+        help="Output schema/leaderboard format: 'auto' (v0.2 when regulation_mode/max_schema_retries present, else frozen v0.1), 'v0.1', or 'v0.2'.",
     )
     parser.add_argument(
         "--no-strict-v011-parity",
@@ -636,7 +788,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"{d['old_tags']} -> {d['new_tags']}"
             )
 
-    summary_path, leaderboard_path, summary = aggregate_to_dir(args.trajectories_dir, args.out_dir)
+    summary_path, leaderboard_path, summary = aggregate_to_dir(
+        args.trajectories_dir,
+        args.out_dir,
+        format_version=args.format_version,
+    )
     print(
         f"Wrote {summary_path} and {leaderboard_path} "
         f"({len(summary['models'])} models, release v{summary['release_version']})."

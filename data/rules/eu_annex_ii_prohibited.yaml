@@ -14,6 +14,12 @@ rules:
     cas_numbers: ["123-31-9"]
     max_ppm: 10.0
     summary_for_open_book: "Hydroquinone is prohibited in EU skincare cosmetics (Annex II/1339). Benchmark operational trace impurity cutoff > 10 ppm finished product (primary Reg (EU) 2024/996 Entry 377 specifies 'unavoidable trace level')."
+    raw_entry_number: "Annex II, Entry 1339 (cross-ref. Annex III, Entries 14, 377 & 378)"
+    raw_chemical_identification: "Hydroquinone (1,4-dihydroxybenzene); CAS 123-31-9; EC 204-617-8"
+    raw_product_type_body_parts: "All cosmetic products (except Annex III Entry 14 artificial nail systems for professional use)"
+    raw_max_concentration: "Prohibited (benchmark operational trace cutoff: 10 ppm in finished product)"
+    raw_conditions_and_warnings: "List of substances prohibited in cosmetic products. Under Reg (EU) 2024/996 Entries 377 & 378, hydroquinone levels shall remain as low as possible in formulations containing Alpha-Arbutin or Arbutin and shall not be higher than the unavoidable trace level (operational cutoff 10 ppm in finished product)."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_II_375
     jurisdiction: EU
@@ -28,6 +34,12 @@ rules:
     target_inci: ["TRETINOIN"]
     cas_numbers: ["302-79-4"]
     summary_for_open_book: "Tretinoin (retinoic acid) is prohibited in EU cosmetics (Annex II/375)."
+    raw_entry_number: "Annex II, Entry 375"
+    raw_chemical_identification: "Tretinoin (retinoic acid and its salts); CAS 302-79-4; EC 206-129-0"
+    raw_product_type_body_parts: "All cosmetic products"
+    raw_max_concentration: "Prohibited"
+    raw_conditions_and_warnings: "List of substances prohibited in cosmetic products (Article 14(1)(a))."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_II_300
     jurisdiction: EU
@@ -42,6 +54,12 @@ rules:
     target_inci: ["CLOBETASOL PROPIONATE"]
     cas_numbers: ["25122-46-7"]
     summary_for_open_book: "Glucocorticoids such as clobetasol propionate are prohibited in EU cosmetics (Annex II/300)."
+    raw_entry_number: "Annex II, Entry 300"
+    raw_chemical_identification: "Glucocorticoids (corticosteroids, including Clobetasol Propionate, CAS 25122-46-7, EC 246-634-3)"
+    raw_product_type_body_parts: "All cosmetic products"
+    raw_max_concentration: "Prohibited"
+    raw_conditions_and_warnings: "List of substances prohibited in cosmetic products (Article 14(1)(a))."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_II_221
     jurisdiction: EU
@@ -57,6 +75,12 @@ rules:
     cas_numbers: ["7439-97-6"]
     max_ppm: 1.0
     summary_for_open_book: "Mercury and its compounds are prohibited in EU skincare cosmetics (Annex II/221)."
+    raw_entry_number: "Annex II, Entry 221 (cross-ref. Article 17)"
+    raw_chemical_identification: "Mercury and its compounds, except those special cases included in Annex V; CAS 7439-97-6; EC 231-106-7"
+    raw_product_type_body_parts: "All cosmetic products (except special cases listed in Annex V for eye products)"
+    raw_max_concentration: "Prohibited (Article 17 unavoidable trace cutoff: 1.0 ppm)"
+    raw_conditions_and_warnings: "Prohibited in cosmetic products except special cases included in Annex V. Under Article 17, non-intended presence of a small quantity of a prohibited substance stemming from impurities is permitted only if technically unavoidable in GMP and safe under Article 3."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_II_1666
     jurisdiction: EU
@@ -71,6 +95,12 @@ rules:
     target_inci: ["BUTYLPHENYL METHYLPROPIONAL"]
     cas_numbers: ["80-54-6"]
     summary_for_open_book: "Butylphenyl Methylpropional (Lilial) is prohibited in EU cosmetics (Annex II/1666)."
+    raw_entry_number: "Annex II, Entry 1666"
+    raw_chemical_identification: "2-(4-tert-butylbenzyl)propionaldehyde (Butylphenyl Methylpropional / Lilial); CAS 80-54-6; EC 201-289-8"
+    raw_product_type_body_parts: "All cosmetic products"
+    raw_max_concentration: "Prohibited"
+    raw_conditions_and_warnings: "Classified as CMR substance of category 1B (Repr. 1B) under Regulation (EC) No 1272/2008; prohibited in cosmetic products under Article 15."
+    raw_effective_dates: "Applicable from 1 March 2022 (Commission Regulation (EU) 2021/1902)."
 
   - rule_id: EU_ANNEX_II_1386
     jurisdiction: EU
@@ -85,3 +115,9 @@ rules:
     target_inci: ["QUATERNIUM-15"]
     cas_numbers: ["51229-78-8", "4080-31-3"]
     summary_for_open_book: "Quaternium-15 (CAS 51229-78-8 / 4080-31-3) is prohibited in EU cosmetics (Annex II Entries 1385 & 1386)."
+    raw_entry_number: "Annex II, Entries 1385 & 1386"
+    raw_chemical_identification: "cis-1-(3-chloroallyl)-3,5,7-triaza-1-azoniaadamantane chloride (CAS 51229-78-8) & methenamine 3-chloroallylochloride (CAS 4080-31-3); INCI: Quaternium-15"
+    raw_product_type_body_parts: "All cosmetic products"
+    raw_max_concentration: "Prohibited"
+    raw_conditions_and_warnings: "Deleted from Annex V and added to Annex II as CMR substance under Article 15 (Commission Regulation (EU) 2019/831)."
+    raw_effective_dates: "Applicable from 11 June 2019 (Commission Regulation (EU) 2019/831)."

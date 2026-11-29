@@ -14,6 +14,12 @@ rules:
     cas_numbers: ["122-99-6"]
     default_max_pct: 1.0
     summary_for_open_book: "Phenoxyethanol (EU Annex V/29): max 1.0% w/w cumulative in finished product."
+    raw_entry_number: "Annex V, Entry 29"
+    raw_chemical_identification: "2-Phenoxyethanol; INCI: Phenoxyethanol; CAS 122-99-6; EC 204-589-7"
+    raw_product_type_body_parts: "All cosmetic products"
+    raw_max_concentration: "1.0%"
+    raw_conditions_and_warnings: "None."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_V_57
     jurisdiction: EU
@@ -33,6 +39,12 @@ rules:
       rinse_off_hair: 0.0015
     allowed_product_types: ["rinse_off_face", "rinse_off_body", "rinse_off_hair"]
     summary_for_open_book: "Methylisothiazolinone (EU Annex V/57): prohibited in leave-on products; max 0.0015% (15 ppm) in rinse-off products."
+    raw_entry_number: "Annex V, Entry 57"
+    raw_chemical_identification: "2-Methyl-2H-isothiazol-3-one; INCI: Methylisothiazolinone; CAS 2682-20-4; EC 220-239-6"
+    raw_product_type_body_parts: "Rinse-off products"
+    raw_max_concentration: "0.0015%"
+    raw_conditions_and_warnings: "Permitted as a preservative only in the product types listed in Column (f)."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_V_1
     jurisdiction: EU
@@ -59,6 +71,12 @@ rules:
       rinse_off_hair: 2.5
     default_max_pct: 0.5
     summary_for_open_book: "Benzoic Acid / Sodium Benzoate (EU Annex V/1): max 0.5% in leave-on, 2.5% in rinse-off as acid equivalent (Sodium Benzoate * 0.8475)."
+    raw_entry_number: "Annex V, Entry 1"
+    raw_chemical_identification: "Benzoic acid (CAS 65-85-0; EC 200-618-2) and Sodium benzoate (CAS 532-32-1; EC 208-534-8)"
+    raw_product_type_body_parts: "(a) Rinse-off products, except oral products; (b) Oral products; (c) Leave-on products"
+    raw_max_concentration: "(a) 2.5% (acid); (b) 1.7% (acid); (c) 0.5% (acid)"
+    raw_conditions_and_warnings: "Maximum concentration expressed as benzoic acid."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_V_12A
     jurisdiction: EU
@@ -74,6 +92,12 @@ rules:
     cas_numbers: ["94-13-3", "94-26-8"]
     default_max_pct: 0.14
     summary_for_open_book: "Propylparaben + Butylparaben (EU Annex V/12a): combined sum <= 0.14% as 4-hydroxybenzoic acid equivalent (Propyl * 0.7665 + Butyl * 0.7111)."
+    raw_entry_number: "Annex V, Entry 12a"
+    raw_chemical_identification: "Butyl 4-hydroxybenzoate and its salts (Butylparaben, CAS 94-26-8, EC 202-318-7); Propyl 4-hydroxybenzoate and its salts (Propylparaben, CAS 94-13-3, EC 202-307-7)"
+    raw_product_type_body_parts: "All cosmetic products (except leave-on products designed for application on the nappy area of children under 3 years of age)"
+    raw_max_concentration: "0.14% (as acid) for the sum of the individual concentrations; 0.8% (as acid) for mixtures of substances mentioned in entry 12 and entry 12a, where the sum of the individual concentrations of butyl- and propylparaben and their salts does not exceed 0.14%"
+    raw_conditions_and_warnings: "Not to be used in leave-on products designed for application on the nappy area of children under 3 years of age. For leave-on products designed for children under 3 years of age: 'Do not use on the nappy area'. Concentrations expressed as 4-hydroxybenzoic acid."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_V_33
     jurisdiction: EU
@@ -89,6 +113,12 @@ rules:
     cas_numbers: ["6440-58-0"]
     default_max_pct: 0.6
     summary_for_open_book: "DMDM Hydantoin (EU Annex V/33): max 0.6% w/w."
+    raw_entry_number: "Annex V, Entry 33"
+    raw_chemical_identification: "1,3-Bis(hydroxymethyl)-5,5-dimethylimidazolidine-2,4-dione; INCI: DMDM Hydantoin; CAS 6440-58-0; EC 229-222-8"
+    raw_product_type_body_parts: "All cosmetic products"
+    raw_max_concentration: "0.6%"
+    raw_conditions_and_warnings: "Subject to Annex V Preamble point 2 labeling condition for formaldehyde-releasing substances."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_V_PREAMBLE_HCHO
     jurisdiction: EU
@@ -107,3 +137,9 @@ rules:
     making_available_effective_date: "2026-08-01"
     legacy_trigger_ppm: 500.0
     summary_for_open_book: "EU Annex V Preamble (Reg 2022/1181): products containing formaldehyde-releasing preservatives with total released formaldehyde > 10 ppm (0.001%) must label 'releases formaldehyde' (target: PRODUCT_LEVEL; placing on market after 2024-07-31, making available after 2026-07-31; legacy threshold 500 ppm)."
+    raw_entry_number: "Annex V, Preamble, Point 2"
+    raw_chemical_identification: "Finished products containing substances listed in Annex V that release formaldehyde (including DMDM Hydantoin, CAS 6440-58-0)"
+    raw_product_type_body_parts: "All finished cosmetic products containing formaldehyde-releasing Annex V preservatives"
+    raw_max_concentration: "Labeling threshold: total concentration of formaldehyde released in the finished product exceeds 0.001% (10 ppm), irrespective of whether the finished product contains one or more substances releasing formaldehyde (prior to Reg (EU) 2022/1181 transitional deadlines: 0.05% / 500 ppm)"
+    raw_conditions_and_warnings: "All finished products containing substances that are listed in this Annex and which release formaldehyde shall be labelled with the warning 'releases formaldehyde' where the total concentration of formaldehyde released in the finished product exceeds 0.001% (10 ppm)."
+    raw_effective_dates: "All finished products containing substances referred to in the first subparagraph which comply with Regulation (EC) No 1223/2009 as applicable on 30 July 2022 may be placed on the Union market until 31 July 2024 (new 0.001% threshold applies from 1 August 2024) and be made available on the Union market until 31 July 2026 (new threshold applies from 1 August 2026)."

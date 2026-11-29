@@ -15,12 +15,12 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from cosmreg.env import CosmRegEnv
+from cosmreg.env import DEFAULT_MAX_SCHEMA_RETRIES, CosmRegEnv
 from cosmreg.generator.config import GeneratorDifficulty, SplitName, get_difficulty_preset
 from cosmreg.generator.engine import CosmRegScenarioGenerator
 from cosmreg.generator.splits import EpisodePlan, SplitManager
 from cosmreg.rules.engine import RuleEngine
-from cosmreg.schemas import Scenario, VerificationResult
+from cosmreg.schemas import RegulationMode, Scenario, VerificationResult
 
 
 @dataclass
@@ -56,9 +56,11 @@ class CosmRegVerifiersRubric:
                 "math_accuracy": 0.0,
                 "citation_accuracy": 0.0,
                 "market_verdict_accuracy": 0.0,
+                "schema_retries": 0,
                 "failure_tags": ["max_turns_exceeded"],
             }
         ss = verification.sub_scores
+        tm = verification.trajectory_metrics
         return {
             "reward": verification.reward,
             "passed": verification.passed,
@@ -67,6 +69,7 @@ class CosmRegVerifiersRubric:
             "math_accuracy": ss.math_accuracy if ss.math_accuracy is not None else 1.0,
             "citation_accuracy": ss.citation_accuracy,
             "market_verdict_accuracy": ss.market_verdict_accuracy,
+            "schema_retries": tm.schema_retries if tm is not None else 0,
             "failure_tags": [t.value for t in verification.failure_tags],
         }
 
@@ -113,6 +116,8 @@ class CosmRegTaskset:
         rule_engine: RuleEngine | None = None,
         max_turns: int | None = None,
         max_tool_calls: int | None = None,
+        regulation_mode: RegulationMode = "raw_statute",
+        max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
     ) -> None:
         self.split: SplitName = split
         self.difficulty: GeneratorDifficulty = difficulty
@@ -122,6 +127,8 @@ class CosmRegTaskset:
         self.max_tool_calls = (
             max_tool_calls if max_tool_calls is not None else self.preset.max_tool_calls
         )
+        self.regulation_mode: RegulationMode = regulation_mode
+        self.max_schema_retries: int = max(0, max_schema_retries)
         self.generator = CosmRegScenarioGenerator(
             rule_engine=self.rule_engine,
             default_difficulty=difficulty,
@@ -148,10 +155,12 @@ class CosmRegTaskset:
             gate2_mode=True,
             enable_text_search=preset.enable_text_search,
             workspace_difficulty="auto",
+            regulation_mode=self.regulation_mode,
             max_turns=self.max_turns if eff_diff == self.difficulty else preset.max_turns,
             max_tool_calls=(
                 self.max_tool_calls if eff_diff == self.difficulty else preset.max_tool_calls
             ),
+            max_schema_retries=self.max_schema_retries,
         )
         obs, _ = env.reset(scenario_id=scenario.scenario_id)
         return EpisodeRolloutState(
@@ -188,6 +197,8 @@ class CosmRegTaskset:
                         "seed": seed,
                         "split": self.split,
                         "difficulty": self.difficulty,
+                        "regulation_mode": self.regulation_mode,
+                        "max_schema_retries": self.max_schema_retries,
                         "scenario_id": rollout.scenario.scenario_id,
                         "archetype": rollout.plan.archetype,
                         "ood_family": rollout.plan.ood_family,
@@ -259,6 +270,8 @@ def build_verifiers_env(
     start_index: int = 0,
     max_turns: int | None = None,
     max_tool_calls: int | None = None,
+    regulation_mode: RegulationMode = "raw_statute",
+    max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
 ) -> Any:
     """Build a concurrency-safe Prime Intellect ``verifiers.StatefulToolEnv`` (lazy import).
 
@@ -285,6 +298,8 @@ def build_verifiers_env(
         difficulty=difficulty,
         max_turns=max_turns,
         max_tool_calls=max_tool_calls,
+        regulation_mode=regulation_mode,
+        max_schema_retries=max_schema_retries,
     )
     records = taskset.build_rl_records(num_examples, start_index=start_index)
 

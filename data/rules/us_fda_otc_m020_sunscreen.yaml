@@ -20,6 +20,12 @@ rules:
       - "ZINC OXIDE"
       - "TITANIUM DIOXIDE"
     summary_for_open_book: "US FDA OTC M020 § M020.10: only monograph-listed UV filters are permitted in US sunscreens (Ethylhexyl Triazone is NOT approved in the US)."
+    raw_entry_number: "OTC Monograph M020 § M020.10"
+    raw_chemical_identification: "Monograph-listed sunscreen active ingredients: Avobenzone (Butyl Methoxydibenzoylmethane), Octinoxate (Ethylhexyl Methoxycinnamate), Homosalate, Octisalate (Ethylhexyl Salicylate), Octocrylene, Oxybenzone (Benzophenone-3), Zinc Oxide, Titanium Dioxide (and other § M020.10-listed actives)"
+    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_max_concentration: "See individual § M020.10 active concentration limits"
+    raw_conditions_and_warnings: "The active ingredient of the product consists of any of the ingredients listed in § M020.10 within the established concentration limits when used in accordance with § M020.20 (Final Administrative Order OTC000006, pre-2026 baseline). Unlisted UV filters are not generally recognized as safe and effective (GRASE) under M020."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M020_AVOBENZONE
     jurisdiction: US
@@ -35,6 +41,12 @@ rules:
     cas_numbers: ["70356-09-1"]
     max_pct: 3.0
     summary_for_open_book: "US FDA OTC M020 Avobenzone: max 3.0% w/w."
+    raw_entry_number: "OTC Monograph M020 § M020.10(b)"
+    raw_chemical_identification: "Avobenzone (INCI: Butyl Methoxydibenzoylmethane); CAS 70356-09-1"
+    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_max_concentration: "Up to 3 percent"
+    raw_conditions_and_warnings: "Subject to combination restrictions in § M020.20(a)(2)."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M020_OCTINOXATE
     jurisdiction: US
@@ -50,6 +62,12 @@ rules:
     cas_numbers: ["5466-77-3"]
     max_pct: 7.5
     summary_for_open_book: "US FDA OTC M020 Octinoxate: max 7.5% w/w."
+    raw_entry_number: "OTC Monograph M020 § M020.10(i)"
+    raw_chemical_identification: "Octinoxate (INCI: Ethylhexyl Methoxycinnamate); CAS 5466-77-3"
+    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_max_concentration: "Up to 7.5 percent"
+    raw_conditions_and_warnings: "Permitted sunscreen active ingredient under Final Administrative Order OTC000006."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M020_HOMOSALATE
     jurisdiction: US
@@ -65,6 +83,12 @@ rules:
     cas_numbers: ["118-56-9"]
     max_pct: 15.0
     summary_for_open_book: "US FDA OTC M020 Homosalate: max 15.0% w/w."
+    raw_entry_number: "OTC Monograph M020 § M020.10(f)"
+    raw_chemical_identification: "Homosalate; CAS 118-56-9"
+    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_max_concentration: "Up to 15 percent"
+    raw_conditions_and_warnings: "Permitted sunscreen active ingredient under Final Administrative Order OTC000006."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M020_OCTOCRYLENE
     jurisdiction: US
@@ -80,6 +104,12 @@ rules:
     cas_numbers: ["6197-30-4"]
     max_pct: 10.0
     summary_for_open_book: "US FDA OTC M020 Octocrylene: max 10.0% w/w."
+    raw_entry_number: "OTC Monograph M020 § M020.10(k)"
+    raw_chemical_identification: "Octocrylene; CAS 6197-30-4"
+    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_max_concentration: "Up to 10 percent"
+    raw_conditions_and_warnings: "Permitted sunscreen active ingredient under Final Administrative Order OTC000006."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M020_OXYBENZONE
     jurisdiction: US
@@ -95,6 +125,12 @@ rules:
     cas_numbers: ["131-57-7"]
     max_pct: 6.0
     summary_for_open_book: "US FDA OTC M020 Oxybenzone: max 6.0% w/w."
+    raw_entry_number: "OTC Monograph M020 § M020.10(l)"
+    raw_chemical_identification: "Oxybenzone (INCI: Benzophenone-3); CAS 131-57-7"
+    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_max_concentration: "Up to 6 percent"
+    raw_conditions_and_warnings: "Permitted sunscreen active ingredient under Final Administrative Order OTC000006."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M020_ZNO
     jurisdiction: US
@@ -110,6 +146,12 @@ rules:
     cas_numbers: ["1314-13-2"]
     max_pct: 25.0
     summary_for_open_book: "US FDA OTC M020 Zinc Oxide: max 25.0% w/w."
+    raw_entry_number: "OTC Monograph M020 § M020.10(p)"
+    raw_chemical_identification: "Zinc oxide; CAS 1314-13-2"
+    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_max_concentration: "Up to 25 percent"
+    raw_conditions_and_warnings: "Subject to combination restrictions in § M020.20(a)(2)."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M020_TIO2
     jurisdiction: US
@@ -125,6 +167,12 @@ rules:
     cas_numbers: ["13463-67-7"]
     max_pct: 25.0
     summary_for_open_book: "US FDA OTC M020 Titanium Dioxide: max 25.0% w/w."
+    raw_entry_number: "OTC Monograph M020 § M020.10(o)"
+    raw_chemical_identification: "Titanium dioxide; CAS 13463-67-7"
+    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_max_concentration: "Up to 25 percent"
+    raw_conditions_and_warnings: "Subject to combination restrictions in § M020.20(a)(2)."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M020_COMBO
     jurisdiction: US
@@ -141,3 +189,9 @@ rules:
       - ["BUTYL METHOXYDIBENZOYLMETHANE", "TITANIUM DIOXIDE"]
       - ["BUTYL METHOXYDIBENZOYLMETHANE", "ZINC OXIDE"]
     summary_for_open_book: "US FDA OTC M020 § M020.20: Avobenzone cannot be combined with Titanium Dioxide or Zinc Oxide."
+    raw_entry_number: "OTC Monograph M020 § M020.20(a)(2)"
+    raw_chemical_identification: "Avobenzone (Butyl Methoxydibenzoylmethane, CAS 70356-09-1); Titanium dioxide (CAS 13463-67-7); Zinc oxide (CAS 1314-13-2)"
+    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_max_concentration: "N/A (active combination restriction)"
+    raw_conditions_and_warnings: "§ M020.20(a)(2): Avobenzone identified in § M020.10(b) may be combined with one or more of the sunscreen active ingredients identified in § M020.10(c), (e), (f), (i), (j), (k), (l), or (n) (Cinoxate, Dioxybenzone, Homosalate, Octinoxate, Octisalate, Octocrylene, Oxybenzone, Sulisobenzone). Combinations of Avobenzone with Ensulizole, Meradimate, Padimate O, Titanium Dioxide, or Zinc Oxide are not permitted under § M020.20(a)(2)."
+    raw_effective_dates: ""

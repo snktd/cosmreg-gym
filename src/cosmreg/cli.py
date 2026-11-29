@@ -236,6 +236,8 @@ def _cmd_eval_gate2(args: argparse.Namespace) -> int:
                 suite=suite,
                 max_turns=max_turns,
                 max_tool_calls=max_tool_calls,
+                regulation_mode=args.regulation_mode,
+                max_schema_retries=args.max_schema_retries,
                 out_dir=out_dir,
                 generated_count=args.generated_count,
                 difficulty=args.difficulty,
@@ -268,6 +270,8 @@ def _cmd_eval_gate2(args: argparse.Namespace) -> int:
         suite=suite,
         max_turns=max_turns,
         max_tool_calls=max_tool_calls,
+        regulation_mode=args.regulation_mode,
+        max_schema_retries=args.max_schema_retries,
         reasoning_effort=args.reasoning_effort,
         concurrency=args.concurrency,
         out_dir=out_dir,
@@ -283,9 +287,15 @@ def _cmd_eval_gate2(args: argparse.Namespace) -> int:
         if is_g3
         else ("v0.1 Public (30)" if is_v01 else ("Gate 2.5" if is_g25 else "Gate 2"))
     )
+    audit_given_valid = m.get("audit_pass_rate_given_valid_json")
+    audit_valid_str = f"{audit_given_valid * 100:.1f}%" if audit_given_valid is not None else "—"
     print(
-        f"Completed {label} {payload['provider']}/{payload['model']}{effort_str}: "
+        f"Completed {label} [{args.regulation_mode}, retries={args.max_schema_retries}] "
+        f"{payload['provider']}/{payload['model']}{effort_str}: "
         f"pass_rate={m['pass_rate'] * 100:.1f}% ({m['passed_count']}/{m['total_scenarios']}), "
+        f"valid_json={m['valid_json_rate'] * 100:.1f}%, "
+        f"audit_pass|valid={audit_valid_str}, "
+        f"schema_retries={m['total_schema_retries']}, "
         f"mean_reward={m['mean_reward']:+.3f}, mean_turns={m['mean_turns']:.1f}, "
         f"mean_calls={m['mean_tool_calls']:.1f}"
     )
@@ -555,6 +565,18 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Optional starting seed when --generated-count is set (defaults to split start seed)",
+    )
+    p_g2.add_argument(
+        "--regulation-mode",
+        choices=["raw_statute", "open_book_summary"],
+        default="raw_statute",
+        help="Lookup regulation rendering mode: 'raw_statute' (verbatim legal text, default) or 'open_book_summary' (v0.1 legacy)",
+    )
+    p_g2.add_argument(
+        "--max-schema-retries",
+        type=int,
+        default=1,
+        help="Maximum Pydantic validation retries allowed on submit_audit before terminating (default: 1; 0 = strict v0.1 one-shot)",
     )
     p_g2.add_argument("--out-dir", default=None, help="Output directory for JSON/MD reports")
     p_g2.set_defaults(func=_cmd_eval_gate2)

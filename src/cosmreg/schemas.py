@@ -168,6 +168,17 @@ class StatutoryRule(BaseModel):
     legacy_default_max_pct: float | None = None
     legacy_trigger_ppm: float | None = None
     summary_for_open_book: str = ""
+    # Structured raw statutory text fields exposed in `regulation_mode="raw_statute"`
+    # (strictly free of pre-computed stoichiometric multipliers or pre-solved English conclusions)
+    raw_entry_number: str = ""
+    raw_chemical_identification: str = ""
+    raw_product_type_body_parts: str = ""
+    raw_max_concentration: str = ""
+    raw_conditions_and_warnings: str = ""
+    raw_effective_dates: str = ""
+
+
+RegulationMode = Literal["raw_statute", "open_book_summary"]
 
 
 class RuleFile(BaseModel):
@@ -506,6 +517,7 @@ class TrajectoryMetrics(BaseModel):
     max_turns: int = 1
     total_tool_calls: int = 0
     invalid_tool_calls: int = 0
+    schema_retries: int = 0
     docs_read: list[str] = Field(default_factory=list)
     catalog_queries: int = 0
     regulation_lookups: int = 0

@@ -35,3 +35,9 @@ rules:
     leave_on_threshold_pct: 0.001
     rinse_off_threshold_pct: 0.01
     summary_for_open_book: "EU Annex III Allergens (Reg 2023/1545): must disclose allergen INCI on label if cumulative concentration > 0.001% (10 ppm) in leave-on or > 0.01% (100 ppm) in rinse-off."
+    raw_entry_number: "Annex III, Entries 45, 67–92 & Reg (EU) 2023/1545 Fragrance Allergens"
+    raw_chemical_identification: "Limonene (CAS 5989-27-5), Linalool (CAS 78-70-6), Citronellol (CAS 106-22-9), Geraniol (CAS 106-24-1), Eugenol (CAS 97-53-0), Citral (CAS 5392-40-5), Benzyl Alcohol (CAS 100-51-6), Coumarin (CAS 91-64-5), Hexyl Cinnamal (CAS 101-86-0), Hydroxycitronellal (CAS 107-75-5)"
+    raw_product_type_body_parts: "(a) Leave-on products; (b) Rinse-off products"
+    raw_max_concentration: "Labeling threshold (not concentration cap): (a) > 0.001% in leave-on products; (b) > 0.01% in rinse-off products"
+    raw_conditions_and_warnings: "The presence of the substance must be indicated in the list of ingredients referred to in Article 19(1)(g) when its concentration exceeds: 0.001% in leave-on products; 0.01% in rinse-off products."
+    raw_effective_dates: ""

@@ -27,6 +27,12 @@ rules:
     prohibited_age_groups: ["children_under_3"]
     age_exemption_product_types: ["rinse_off_hair"]
     summary_for_open_book: "Salicylic Acid EU Annex III/98: max 3.0% rinse-off hair, 0.5% body lotion/eye/lip, 2.0% other leave-on/rinse-off; prohibited for children < 3 years except shampoos."
+    raw_entry_number: "Annex III, Entry 98"
+    raw_chemical_identification: "Benzoic acid, 2-hydroxy- (Salicylic acid); CAS 69-72-7; EC 200-712-3"
+    raw_product_type_body_parts: "(a) Rinse-off hair products; (b) Other products except body lotion, eye shadow, mascara, eyeliner, lipstick, roll-on deodorant; (c) Body lotion, eye shadow, mascara, eyeliner, lipstick, roll-on deodorant"
+    raw_max_concentration: "(a) 3.0%; (b) 2.0%; (c) 0.5%"
+    raw_conditions_and_warnings: "Not to be used in preparations for children under 3 years of age. Not to be used in applications that may lead to exposure of the end-user's lungs by inhalation. Not to be used in oral products. For purposes other than inhibiting the development of micro-organisms in the product. Warning (solely for products which might be used for children under 3 years of age): 'Not to be used for children under 3 years of age' (except shampoos)."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_III_VITAMIN_A
     jurisdiction: EU
@@ -57,6 +63,12 @@ rules:
     placing_on_market_effective_date: "2025-11-01"
     making_available_effective_date: "2027-05-01"
     summary_for_open_book: "EU Reg 2024/996 Annex III Entry 376 Vitamin A (Retinol + Retinyl Acetate * 0.8720 + Retinyl Palmitate * 0.5458): max 0.05% RE in body lotions, max 0.30% RE in other leave-on and rinse-off products (placing on market from 2025-11-01; making available from 2027-05-01)."
+    raw_entry_number: "Annex III, Entry 376"
+    raw_chemical_identification: "(2E,4E,6E,8E)-3,7-Dimethyl-9-(2,6,6-trimethylcyclohexen-1-yl)nona-2,4,6,8-tetraen-1-ol (Retinol, CAS 68-26-8, EC 200-683-7); Retinyl Acetate (CAS 127-47-9, EC 204-844-2); Retinyl Palmitate (CAS 79-81-2, EC 201-228-5)"
+    raw_product_type_body_parts: "(a) Body lotion; (b) Other leave-on and rinse-off products"
+    raw_max_concentration: "(a) 0.05% Retinol Equivalent (RE); (b) 0.3% Retinol Equivalent (RE)"
+    raw_conditions_and_warnings: "For any cosmetic product containing Retinol, Retinyl Acetate or Retinyl Palmitate the following labelling is obligatory: 'Contains Vitamin A. Consider your daily intake before use.' Maximum concentration expressed as Retinol Equivalent (RE) across all listed Vitamin A compounds."
+    raw_effective_dates: "From 1 November 2025 cosmetic products containing that substance and not complying with the conditions shall not be placed on the Union market. From 1 May 2027 cosmetic products containing that substance and not complying with the conditions shall not be made available on the Union market."
 
   - rule_id: EU_ANNEX_III_VITAMIN_A_LABEL
     jurisdiction: EU
@@ -73,6 +85,12 @@ rules:
     placing_on_market_effective_date: "2025-11-01"
     making_available_effective_date: "2027-05-01"
     summary_for_open_book: "EU Annex III Entry 376 (Reg 2024/996): products containing Retinol, Retinyl Acetate, or Retinyl Palmitate must display 'Contains Vitamin A. Consider your daily intake before use.' (target: PRODUCT_LEVEL; placing on market from 2025-11-01, making available from 2027-05-01)."
+    raw_entry_number: "Annex III, Entry 376, Column (i)"
+    raw_chemical_identification: "Retinol (CAS 68-26-8), Retinyl Acetate (CAS 127-47-9), Retinyl Palmitate (CAS 79-81-2)"
+    raw_product_type_body_parts: "All cosmetic products containing Retinol, Retinyl Acetate or Retinyl Palmitate"
+    raw_max_concentration: "Labeling obligation (applies at any presence)"
+    raw_conditions_and_warnings: "For any cosmetic product containing Retinol, Retinyl Acetate or Retinyl Palmitate the following labelling is obligatory: 'Contains Vitamin A. Consider your daily intake before use.'"
+    raw_effective_dates: "From 1 November 2025 cosmetic products containing that substance and not complying with the conditions shall not be placed on the Union market. From 1 May 2027 cosmetic products containing that substance and not complying with the conditions shall not be made available on the Union market."
 
   - rule_id: EU_ANNEX_III_94_BPO
     jurisdiction: EU
@@ -90,6 +108,12 @@ rules:
       artificial_nail_professional: 0.7
     allowed_product_types: ["artificial_nail_professional"]
     summary_for_open_book: "Benzoyl peroxide (EU Annex III/94): restricted exclusively to professional artificial nail systems; prohibited in all EU skincare/acne cosmetics."
+    raw_entry_number: "Annex III, Entry 94"
+    raw_chemical_identification: "Benzoyl peroxide (dibenzoyl peroxide); CAS 94-36-0; EC 202-327-6"
+    raw_product_type_body_parts: "Artificial nail systems"
+    raw_max_concentration: "0.7% (after mixing)"
+    raw_conditions_and_warnings: "Professional use only. Avoid skin contact. Read directions for use carefully."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_III_ALPHA_ARBUTIN
     jurisdiction: EU
@@ -110,6 +134,12 @@ rules:
     placing_on_market_effective_date: "2025-02-01"
     making_available_effective_date: "2025-11-01"
     summary_for_open_book: "Alpha-Arbutin (EU Annex III Entry 377, Reg 2024/996): max 2.0% in face creams, max 0.5% in body lotions (placing on market from 2025-02-01; making available from 2025-11-01)."
+    raw_entry_number: "Annex III, Entry 377"
+    raw_chemical_identification: "4-Hydroxyphenyl-alpha-D-glucopyranoside; INCI: Alpha-Arbutin; CAS 84380-01-8; EC 617-561-8"
+    raw_product_type_body_parts: "(a) Face cream; (b) Body lotion"
+    raw_max_concentration: "(a) 2%; (b) 0.5%"
+    raw_conditions_and_warnings: "Hydroquinone levels shall remain as low as possible in formulations containing alpha-Arbutin and shall not be higher than the unavoidable trace level."
+    raw_effective_dates: "From 1 February 2025 cosmetic products containing that substance and not complying with the conditions shall not be placed on the Union market. From 1 November 2025 cosmetic products containing that substance and not complying with the conditions shall not be made available on the Union market."
 
   - rule_id: EU_ANNEX_III_ARBUTIN
     jurisdiction: EU
@@ -129,6 +159,12 @@ rules:
     placing_on_market_effective_date: "2025-02-01"
     making_available_effective_date: "2025-11-01"
     summary_for_open_book: "Arbutin (EU Annex III Entry 378, Reg 2024/996): max 7.0% in face creams only (placing on market from 2025-02-01; making available from 2025-11-01)."
+    raw_entry_number: "Annex III, Entry 378"
+    raw_chemical_identification: "4-Hydroxyphenyl-beta-D-glucopyranoside; INCI: Arbutin; CAS 497-76-7; EC 207-850-3"
+    raw_product_type_body_parts: "Face cream"
+    raw_max_concentration: "7%"
+    raw_conditions_and_warnings: "Hydroquinone levels shall remain as low as possible in formulations containing Arbutin and shall not be higher than the unavoidable trace level."
+    raw_effective_dates: "From 1 February 2025 cosmetic products containing that substance and not complying with the conditions shall not be placed on the Union market. From 1 November 2025 cosmetic products containing that substance and not complying with the conditions shall not be made available on the Union market."
 
   - rule_id: EU_ANNEX_III_KOJIC_ACID
     jurisdiction: EU
@@ -149,3 +185,9 @@ rules:
     placing_on_market_effective_date: "2025-02-01"
     making_available_effective_date: "2025-11-01"
     summary_for_open_book: "Kojic Acid (EU Annex III Entry 375, Reg 2024/996): max 1.0% in face and hand products only; prohibited in body lotions (placing on market from 2025-02-01; making available from 2025-11-01)."
+    raw_entry_number: "Annex III, Entry 375"
+    raw_chemical_identification: "5-Hydroxy-2-(hydroxymethyl)-4H-pyran-4-one; INCI: Kojic Acid; CAS 501-30-4; EC 207-922-4"
+    raw_product_type_body_parts: "Face and hand products"
+    raw_max_concentration: "1%"
+    raw_conditions_and_warnings: "Use restricted to product types specified in Column (f)."
+    raw_effective_dates: "From 1 February 2025 cosmetic products containing that substance and not complying with the conditions shall not be placed on the Union market. From 1 November 2025 cosmetic products containing that substance and not complying with the conditions shall not be made available on the Union market."

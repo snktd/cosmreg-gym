@@ -13,14 +13,14 @@ from typing import Any, Literal
 import verifiers.v1 as vf
 from pydantic import Field
 
-from cosmreg.env import CosmRegEnv
+from cosmreg.env import DEFAULT_MAX_SCHEMA_RETRIES, CosmRegEnv
 from cosmreg.generator.config import GeneratorDifficulty, SplitName, get_difficulty_preset
 from cosmreg.harness import load_v0_1_public_scenarios
 from cosmreg.rl.verifiers_adapter import CosmRegTaskset as CoreCosmRegTaskset
 from cosmreg.rl.verifiers_adapter import CosmRegVerifiersRubric
 from cosmreg.rules.engine import RuleEngine
 from cosmreg.scenarios import load_gate2_5_scenarios, load_gate2_scenarios
-from cosmreg.schemas import Scenario
+from cosmreg.schemas import RegulationMode, Scenario
 
 SuiteName = Literal["procedural", "v0_1_public", "gate2_5", "gate2"]
 
@@ -33,6 +33,8 @@ class CosmRegTaskData(vf.TaskData):
     scenario_id: str = ""
     split: SplitName = "train"
     difficulty: GeneratorDifficulty = "small_rl"
+    regulation_mode: RegulationMode = "raw_statute"
+    max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES
     archetype: str | None = None
     ood_family: str | None = None
     expected_verdict: str = "PASS"
@@ -50,6 +52,8 @@ class CosmRegState(vf.State):
     scenario_id: str = ""
     split: SplitName = "train"
     difficulty: GeneratorDifficulty = "small_rl"
+    regulation_mode: RegulationMode = "raw_statute"
+    max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES
     max_turns: int = 15
     max_tool_calls: int = 35
     tool_calls_used: int = 0
@@ -75,6 +79,8 @@ def build_episode_env(
             rule_engine=engine,
             max_turns=data.max_turns,
             max_tool_calls=data.max_tool_calls,
+            regulation_mode=data.regulation_mode,
+            max_schema_retries=data.max_schema_retries,
         )
         rollout = core.setup_episode_state(
             data.seed,
@@ -112,8 +118,10 @@ def build_episode_env(
         gate2_mode=True,
         enable_text_search=enable_text_search,
         workspace_difficulty=ws_diff,
+        regulation_mode=data.regulation_mode,
         max_turns=data.max_turns,
         max_tool_calls=data.max_tool_calls,
+        max_schema_retries=data.max_schema_retries,
     )
     obs, _ = env.reset(scenario_id=scenario.scenario_id)
     return env, obs.system_prompt, obs.user_prompt, scenario

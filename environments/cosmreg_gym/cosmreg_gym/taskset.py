@@ -8,6 +8,7 @@ from typing import Any
 import verifiers.v1 as vf
 from pydantic import Field
 
+from cosmreg.env import DEFAULT_MAX_SCHEMA_RETRIES
 from cosmreg.generator.config import GeneratorDifficulty, SplitName
 from cosmreg.generator.engine import CosmRegScenarioGenerator
 from cosmreg.generator.splits import SplitManager
@@ -15,7 +16,7 @@ from cosmreg.harness import MultiTurnHarness, load_v0_1_public_scenarios
 from cosmreg.rl.verifiers_adapter import CosmRegVerifiersRubric
 from cosmreg.rules.engine import RuleEngine
 from cosmreg.scenarios import load_gate2_5_scenarios, load_gate2_scenarios
-from cosmreg.schemas import Scenario
+from cosmreg.schemas import RegulationMode, Scenario
 
 from .toolset import (
     CosmRegState,
@@ -42,6 +43,10 @@ class CosmRegTasksetConfig(vf.TasksetConfig):
     """Disjoint seed partition for ``suite='procedural'``: ``train``, ``val``, or ``ood_test``."""
     difficulty: GeneratorDifficulty = "small_rl"
     """Procedural difficulty preset: ``small_rl``, ``lot_indexed_hard``, or ``frontier_stress``."""
+    regulation_mode: RegulationMode = "raw_statute"
+    """Lookup regulation rendering: ``raw_statute`` (verbatim legal text) or ``open_book_summary`` (v0.1 legacy)."""
+    max_schema_retries: int = Field(DEFAULT_MAX_SCHEMA_RETRIES, ge=0)
+    """Number of Pydantic validation feedback retries allowed on ``submit_audit`` (0 = strict v0.1 one-shot)."""
     num_examples: int = Field(100, ge=1)
     """Number of procedural episodes to yield when ``suite='procedural'``."""
     start_index: int = Field(0, ge=0)
@@ -89,6 +94,8 @@ class CosmRegTask(vf.Task[CosmRegTaskData, CosmRegState, CosmRegTaskConfig]):
         state.scenario_id = self.data.scenario_id
         state.split = self.data.split
         state.difficulty = self.data.difficulty
+        state.regulation_mode = self.data.regulation_mode
+        state.max_schema_retries = self.data.max_schema_retries
         state.max_turns = self.data.max_turns
         state.max_tool_calls = self.data.max_tool_calls
         state.tool_calls_used = 0
@@ -141,6 +148,7 @@ class CosmRegTask(vf.Task[CosmRegTaskData, CosmRegState, CosmRegTaskConfig]):
             "math_accuracy": float(summary.get("math_accuracy", 0.0)),
             "citation_accuracy": float(summary.get("citation_accuracy", 0.0)),
             "market_verdict_accuracy": float(summary.get("market_verdict_accuracy", 0.0)),
+            "schema_retries": float(summary.get("schema_retries", 0)),
             "tool_calls_used": float(trace.state.tool_calls_used),
         }
 
@@ -151,6 +159,7 @@ class CosmRegTask(vf.Task[CosmRegTaskData, CosmRegState, CosmRegTaskConfig]):
         record = harness.run_episode(env, scenario.scenario_id)
         v = record["verification"]
         ss = v["sub_scores"]
+        tm = record.get("trajectory_metrics") or {}
         summary = {
             "reward": float(v["reward"]),
             "passed": bool(v["passed"]),
@@ -159,6 +168,7 @@ class CosmRegTask(vf.Task[CosmRegTaskData, CosmRegState, CosmRegTaskConfig]):
             "math_accuracy": float(ss["math_accuracy"]) if ss["math_accuracy"] is not None else 1.0,
             "citation_accuracy": float(ss["citation_accuracy"]),
             "market_verdict_accuracy": float(ss["market_verdict_accuracy"]),
+            "schema_retries": int(tm.get("schema_retries", 0)),
             "failure_tags": list(v["failure_tags"]),
         }
         trace.state.tool_calls_used = len(record.get("tool_history", []))
@@ -192,6 +202,8 @@ class CosmRegTaskset(vf.Taskset[CosmRegTask, CosmRegTasksetConfig]):
             scenario_id=scenario.scenario_id,
             split=self.config.split,
             difficulty=self.config.difficulty,
+            regulation_mode=self.config.regulation_mode,
+            max_schema_retries=self.config.max_schema_retries,
             archetype=archetype,
             ood_family=ood_family,
             expected_verdict=scenario.expected_summary.overall_verdict.value,
@@ -269,6 +281,8 @@ def load_environment(
     suite: SuiteName = "procedural",
     split: SplitName = "train",
     difficulty: GeneratorDifficulty = "small_rl",
+    regulation_mode: RegulationMode = "raw_statute",
+    max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
     num_examples: int = 100,
     start_index: int = 0,
     max_turns: int | None = None,
@@ -279,6 +293,8 @@ def load_environment(
         suite=suite,
         split=split,
         difficulty=difficulty,
+        regulation_mode=regulation_mode,
+        max_schema_retries=max_schema_retries,
         num_examples=num_examples,
         start_index=start_index,
         max_turns=max_turns,

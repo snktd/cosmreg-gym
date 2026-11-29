@@ -15,6 +15,12 @@ rules:
     min_pct: 0.5
     max_pct: 2.0
     summary_for_open_book: "US FDA OTC M006 Salicylic Acid: must be 0.5%–2.0% w/w cumulative."
+    raw_entry_number: "OTC Monograph M006 § M006.10(d)"
+    raw_chemical_identification: "Salicylic acid; CAS 69-72-7"
+    raw_product_type_body_parts: "Topical acne drug products for OTC human use"
+    raw_max_concentration: "0.5 to 2 percent"
+    raw_conditions_and_warnings: "Active ingredient for the treatment of acne under Final Administrative Order OTC000013 (formerly 21 CFR 333.310)."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M006_BPO
     jurisdiction: US
@@ -31,6 +37,12 @@ rules:
     min_pct: 2.5
     max_pct: 10.0
     summary_for_open_book: "US FDA OTC M006 Benzoyl Peroxide: must be 2.5%–10.0% w/w."
+    raw_entry_number: "OTC Monograph M006 § M006.10(a)"
+    raw_chemical_identification: "Benzoyl peroxide; CAS 94-36-0"
+    raw_product_type_body_parts: "Topical acne drug products for OTC human use"
+    raw_max_concentration: "2.5 to 10 percent"
+    raw_conditions_and_warnings: "Active ingredient for the treatment of acne under Final Administrative Order OTC000013."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M006_SULFUR
     jurisdiction: US
@@ -47,6 +59,12 @@ rules:
     min_pct: 3.0
     max_pct: 10.0
     summary_for_open_book: "US FDA OTC M006 Sulfur: 3.0%–10.0% single active (3.0%–8.0% with resorcinol)."
+    raw_entry_number: "OTC Monograph M006 § M006.10(e)–(f)"
+    raw_chemical_identification: "Sulfur; CAS 7704-34-9"
+    raw_product_type_body_parts: "Topical acne drug products for OTC human use"
+    raw_max_concentration: "3 to 10 percent (3 to 8 percent when combined with resorcinol 2 percent or resorcinol monoacetate 3 percent)"
+    raw_conditions_and_warnings: "Active ingredient for the treatment of acne under Final Administrative Order OTC000013."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_M006_COMBO
     jurisdiction: US
@@ -63,3 +81,9 @@ rules:
       - ["RESORCINOL", "SULFUR"]
       - ["RESORCINOL MONOACETATE", "SULFUR"]
     summary_for_open_book: "US FDA OTC M006 § M006.20: only Resorcinol + Sulfur or Resorcinol Monoacetate + Sulfur may be combined; all other acne active pairs (e.g., Benzoyl Peroxide + Salicylic Acid) are disallowed."
+    raw_entry_number: "OTC Monograph M006 § M006.20"
+    raw_chemical_identification: "Permitted combinations of topical acne active ingredients (Resorcinol, Resorcinol monoacetate, Sulfur; non-combinable actives include Benzoyl peroxide and Salicylic acid)"
+    raw_product_type_body_parts: "Topical acne drug products for OTC human use"
+    raw_max_concentration: "Resorcinol 2 percent combined with Sulfur 3 to 8 percent; or Resorcinol monoacetate 3 percent combined with Sulfur 3 to 8 percent"
+    raw_conditions_and_warnings: "§ M006.20 Permitted combinations of active ingredients: (a) Resorcinol identified in § M006.10(b) may be combined with sulfur identified in § M006.10(f). (b) Resorcinol monoacetate identified in § M006.10(c) may be combined with sulfur identified in § M006.10(f). No other combinations of monograph acne active ingredients are permitted under § M006.20."
+    raw_effective_dates: ""

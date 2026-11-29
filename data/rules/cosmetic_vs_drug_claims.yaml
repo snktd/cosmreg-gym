@@ -11,6 +11,12 @@ rules:
     rule_type: marketing_claim
     expected_target_format: "Claim ID (e.g., CLAIM-1, CLAIM-2)"
     summary_for_open_book: "US FD&C Act § 201(g)(1): Disease treatment/prevention or structure-function claims on non-OTC cosmetics are unapproved drug claims (target: CLAIM-<N>)."
+    raw_entry_number: "FD&C Act §§ 201(g)(1) & 201(i) (21 U.S.C. §§ 321(g)(1), 321(i))"
+    raw_chemical_identification: "Not substance-specific (product intended use / labeling claims)"
+    raw_product_type_body_parts: "Articles intended to be rubbed, poured, sprinkled, or sprayed on, introduced into, or otherwise applied to the human body for cleansing, beautifying, promoting attractiveness, or altering the appearance"
+    raw_max_concentration: "N/A (statutory classification boundary)"
+    raw_conditions_and_warnings: "Section 201(g)(1) defines 'drug' as articles intended for use in the diagnosis, cure, mitigation, treatment, or prevention of disease in man, and articles (other than food) intended to affect the structure or any function of the body of man. Section 201(i) defines 'cosmetic' as articles intended for cleansing, beautifying, promoting attractiveness, or altering the appearance."
+    raw_effective_dates: ""
 
   - rule_id: EU_REG_1223_ART2_MEDICINAL_CLAIM
     jurisdiction: EU
@@ -23,3 +29,9 @@ rules:
     rule_type: marketing_claim
     expected_target_format: "Claim ID (e.g., CLAIM-1, CLAIM-2)"
     summary_for_open_book: "EU Reg 1223/2009 Art. 2: Medicinal/disease treatment claims exceed cosmetic scope (target: CLAIM-<N>)."
+    raw_entry_number: "Article 2(1)(a) & Article 20; Reg (EU) No 655/2013 Annex"
+    raw_chemical_identification: "Not substance-specific (product presentation and claims)"
+    raw_product_type_body_parts: "Cosmetic products placed in contact with external parts of the human body (epidermis, hair system, nails, lips, external genital organs) or with the teeth and mucous membranes of the oral cavity"
+    raw_max_concentration: "N/A (statutory classification boundary)"
+    raw_conditions_and_warnings: "Article 2(1)(a): 'cosmetic product' means any substance or mixture intended to be placed in contact with external parts of the human body with a view exclusively or mainly to cleaning them, perfuming them, changing their appearance, protecting them, keeping them in good condition or correcting body odours. Article 20(1): In the labelling, making available on the market and advertising of cosmetic products, text, names, trade marks, pictures and figurative or other signs shall not be used to imply that these products have characteristics or functions which they do not have (including medicinal properties under Directive 2001/83/EC)."
+    raw_effective_dates: ""

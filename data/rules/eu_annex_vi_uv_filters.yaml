@@ -21,6 +21,12 @@ rules:
     making_available_effective_date: "2025-07-01"
     legacy_default_max_pct: 10.0
     summary_for_open_book: "Homosalate (EU Annex VI/3, Reg 2022/2195): max 7.34% in face products (non-propellant) only; prohibited in body products and propellant sprays (placing on market from 2025-01-01; making available from 2025-07-01; legacy cap 10.0% all product types)."
+    raw_entry_number: "Annex VI, Entry 3"
+    raw_chemical_identification: "Benzoic acid, 2-hydroxy-, 3,3,5-trimethylcyclohexyl ester (Homosalate); CAS 118-56-9; EC 204-260-8"
+    raw_product_type_body_parts: "Face products with the exception of propellant spray products"
+    raw_max_concentration: "7.34% (prior to Reg (EU) 2022/2195 transitional deadlines: 10% in all cosmetic products)"
+    raw_conditions_and_warnings: "Permitted as a UV filter only in the product types listed in Column (f)."
+    raw_effective_dates: "From 1 January 2025 cosmetic products containing that substance and not complying with the conditions shall not be placed on the Union market. From 1 July 2025 cosmetic products containing that substance and not complying with the conditions shall not be made available on the Union market."
 
   - rule_id: EU_ANNEX_VI_8
     jurisdiction: EU
@@ -36,6 +42,12 @@ rules:
     cas_numbers: ["70356-09-1"]
     default_max_pct: 5.0
     summary_for_open_book: "Butyl Methoxydibenzoylmethane / Avobenzone (EU Annex VI/8): max 5.0% w/w."
+    raw_entry_number: "Annex VI, Entry 8"
+    raw_chemical_identification: "1-(4-tert-Butylphenyl)-3-(4-methoxyphenyl)propane-1,3-dione; INCI: Butyl Methoxydibenzoylmethane (Avobenzone); CAS 70356-09-1; EC 274-581-6"
+    raw_product_type_body_parts: "All cosmetic products"
+    raw_max_concentration: "5%"
+    raw_conditions_and_warnings: "None."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_VI_12
     jurisdiction: EU
@@ -51,6 +63,12 @@ rules:
     cas_numbers: ["5466-77-3"]
     default_max_pct: 10.0
     summary_for_open_book: "Ethylhexyl Methoxycinnamate / Octinoxate (EU Annex VI/12): max 10.0% w/w."
+    raw_entry_number: "Annex VI, Entry 12"
+    raw_chemical_identification: "2-Ethylhexyl 4-methoxycinnamate; INCI: Ethylhexyl Methoxycinnamate (Octinoxate); CAS 5466-77-3; EC 226-775-7"
+    raw_product_type_body_parts: "All cosmetic products"
+    raw_max_concentration: "10%"
+    raw_conditions_and_warnings: "None."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_VI_10
     jurisdiction: EU
@@ -68,6 +86,12 @@ rules:
       propellant_spray: 9.0
     default_max_pct: 10.0
     summary_for_open_book: "Octocrylene (EU Annex VI/10): max 9.0% in propellant spray, max 10.0% in other products."
+    raw_entry_number: "Annex VI, Entry 10"
+    raw_chemical_identification: "2-Cyano-3,3-diphenyl acrylic acid, 2-ethylhexyl ester; INCI: Octocrylene; CAS 6197-30-4; EC 228-250-8"
+    raw_product_type_body_parts: "(a) Propellant spray products; (b) Other products"
+    raw_max_concentration: "(a) 9% (as acid); (b) 10% (as acid)"
+    raw_conditions_and_warnings: "Benzophenone as an impurity and/or degradation product of Octocrylene shall be kept at trace level."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_VI_4
     jurisdiction: EU
@@ -93,6 +117,12 @@ rules:
       pump_spray_face: 0.5
     default_max_pct: 0.5
     summary_for_open_book: "Benzophenone-3 / Oxybenzone (EU Annex VI/4, Reg 2022/1176): (a) max 6.0% face/hand/lip excl. propellant & pump sprays; (b) max 2.2% body incl. propellant & pump sprays; (c) max 0.5% other products (incl. face pump sprays)."
+    raw_entry_number: "Annex VI, Entry 4"
+    raw_chemical_identification: "2-Hydroxy-4-methoxybenzophenone; INCI: Benzophenone-3 (Oxybenzone); CAS 131-57-7; EC 205-031-5"
+    raw_product_type_body_parts: "(a) Face products, hand products, and lip products, excluding propellant and pump spray products; (b) Body products, including propellant and pump spray products; (c) Other products"
+    raw_max_concentration: "(a) 6%; (b) 2.2%; (c) 0.5%"
+    raw_conditions_and_warnings: "For (a) and (b): Not more than 0.5% to protect product formulation; if used at 0.5% to protect product formulation, the levels used as UV filter must not exceed (a) 5.5% and (b) 1.7%. For (a) and (b): 'Contains Benzophenone-3' (not required if the concentration is 0.5% or less and when it is used only for product protection purposes)."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_VI_4_LABEL
     jurisdiction: EU
@@ -109,6 +139,12 @@ rules:
     warning_key: "benzophenone_3_warning"
     trigger_pct: 0.5
     summary_for_open_book: "EU Annex VI/4 footnote (*2) (Reg 2022/1176): category (a) face/hand/lip & (b) body (incl. propellant/pump sprays) containing Benzophenone-3 must label 'Contains Benzophenone-3' unless <= 0.5% and used solely for product protection (target: PRODUCT_LEVEL)."
+    raw_entry_number: "Annex VI, Entry 4, Column (i) & Footnote (*2)"
+    raw_chemical_identification: "2-Hydroxy-4-methoxybenzophenone; INCI: Benzophenone-3 (Oxybenzone); CAS 131-57-7; EC 205-031-5"
+    raw_product_type_body_parts: "(a) Face products, hand products, and lip products, excluding propellant and pump spray products; (b) Body products, including propellant and pump spray products"
+    raw_max_concentration: "Labeling exemption threshold under footnote (*2): 0.5% or less when used only for product protection purposes"
+    raw_conditions_and_warnings: "For (a) and (b): 'Contains Benzophenone-3'. Footnote (*2): Not required if the concentration is 0.5% or less and when it is used only for product protection purposes."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_VI_30
     jurisdiction: EU
@@ -125,6 +161,12 @@ rules:
     default_max_pct: 25.0
     prohibited_product_types: ["propellant_spray"]
     summary_for_open_book: "Zinc Oxide (EU Annex VI Entry 30 non-nano / Entry 30a nano): max 25.0% w/w; prohibited in inhalable propellant sprays."
+    raw_entry_number: "Annex VI, Entries 30 & 30a"
+    raw_chemical_identification: "Zinc oxide (non-nano Entry 30 & nano Entry 30a); CAS 1314-13-2; EC 215-222-5"
+    raw_product_type_body_parts: "All cosmetic products (except applications that may lead to exposure of the end-user's lungs by inhalation)"
+    raw_max_concentration: "25% (in case of combined use of Zinc Oxide and Zinc Oxide (nano), the sum shall not exceed 25%)"
+    raw_conditions_and_warnings: "Not to be used in applications that may lead to exposure of the end-user's lungs by inhalation."
+    raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_VI_15
     jurisdiction: EU
@@ -140,3 +182,9 @@ rules:
     cas_numbers: ["88122-99-0"]
     default_max_pct: 5.0
     summary_for_open_book: "Ethylhexyl Triazone (EU Annex VI/15): max 5.0% w/w."
+    raw_entry_number: "Annex VI, Entry 15"
+    raw_chemical_identification: "2,4,6-Trianilino-(p-carbo-2'-ethylhexyl-1'-oxy)-1,3,5-triazine; INCI: Ethylhexyl Triazone; CAS 88122-99-0; EC 402-070-1"
+    raw_product_type_body_parts: "All cosmetic products"
+    raw_max_concentration: "5%"
+    raw_conditions_and_warnings: "None."
+    raw_effective_dates: ""

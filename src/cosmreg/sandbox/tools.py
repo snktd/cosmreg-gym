@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 
 from cosmreg.canonical import canonicalize_target
 from cosmreg.sandbox.workspace import QMSWorkspace
-from cosmreg.schemas import ComplianceAuditOutput, Jurisdiction, StatutoryRule
+from cosmreg.schemas import ComplianceAuditOutput, Jurisdiction, RegulationMode, StatutoryRule
 
 MAX_REGULATION_RESULTS = 6
 MAX_CATALOG_RESULTS = 8
@@ -281,8 +281,65 @@ class LookupRegulationTool(BaseGate2Tool):
         "additionalProperties": False,
     }
 
-    def __init__(self, workspace: QMSWorkspace) -> None:
+    def __init__(
+        self,
+        workspace: QMSWorkspace,
+        *,
+        regulation_mode: RegulationMode = "raw_statute",
+    ) -> None:
         self._ws = workspace
+        self.regulation_mode: RegulationMode = regulation_mode
+
+    def _format_rule(self, r: StatutoryRule) -> dict[str, Any]:
+        if self.regulation_mode == "open_book_summary":
+            return {
+                "rule_id": r.rule_id,
+                "jurisdiction": r.jurisdiction.value,
+                "title": r.title,
+                "source_citation": r.source_citation,
+                "expected_target_format": r.expected_target_format,
+                "rule_summary": r.summary_for_open_book,
+                "limits_by_product_type": r.limits_by_product_type or None,
+                "default_max_pct": r.default_max_pct,
+                "min_pct": r.min_pct,
+                "max_pct": r.max_pct,
+                "max_ppm": r.max_ppm,
+                "trigger_ppm": r.trigger_ppm,
+                "trigger_pct": r.trigger_pct,
+                "allowed_product_types": r.allowed_product_types or None,
+                "prohibited_product_types": r.prohibited_product_types or None,
+                "prohibited_age_groups": r.prohibited_age_groups or None,
+                "placing_on_market_effective_date": r.placing_on_market_effective_date,
+                "making_available_effective_date": r.making_available_effective_date,
+                "legacy_default_max_pct": r.legacy_default_max_pct,
+                "legacy_trigger_ppm": r.legacy_trigger_ppm,
+            }
+
+        # Strict raw_statute mode: structured official legal text columns ONLY
+        # (no pre-computed stoichiometric multipliers, no pre-solved English summaries,
+        # no pre-parsed product-type limit maps).
+        entry: dict[str, Any] = {
+            "rule_id": r.rule_id,
+            "jurisdiction": r.jurisdiction.value,
+            "regulation_group": r.regulation_group,
+            "entry_number": r.raw_entry_number or r.source_citation,
+            "source_citation": r.source_citation,
+            "expected_target_format": r.expected_target_format,
+            "chemical_identification": r.raw_chemical_identification,
+            "inci_names": list(r.target_inci),
+            "cas_numbers": list(r.cas_numbers),
+            "product_type_body_parts": r.raw_product_type_body_parts,
+            "max_concentration_as_written": r.raw_max_concentration,
+            "conditions_and_warnings": r.raw_conditions_and_warnings,
+            "effective_dates_text": r.raw_effective_dates or None,
+            "placing_on_market_effective_date": r.placing_on_market_effective_date,
+            "making_available_effective_date": r.making_available_effective_date,
+        }
+        if r.legacy_default_max_pct is not None:
+            entry["legacy_default_max_pct"] = r.legacy_default_max_pct
+        if r.legacy_trigger_ppm is not None:
+            entry["legacy_trigger_ppm"] = r.legacy_trigger_ppm
+        return entry
 
     def execute(self, arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         if not isinstance(arguments, dict) or "jurisdiction" not in arguments or "query" not in arguments:
@@ -319,17 +376,22 @@ class LookupRegulationTool(BaseGate2Tool):
             if any(q_low == cas.lower() for cas in rule.cas_numbers):
                 score += 90
 
-            blob = " ".join(
-                [
-                    rule.rule_id,
-                    rule.title,
-                    rule.regulation_group,
-                    rule.source_citation,
-                    rule.summary_for_open_book,
-                    " ".join(rule.target_inci),
-                    " ".join(rule.cas_numbers),
-                ]
-            ).lower()
+            blob_parts = [
+                rule.rule_id,
+                rule.title,
+                rule.regulation_group,
+                rule.source_citation,
+                rule.raw_entry_number,
+                rule.raw_chemical_identification,
+                rule.raw_product_type_body_parts,
+                rule.raw_max_concentration,
+                rule.raw_conditions_and_warnings,
+                " ".join(rule.target_inci),
+                " ".join(rule.cas_numbers),
+            ]
+            if self.regulation_mode == "open_book_summary":
+                blob_parts.append(rule.summary_for_open_book)
+            blob = " ".join(blob_parts).lower()
             if q_low in blob:
                 score += 35
             elif tokens:
@@ -342,35 +404,12 @@ class LookupRegulationTool(BaseGate2Tool):
 
         scored.sort(key=lambda item: (-item[0], item[1].rule_id))
         top_rules = [item[1] for item in scored[:MAX_REGULATION_RESULTS]]
-        formatted = [
-            {
-                "rule_id": r.rule_id,
-                "jurisdiction": r.jurisdiction.value,
-                "title": r.title,
-                "source_citation": r.source_citation,
-                "expected_target_format": r.expected_target_format,
-                "rule_summary": r.summary_for_open_book,
-                "limits_by_product_type": r.limits_by_product_type or None,
-                "default_max_pct": r.default_max_pct,
-                "min_pct": r.min_pct,
-                "max_pct": r.max_pct,
-                "max_ppm": r.max_ppm,
-                "trigger_ppm": r.trigger_ppm,
-                "trigger_pct": r.trigger_pct,
-                "allowed_product_types": r.allowed_product_types or None,
-                "prohibited_product_types": r.prohibited_product_types or None,
-                "prohibited_age_groups": r.prohibited_age_groups or None,
-                "placing_on_market_effective_date": r.placing_on_market_effective_date,
-                "making_available_effective_date": r.making_available_effective_date,
-                "legacy_default_max_pct": r.legacy_default_max_pct,
-                "legacy_trigger_ppm": r.legacy_trigger_ppm,
-            }
-            for r in top_rules
-        ]
+        formatted = [self._format_rule(r) for r in top_rules]
         return (
             {
                 "jurisdiction": jur.value,
                 "query": query,
+                "regulation_mode": self.regulation_mode,
                 "match_count": len(formatted),
                 "capped_at": MAX_REGULATION_RESULTS,
                 "matches": formatted,
@@ -415,13 +454,14 @@ def build_gate2_tools(
     workspace: QMSWorkspace,
     *,
     enable_text_search: bool = False,
+    regulation_mode: RegulationMode = "raw_statute",
 ) -> dict[str, BaseGate2Tool]:
     """Instantiate Gate 2 (5 tools) or Gate 2.5 (6 tools incl. search_qms_text) bound to workspace."""
     tools: list[BaseGate2Tool] = [
         ListQmsDocumentsTool(workspace),
         ReadDocumentTool(workspace),
         SearchSupplierCatalogTool(workspace),
-        LookupRegulationTool(workspace),
+        LookupRegulationTool(workspace, regulation_mode=regulation_mode),
         SubmitAuditTool(),
     ]
     if enable_text_search:

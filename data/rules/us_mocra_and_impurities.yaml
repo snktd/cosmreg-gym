@@ -14,6 +14,12 @@ rules:
     cas_numbers: ["7439-97-6"]
     max_ppm: 1.0
     summary_for_open_book: "US 21 CFR 700.13: Mercury trace impurity must not exceed 1.0 ppm in non-eye cosmetics."
+    raw_entry_number: "21 CFR § 700.13"
+    raw_chemical_identification: "Mercury and mercury compounds (calculated as the metal); CAS 7439-97-6"
+    raw_product_type_body_parts: "(a) Eye area cosmetics; (b) All other cosmetics"
+    raw_max_concentration: "(a) Not more than 65 ppm (0.0065 percent) calculated as the metal, solely as a preservative when no other effective and safe preservative is available; (b) Trace amount only, not more than 1 ppm (0.0001 percent) calculated as the metal, unavoidable under good manufacturing practice"
+    raw_conditions_and_warnings: "Any cosmetic product other than an eye area cosmetic containing mercury in excess of 1 part per million (0.0001 percent) calculated as the metal is adulterated under section 601(a) of the FD&C Act."
+    raw_effective_dates: ""
 
   - rule_id: US_FDA_LEAD_GUIDANCE
     jurisdiction: US
@@ -29,6 +35,12 @@ rules:
     cas_numbers: ["7439-92-1"]
     max_ppm: 10.0
     summary_for_open_book: "US FDA Guidance: Lead trace impurity recommended ceiling is 10.0 ppm."
+    raw_entry_number: "US FDA Guidance for Industry (December 2016)"
+    raw_chemical_identification: "Lead (Pb); CAS 7439-92-1"
+    raw_product_type_body_parts: "Cosmetic lip products (such as lipsticks, lip glosses, and lip liners) and externally applied cosmetics (such as eye shadows, blushes, shampoos, and body lotions)"
+    raw_max_concentration: "Recommended maximum level: 10 ppm as an impurity"
+    raw_conditions_and_warnings: "FDA recommends a maximum level of 10 ppm for lead as an impurity in cosmetic lip products and externally applied cosmetics marketed in the United States."
+    raw_effective_dates: ""
 
   - rule_id: US_MOCRA_605_SAE
     jurisdiction: US
@@ -42,6 +54,12 @@ rules:
     expected_target_format: "MOCRA_SAE"
     max_sae_business_days: 15
     summary_for_open_book: "US MoCRA § 605: Serious Adverse Events must be reported to FDA within 15 business days (target: MOCRA_SAE)."
+    raw_entry_number: "FD&C Act § 605(b)(1) (21 U.S.C. § 364a)"
+    raw_chemical_identification: "Not substance-specific (adverse event reporting obligation)"
+    raw_product_type_body_parts: "All cosmetic products marketed in the United States"
+    raw_max_concentration: "Statutory reporting deadline: no later than 15 business days after receipt of report"
+    raw_conditions_and_warnings: "A responsible person shall submit to the Secretary any report received of a serious adverse event associated with the use, in the United States, of a cosmetic product manufactured, packed, or distributed by such person, accompanied by a copy of the label on or within the retail packaging of such cosmetic product, no later than 15 business days after the report is received."
+    raw_effective_dates: "Effective 29 December 2023 (MoCRA 2022)."
 
   - rule_id: US_MOCRA_608_SUBSTANTIATION
     jurisdiction: US
@@ -54,6 +72,12 @@ rules:
     rule_type: mocra_obligation
     expected_target_format: "MOCRA_SUBSTANTIATION"
     summary_for_open_book: "US MoCRA § 608: Marketed US cosmetics require adequate safety substantiation records on file (target: MOCRA_SUBSTANTIATION)."
+    raw_entry_number: "FD&C Act § 608(a) (21 U.S.C. § 364d)"
+    raw_chemical_identification: "Not substance-specific (product safety substantiation obligation)"
+    raw_product_type_body_parts: "All cosmetic products marketed in the United States"
+    raw_max_concentration: "N/A (mandatory record-keeping obligation)"
+    raw_conditions_and_warnings: "A responsible person for a cosmetic product shall ensure, and maintain records supporting, that there is adequate substantiation of safety of such cosmetic product (tests or studies, research, analyses, or other evidence or information that is considered, among experts qualified by scientific training and experience to evaluate the safety of cosmetic products and their ingredients, sufficient to support a reasonable certainty that a cosmetic product is safe)."
+    raw_effective_dates: "Effective 29 December 2023 (MoCRA 2022)."
 
   - rule_id: US_MOCRA_609_LABEL_CONTACT
     jurisdiction: US
@@ -66,3 +90,9 @@ rules:
     rule_type: mocra_obligation
     expected_target_format: "LABEL_CONTACT"
     summary_for_open_book: "US MoCRA § 609(a): Label must list a domestic US address, domestic US phone, OR electronic contact for adverse event reporting (target: LABEL_CONTACT)."
+    raw_entry_number: "FD&C Act § 609(a) (21 U.S.C. § 364e)"
+    raw_chemical_identification: "Not substance-specific (product label contact obligation)"
+    raw_product_type_body_parts: "All cosmetic products marketed in the United States"
+    raw_max_concentration: "N/A (mandatory labeling obligation)"
+    raw_conditions_and_warnings: "Each cosmetic product shall bear a label that includes a domestic address, domestic phone number, or electronic contact information, which may include a website, through which the responsible person can receive adverse event reports with respect to such cosmetic product."
+    raw_effective_dates: "Effective 29 December 2024 (MoCRA 2022)."

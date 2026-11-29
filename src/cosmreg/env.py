@@ -6,7 +6,7 @@ import json
 import random
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from cosmreg.rules.engine import RuleEngine
 from cosmreg.sandbox.tools import BaseGate2Tool, build_gate2_tools
@@ -21,6 +21,7 @@ from cosmreg.scenarios import (
 from cosmreg.schemas import (
     ComplianceAuditOutput,
     FailureTag,
+    RegulationMode,
     Scenario,
     SubScores,
     TrajectoryMetrics,
@@ -32,8 +33,10 @@ DEFAULT_GATE2_MAX_TURNS = 18
 DEFAULT_GATE2_MAX_TOOL_CALLS = 30
 DEFAULT_GATE2_5_MAX_TURNS = 22
 DEFAULT_GATE2_5_MAX_TOOL_CALLS = 45
+DEFAULT_MAX_SCHEMA_RETRIES = 1
 INVALID_TOOL_PENALTY = 0.10
 EXCESS_TURN_PENALTY = 0.03
+SCHEMA_RETRY_PENALTY = 0.10
 
 
 @runtime_checkable
@@ -107,9 +110,12 @@ class CosmRegEnv:
         gate2_mode: bool = False,
         enable_text_search: bool = False,
         workspace_difficulty: WorkspaceDifficulty = "auto",
+        regulation_mode: RegulationMode = "raw_statute",
         max_tool_calls: int = DEFAULT_GATE2_MAX_TOOL_CALLS,
+        max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
         invalid_tool_penalty: float = INVALID_TOOL_PENALTY,
         excess_turn_penalty: float = EXCESS_TURN_PENALTY,
+        schema_retry_penalty: float = SCHEMA_RETRY_PENALTY,
     ) -> None:
         self.rule_engine = rule_engine or RuleEngine()
         self.verifier = DeterministicVerifier(self.rule_engine)
@@ -117,13 +123,16 @@ class CosmRegEnv:
         self.gate2_mode = gate2_mode
         self.enable_text_search = enable_text_search
         self.workspace_difficulty: WorkspaceDifficulty = workspace_difficulty
+        self.regulation_mode: RegulationMode = regulation_mode
         self._static_tools: dict[str, SandboxTool] = dict(tools or {})
         self.tools: dict[str, SandboxTool] = dict(self._static_tools)
         self.generator = generator
         self.max_turns = max(1, max_turns)
         self.max_tool_calls = max(1, max_tool_calls)
+        self.max_schema_retries = max(0, max_schema_retries)
         self.invalid_tool_penalty = invalid_tool_penalty
         self.excess_turn_penalty = excess_turn_penalty
+        self.schema_retry_penalty = schema_retry_penalty
 
         if scenarios is not None:
             loaded = scenarios
@@ -145,6 +154,7 @@ class CosmRegEnv:
         self._done: bool = False
         self._total_tool_calls: int = 0
         self._invalid_tool_calls: int = 0
+        self._schema_retries: int = 0
         self._docs_read: list[str] = []
         self._catalog_queries: int = 0
         self._regulation_lookups: int = 0
@@ -159,6 +169,8 @@ class CosmRegEnv:
         max_tool_calls: int = DEFAULT_GATE2_MAX_TOOL_CALLS,
         enable_text_search: bool = False,
         workspace_difficulty: WorkspaceDifficulty = "auto",
+        regulation_mode: RegulationMode = "raw_statute",
+        max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
     ) -> CosmRegEnv:
         """Factory wiring an isolated multi-turn Gate 2 QMS investigation environment."""
         return cls(
@@ -167,8 +179,10 @@ class CosmRegEnv:
             gate2_mode=True,
             enable_text_search=enable_text_search,
             workspace_difficulty=workspace_difficulty,
+            regulation_mode=regulation_mode,
             max_turns=max_turns,
             max_tool_calls=max_tool_calls,
+            max_schema_retries=max_schema_retries,
         )
 
     @classmethod
@@ -179,6 +193,8 @@ class CosmRegEnv:
         rule_engine: RuleEngine | None = None,
         max_turns: int = DEFAULT_GATE2_5_MAX_TURNS,
         max_tool_calls: int = DEFAULT_GATE2_5_MAX_TOOL_CALLS,
+        regulation_mode: RegulationMode = "raw_statute",
+        max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
     ) -> CosmRegEnv:
         """Factory wiring an isolated Gate 2.5 lot-indexed QMS environment (6 tools, 60-80 files)."""
         return cls(
@@ -187,8 +203,10 @@ class CosmRegEnv:
             gate2_mode=True,
             enable_text_search=True,
             workspace_difficulty="hard",
+            regulation_mode=regulation_mode,
             max_turns=max_turns,
             max_tool_calls=max_tool_calls,
+            max_schema_retries=max_schema_retries,
         )
 
     @classmethod
@@ -200,6 +218,8 @@ class CosmRegEnv:
         rule_engine: RuleEngine | None = None,
         max_turns: int | None = None,
         max_tool_calls: int | None = None,
+        regulation_mode: RegulationMode = "raw_statute",
+        max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
     ) -> CosmRegEnv:
         """Factory wiring a seeded Gate 3 procedural RL environment (unified 6-tool action space)."""
         from cosmreg.generator.config import get_difficulty_preset
@@ -219,8 +239,10 @@ class CosmRegEnv:
             gate2_mode=True,
             enable_text_search=preset.enable_text_search,
             workspace_difficulty="auto",
+            regulation_mode=regulation_mode,
             max_turns=max_turns if max_turns is not None else preset.max_turns,
             max_tool_calls=max_tool_calls if max_tool_calls is not None else preset.max_tool_calls,
+            max_schema_retries=max_schema_retries,
         )
 
     @property
@@ -296,6 +318,7 @@ class CosmRegEnv:
         self._done = False
         self._total_tool_calls = 0
         self._invalid_tool_calls = 0
+        self._schema_retries = 0
         self._docs_read = []
         self._catalog_queries = 0
         self._regulation_lookups = 0
@@ -307,7 +330,13 @@ class CosmRegEnv:
                 difficulty=self.workspace_difficulty,
             )
             self._current_workspace = ws
-            self.tools = dict(build_gate2_tools(ws, enable_text_search=self.enable_text_search))
+            self.tools = dict(
+                build_gate2_tools(
+                    ws,
+                    enable_text_search=self.enable_text_search,
+                    regulation_mode=self.regulation_mode,
+                )
+            )
             sys_prompt, user_prompt = render_gate2_prompt(
                 scenario, enable_text_search=self.enable_text_search
             )
@@ -333,6 +362,8 @@ class CosmRegEnv:
             "tier": scenario.tier,
             "open_book": self.open_book,
             "gate2_mode": self.gate2_mode,
+            "regulation_mode": self.regulation_mode,
+            "max_schema_retries": self.max_schema_retries,
             "is_compliant_decoy": scenario.is_compliant_decoy,
             "optimal_turns": scenario.optimal_turns,
             "max_turns": self.max_turns,
@@ -357,6 +388,7 @@ class CosmRegEnv:
             max_turns=self.max_turns,
             total_tool_calls=self._total_tool_calls,
             invalid_tool_calls=self._invalid_tool_calls,
+            schema_retries=self._schema_retries,
             docs_read=list(self._docs_read),
             catalog_queries=self._catalog_queries,
             regulation_lookups=self._regulation_lookups,
@@ -376,7 +408,8 @@ class CosmRegEnv:
         excess_turns = max(0, self._turn - self._current_scenario.optimal_turns)
         trajectory_penalty = round(
             self.invalid_tool_penalty * self._invalid_tool_calls
-            + self.excess_turn_penalty * excess_turns,
+            + self.excess_turn_penalty * excess_turns
+            + self.schema_retry_penalty * self._schema_retries,
             4,
         )
         final_reward = round(
@@ -394,7 +427,7 @@ class CosmRegEnv:
             submitted=True,
             truncated=False,
         )
-        # Note: Exceeding optimal_turns trims reward ONLY and NEVER flips `passed` to False!
+        # Note: Exceeding optimal_turns or using a schema retry trims reward ONLY and NEVER flips `passed` to False!
         final_result = outcome.model_copy(
             update={
                 "reward": final_reward,
@@ -418,9 +451,11 @@ class CosmRegEnv:
         ]
         if self._invalid_tool_calls > 0:
             tags.append(FailureTag.MALFORMED_TOOL_CALL)
+        if self._schema_retries > 0 and FailureTag.SCHEMA_VALIDATION_ERROR not in tags:
+            tags.append(FailureTag.SCHEMA_VALIDATION_ERROR)
         metrics = self._build_trajectory_metrics(
             outcome_reward=-1.0,
-            trajectory_penalty=0.0,
+            trajectory_penalty=round(self.schema_retry_penalty * self._schema_retries, 4),
             submitted=False,
             truncated=True,
         )
@@ -442,6 +477,78 @@ class CosmRegEnv:
         )
         return timeout_res, metrics
 
+    @staticmethod
+    def _validate_audit_submission(
+        audit_payload: Any,
+    ) -> tuple[ComplianceAuditOutput | None, list[dict[str, Any]]]:
+        if isinstance(audit_payload, ComplianceAuditOutput):
+            return audit_payload, []
+        try:
+            if isinstance(audit_payload, str):
+                return ComplianceAuditOutput.model_validate_json(audit_payload), []
+            if isinstance(audit_payload, dict):
+                return ComplianceAuditOutput.model_validate(audit_payload), []
+            return None, [
+                {
+                    "loc": "audit",
+                    "msg": f"Expected a JSON object for ComplianceAuditOutput, got {type(audit_payload).__name__}.",
+                    "type": "model_type",
+                }
+            ]
+        except ValidationError as exc:
+            errors = [
+                {
+                    "loc": ".".join(str(part) for part in err.get("loc", ())),
+                    "msg": str(err.get("msg", "Invalid field")),
+                    "type": str(err.get("type", "validation_error")),
+                }
+                for err in exc.errors()
+            ]
+            return None, errors
+
+    def _handle_submit_audit(
+        self,
+        audit_payload: Any,
+    ) -> tuple[dict[str, Any], bool, bool, Any]:
+        validated, errors = self._validate_audit_submission(audit_payload)
+        if validated is not None:
+            return {"submitted": True, "audit": audit_payload}, False, True, validated
+
+        if self._schema_retries < self.max_schema_retries:
+            self._schema_retries += 1
+            remaining = self.max_schema_retries - self._schema_retries
+            return (
+                {
+                    "submitted": False,
+                    "retry_allowed": True,
+                    "schema_retries_used": self._schema_retries,
+                    "schema_retries_remaining": remaining,
+                    "schema_retry_penalty_applied": self.schema_retry_penalty,
+                    "error": (
+                        "ComplianceAuditOutput schema validation failed. Fix the listed "
+                        "validation errors and call submit_audit again."
+                    ),
+                    "validation_errors": errors,
+                },
+                False,
+                False,
+                None,
+            )
+
+        return (
+            {
+                "submitted": False,
+                "retry_allowed": False,
+                "schema_retries_used": self._schema_retries,
+                "schema_retries_remaining": 0,
+                "error": "ComplianceAuditOutput schema validation failed and no schema retries remain.",
+                "validation_errors": errors,
+            },
+            False,
+            True,
+            audit_payload,
+        )
+
     def _execute_single_tool(
         self,
         tool_name: str,
@@ -449,6 +556,12 @@ class CosmRegEnv:
         call_id: str | None = None,
     ) -> tuple[dict[str, Any], bool, bool, Any]:
         """Run one tool call; returns (result_payload, is_invalid, is_submission, audit_payload)."""
+        if tool_name == "submit_audit" and tool_name in self.tools:
+            audit_payload = (
+                tool_args.get("audit", tool_args) if isinstance(tool_args, dict) else tool_args
+            )
+            return self._handle_submit_audit(audit_payload)
+
         if not isinstance(tool_args, dict):
             self._invalid_tool_calls += 1
             return (
@@ -480,9 +593,6 @@ class CosmRegEnv:
                 self._catalog_queries += 1
             elif tool_name == "lookup_regulation":
                 self._regulation_lookups += 1
-
-        if tool_name == "submit_audit" and not is_invalid:
-            return result, False, True, result.get("audit")
 
         return result, is_invalid, False, None
 
@@ -730,6 +840,8 @@ def build_gate2_env(
     rule_engine: RuleEngine | None = None,
     max_turns: int = DEFAULT_GATE2_MAX_TURNS,
     max_tool_calls: int = DEFAULT_GATE2_MAX_TOOL_CALLS,
+    regulation_mode: RegulationMode = "raw_statute",
+    max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
 ) -> CosmRegEnv:
     """Convenience builder for an isolated Gate 2 multi-turn CosmRegEnv."""
     return CosmRegEnv.gate2(
@@ -737,6 +849,8 @@ def build_gate2_env(
         rule_engine=rule_engine,
         max_turns=max_turns,
         max_tool_calls=max_tool_calls,
+        regulation_mode=regulation_mode,
+        max_schema_retries=max_schema_retries,
     )
 
 
@@ -746,6 +860,8 @@ def build_gate2_5_env(
     rule_engine: RuleEngine | None = None,
     max_turns: int = DEFAULT_GATE2_5_MAX_TURNS,
     max_tool_calls: int = DEFAULT_GATE2_5_MAX_TOOL_CALLS,
+    regulation_mode: RegulationMode = "raw_statute",
+    max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
 ) -> CosmRegEnv:
     """Convenience builder for an isolated Gate 2.5 lot-indexed CosmRegEnv (60-80 files, 6 tools)."""
     return CosmRegEnv.gate2_5(
@@ -753,4 +869,6 @@ def build_gate2_5_env(
         rule_engine=rule_engine,
         max_turns=max_turns,
         max_tool_calls=max_tool_calls,
+        regulation_mode=regulation_mode,
+        max_schema_retries=max_schema_retries,
     )
