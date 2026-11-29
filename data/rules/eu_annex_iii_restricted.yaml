@@ -32,9 +32,9 @@ rules:
     jurisdiction: EU
     regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Restricted)
     title: Vitamin A (Retinol, Retinyl Acetate, Retinyl Palmitate — Retinol Equivalents cap)
-    source_citation: "Regulation (EC) No 1223/2009, Annex III (Commission Regulation (EU) 2024/996)"
-    audit_status: NEEDS_HUMAN_AUDIT
-    audit_notes: "Commission Regulation (EU) 2024/996 restricts cumulative Vitamin A (Retinol, Retinyl Acetate, Retinyl Palmitate) to 0.05% Retinol Equivalents (RE) in body lotion and 0.3% RE in other leave-on and rinse-off products (placing-on-market deadline 1 Nov 2025; making-available deadline 1 May 2027). Verify exact consolidated Annex III entry numbers and molar RE conversion rounding (Acetate 0.8720, Palmitate 0.5458) against official OJ text."
+    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 376 (Commission Regulation (EU) 2024/996, OJ L, 2024/996, 4.4.2024)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Verified against Commission Regulation (EU) 2024/996 (OJ:L_202400996), Annex III Entry 376: cumulative Vitamin A (Retinol CAS 68-26-8, Retinyl Acetate CAS 127-47-9, Retinyl Palmitate CAS 79-81-2) capped at 0.05% Retinol Equivalents (RE) in body lotion and 0.3% RE in other leave-on and rinse-off products (placing-on-market deadline 1 Nov 2025; making-available deadline 1 May 2027). Molar RE conversion factors derive directly from molecular weights: MW(Retinol 286.45) / MW(Retinyl Acetate 328.49) = 0.8720 and MW(Retinol 286.45) / MW(Retinyl Palmitate 524.86) = 0.5458."
     severity: major
     rule_type: retinol_equivalent_cap
     expected_target_format: "RETINOL EQUIVALENTS"
@@ -56,15 +56,15 @@ rules:
     default_max_pct: 0.30
     placing_on_market_effective_date: "2025-11-01"
     making_available_effective_date: "2027-05-01"
-    summary_for_open_book: "EU Reg 2024/996 Vitamin A (Retinol + Retinyl Acetate * 0.8720 + Retinyl Palmitate * 0.5458): max 0.05% RE in body lotions, max 0.30% RE in other leave-on and rinse-off products (placing on market from 2025-11-01; making available from 2027-05-01)."
+    summary_for_open_book: "EU Reg 2024/996 Annex III Entry 376 Vitamin A (Retinol + Retinyl Acetate * 0.8720 + Retinyl Palmitate * 0.5458): max 0.05% RE in body lotions, max 0.30% RE in other leave-on and rinse-off products (placing on market from 2025-11-01; making available from 2027-05-01)."
 
   - rule_id: EU_ANNEX_III_VITAMIN_A_LABEL
     jurisdiction: EU
     regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Labeling)
     title: Mandatory Vitamin A consumer intake warning label
-    source_citation: "Regulation (EC) No 1223/2009, Annex III (Commission Regulation (EU) 2024/996)"
-    audit_status: NEEDS_HUMAN_AUDIT
-    audit_notes: "Products containing Retinol, Retinyl Acetate, or Retinyl Palmitate must carry the mandatory warning: 'Contains Vitamin A. Consider your daily intake before use.' (placing-on-market deadline 1 Nov 2025; making-available deadline 1 May 2027)."
+    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 376, Column (i) (Commission Regulation (EU) 2024/996, OJ L, 2024/996, 4.4.2024)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Verified against Commission Regulation (EU) 2024/996 (OJ:L_202400996), Annex III Entry 376, Column (i): products containing Retinol, Retinyl Acetate, or Retinyl Palmitate must carry the mandatory wording 'Contains Vitamin A. Consider your daily intake before use.' (placing-on-market deadline 1 Nov 2025; making-available deadline 1 May 2027)."
     severity: moderate
     rule_type: label_warning
     expected_target_format: "PRODUCT_LEVEL"
@@ -72,7 +72,7 @@ rules:
     warning_key: "vitamin_a_warning"
     placing_on_market_effective_date: "2025-11-01"
     making_available_effective_date: "2027-05-01"
-    summary_for_open_book: "EU products containing Retinol, Retinyl Acetate, or Retinyl Palmitate must display 'Contains Vitamin A. Consider your daily intake before use.' (target: PRODUCT_LEVEL; placing on market from 2025-11-01, making available from 2027-05-01)."
+    summary_for_open_book: "EU Annex III Entry 376 (Reg 2024/996): products containing Retinol, Retinyl Acetate, or Retinyl Palmitate must display 'Contains Vitamin A. Consider your daily intake before use.' (target: PRODUCT_LEVEL; placing on market from 2025-11-01, making available from 2027-05-01)."
 
   - rule_id: EU_ANNEX_III_94_BPO
     jurisdiction: EU
@@ -95,9 +95,9 @@ rules:
     jurisdiction: EU
     regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Restricted)
     title: Alpha-Arbutin concentration caps by product type
-    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 377 (Commission Regulation (EU) 2024/996)"
-    audit_status: NEEDS_HUMAN_AUDIT
-    audit_notes: "Commission Regulation (EU) 2024/996 (Annex III Entry 377) caps Alpha-Arbutin (CAS 84380-01-8) at 2.0% in face creams and 0.5% in body lotions (placing-on-market deadline 1 Feb 2025; making-available deadline 1 Nov 2025) and requires hydroquinone levels to remain at unavoidable trace levels."
+    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 377 (Commission Regulation (EU) 2024/996, OJ L, 2024/996, 4.4.2024)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Verified against Commission Regulation (EU) 2024/996 (OJ:L_202400996), Annex III Entry 377: Alpha-Arbutin (CAS 84380-01-8, EC 617-561-8) capped at 2.0% in face creams and 0.5% in body lotions (placing-on-market deadline 1 Feb 2025; making-available deadline 1 Nov 2025); hydroquinone levels must remain as low as possible in formulations and no higher than unavoidable trace levels."
     severity: major
     rule_type: concentration_cap
     expected_target_format: "ALPHA-ARBUTIN"
@@ -115,9 +115,9 @@ rules:
     jurisdiction: EU
     regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Restricted)
     title: Arbutin (Beta-Arbutin) concentration cap in face creams
-    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 378 (Commission Regulation (EU) 2024/996)"
-    audit_status: NEEDS_HUMAN_AUDIT
-    audit_notes: "Commission Regulation (EU) 2024/996 (Annex III Entry 378) restricts Arbutin (CAS 497-76-7) to max 7.0% in face creams (placing-on-market deadline 1 Feb 2025; making-available deadline 1 Nov 2025) and requires hydroquinone levels to remain at unavoidable trace levels."
+    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 378 (Commission Regulation (EU) 2024/996, OJ L, 2024/996, 4.4.2024)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Verified against Commission Regulation (EU) 2024/996 (OJ:L_202400996), Annex III Entry 378: Arbutin (CAS 497-76-7, EC 207-850-3) capped at 7.0% in face creams (placing-on-market deadline 1 Feb 2025; making-available deadline 1 Nov 2025); hydroquinone levels must remain as low as possible in formulations and no higher than unavoidable trace levels."
     severity: major
     rule_type: concentration_cap
     expected_target_format: "ARBUTIN"
@@ -134,9 +134,9 @@ rules:
     jurisdiction: EU
     regulation_group: EU Regulation (EC) No 1223/2009 — Annex III (Restricted)
     title: Kojic Acid concentration & product-type restriction
-    source_citation: "Regulation (EC) No 1223/2009, Annex III (Commission Regulation (EU) 2024/996)"
-    audit_status: NEEDS_HUMAN_AUDIT
-    audit_notes: "Commission Regulation (EU) 2024/996 restricts Kojic Acid (CAS 501-30-4) to max 1.0% in face and hand products only (prohibited in body lotions; placing-on-market deadline 1 Feb 2025; making-available deadline 1 Nov 2025). Verify exact consolidated Annex III entry number."
+    source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 375 (Commission Regulation (EU) 2024/996, OJ L, 2024/996, 4.4.2024)"
+    audit_status: VERIFIED_PRIMARY_TEXT
+    audit_notes: "Verified against Commission Regulation (EU) 2024/996 (OJ:L_202400996), Annex III Entry 375: Kojic Acid (CAS 501-30-4, EC 207-922-4) restricted to max 1.0% in face and hand products only (prohibited in body lotions; placing-on-market deadline 1 Feb 2025; making-available deadline 1 Nov 2025)."
     severity: major
     rule_type: concentration_cap
     expected_target_format: "KOJIC ACID"
@@ -148,4 +148,4 @@ rules:
     allowed_product_types: ["leave_on_face", "leave_on_hand"]
     placing_on_market_effective_date: "2025-02-01"
     making_available_effective_date: "2025-11-01"
-    summary_for_open_book: "Kojic Acid (EU Reg 2024/996): max 1.0% in face and hand products only; prohibited in body lotions (placing on market from 2025-02-01; making available from 2025-11-01)."
+    summary_for_open_book: "Kojic Acid (EU Annex III Entry 375, Reg 2024/996): max 1.0% in face and hand products only; prohibited in body lotions (placing on market from 2025-02-01; making available from 2025-11-01)."

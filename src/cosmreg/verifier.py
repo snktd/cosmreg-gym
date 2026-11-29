@@ -216,6 +216,7 @@ class DeterministicVerifier:
             category_ok = pred.category == g.category
             if not category_ok:
                 all_matched_clean = False
+                add_tag(FailureTag.VIOLATION_CATEGORY_MISMATCH)
                 diagnostics.append(
                     f"Category mismatch on {label}: got {pred.category.value}, expected {g.category.value}"
                 )

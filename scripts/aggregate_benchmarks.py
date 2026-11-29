@@ -1,0 +1,648 @@
+#!/usr/bin/env python3
+"""Deterministic benchmark trajectory exporter and leaderboard aggregator for CosmReg-Gym.
+
+Reads saved v0_1_public run JSONs (optionally sanitizing + offline-rescoring them into
+`benchmarks/v0.1/trajectories/` with strict parity assertions) and deterministically
+generates `benchmarks/v0.1/summary.json` and `benchmarks/v0.1/leaderboard.md`.
+
+Usage:
+    # Re-aggregate summary.json and leaderboard.md from committed sanitized trajectories:
+    uv run python scripts/aggregate_benchmarks.py
+
+    # Export sanitized + offline-rescored trajectories from raw local run logs, then aggregate:
+    uv run python scripts/aggregate_benchmarks.py --export-from results/v0_1_public
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import re
+import sys
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+# Ensure `src/` is importable when invoked directly as `python scripts/aggregate_benchmarks.py`
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_SRC_DIR = _REPO_ROOT / "src"
+if str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
+
+from cosmreg.harness import load_v0_1_public_scenarios
+from cosmreg.rules.engine import RuleEngine
+from cosmreg.schemas import FailureTag, Scenario
+from cosmreg.security import redact_obj
+from cosmreg.verifier import DeterministicVerifier
+
+RELEASE_VERSION = "0.1.1"
+SNAPSHOT_DATE = "November 2026"
+
+_TIER_ORDER = (
+    "Tier 2 — Workhorse Agentic",
+    "Tier 3 — Current Budget (RLVR Targets)",
+    "Deterministic Baselines",
+)
+
+_MODEL_TIERS: dict[tuple[str, str], str] = {
+    ("gemini", "gemini-4-hydrogen"): "Tier 2 — Workhorse Agentic",
+    ("openai", "gpt-6.2-sol"): "Tier 2 — Workhorse Agentic",
+    ("anthropic", "claude-sonnet-5-5"): "Tier 2 — Workhorse Agentic",
+    ("openai", "gpt-6-luna"): "Tier 3 — Current Budget (RLVR Targets)",
+    ("anthropic", "claude-haiku-5-5"): "Tier 3 — Current Budget (RLVR Targets)",
+}
+
+_STRIP_HEADER_CONTAINER_KEYS: frozenset[str] = frozenset(
+    {
+        "headers",
+        "request_headers",
+        "response_headers",
+        "http_headers",
+    }
+)
+
+_LOCAL_PATH_PATTERN = re.compile(
+    r"(?:/home/[A-Za-z0-9._-]+|/Users/[A-Za-z0-9._-]+|/root|/tmp/cosmreg[A-Za-z0-9._-]*)(?:/[^\s'\"<>]*)?"
+)
+
+
+def _strip_headers_and_local_paths(obj: Any) -> Any:
+    """Recursively strip HTTP header containers and any local filesystem paths."""
+    if isinstance(obj, str):
+        return _LOCAL_PATH_PATTERN.sub("[LOCAL_PATH]", obj)
+    if isinstance(obj, dict):
+        cleaned: dict[Any, Any] = {}
+        for k, v in obj.items():
+            if isinstance(k, str) and k.strip().lower() in _STRIP_HEADER_CONTAINER_KEYS:
+                continue
+            cleaned[k] = _strip_headers_and_local_paths(v)
+        return cleaned
+    if isinstance(obj, list):
+        return [_strip_headers_and_local_paths(item) for item in obj]
+    return obj
+
+
+def sanitize_trajectory_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Pass a full run JSON through `redact_obj()` and strip HTTP headers / local paths."""
+    redacted = redact_obj(payload)
+    return _strip_headers_and_local_paths(redacted)
+
+
+def _extract_submitted_audit(tool_history: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Return the validated submitted audit payload from `tool_history`, if present."""
+    for entry in reversed(tool_history):
+        if entry.get("tool_name") != "submit_audit":
+            continue
+        res = entry.get("result")
+        if isinstance(res, dict) and res.get("submitted") is True and isinstance(res.get("audit"), dict):
+            return res["audit"]
+    return None
+
+
+def _recompute_run_metrics(run_payload: dict[str, Any]) -> dict[str, Any]:
+    """Recompute top-level `metrics` deterministically from `run_payload['scenarios']`."""
+    scenarios = run_payload["scenarios"]
+    n = len(scenarios)
+    if n == 0:
+        raise ValueError("Run payload contains 0 scenarios")
+
+    passed_count = sum(1 for s in scenarios if s["verification"]["passed"])
+    rewards = [float(s["verification"]["reward"]) for s in scenarios]
+    outcome_rewards = [float(s["trajectory_metrics"]["outcome_reward"]) for s in scenarios]
+    turns = [int(s["trajectory_metrics"]["turns_used"]) for s in scenarios]
+    calls = [int(s["trajectory_metrics"]["total_tool_calls"]) for s in scenarios]
+    invalid_calls = sum(int(s["trajectory_metrics"].get("invalid_tool_calls", 0)) for s in scenarios)
+    latencies = [float(s.get("latency_ms", 0.0)) for s in scenarios]
+    total_tokens = sum(int((s.get("usage") or {}).get("total_tokens", 0)) for s in scenarios)
+
+    tag_counts: Counter[str] = Counter()
+    group_buckets: dict[str, list[dict[str, Any]]] = {}
+    split_buckets: dict[str, list[dict[str, Any]]] = {"curated_lot_qms": [], "ood_20": []}
+
+    for s in scenarios:
+        for tag in s["verification"].get("failure_tags", []):
+            tag_counts[str(tag)] += 1
+        grp = str(s.get("group", "unknown"))
+        group_buckets.setdefault(grp, []).append(s)
+        split = "curated_lot_qms" if str(s["scenario_id"]).startswith("G25-") else "ood_20"
+        split_buckets[split].append(s)
+
+    def _bucket_stats(items: list[dict[str, Any]]) -> dict[str, Any]:
+        c = len(items)
+        p = sum(1 for x in items if x["verification"]["passed"])
+        mr = sum(float(x["verification"]["reward"]) for x in items) / c if c else 0.0
+        return {
+            "count": c,
+            "passed": p,
+            "pass_rate": round(p / c, 4) if c else 0.0,
+            "mean_reward": round(mr, 4),
+        }
+
+    # Sort failure taxonomy deterministically by (-count, tag)
+    failure_taxonomy = {
+        tag: count for tag, count in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    }
+
+    return {
+        "total_scenarios": n,
+        "passed_count": passed_count,
+        "pass_rate": round(passed_count / n, 4),
+        "mean_reward": round(sum(rewards) / n, 4),
+        "mean_outcome_reward": round(sum(outcome_rewards) / n, 4),
+        "mean_turns": round(sum(turns) / n, 2),
+        "mean_tool_calls": round(sum(calls) / n, 2),
+        "total_invalid_tool_calls": invalid_calls,
+        "mean_latency_ms": round(sum(latencies) / n, 2),
+        "total_tokens": total_tokens,
+        "group_breakdown": {grp: _bucket_stats(group_buckets[grp]) for grp in sorted(group_buckets)},
+        "failure_taxonomy": failure_taxonomy,
+        "split_breakdown": {
+            "curated_lot_qms": _bucket_stats(split_buckets["curated_lot_qms"]),
+            "ood_20": _bucket_stats(split_buckets["ood_20"]),
+        },
+    }
+
+
+def _discover_export_source_files(export_from: Path) -> list[Path]:
+    """Collect the 9 canonical `v0_1_public` run JSON files from a local results directory."""
+    candidates: list[Path] = []
+    for search_dir in (export_from, export_from / "live"):
+        if not search_dir.is_dir():
+            continue
+        for p in sorted(search_dir.glob("v0_1_public_*.json")):
+            if p.name.endswith("_leaderboard.json"):
+                continue
+            candidates.append(p)
+    if not candidates:
+        raise FileNotFoundError(f"No v0_1_public_*.json run files found under {export_from}")
+    return sorted(candidates, key=lambda p: p.name)
+
+
+def export_sanitized_trajectories(
+    export_from: Path,
+    trajectories_dir: Path,
+    *,
+    strict_v011_parity: bool = True,
+) -> list[dict[str, Any]]:
+    """Sanitize, offline-rescore, parity-check, and export `v0_1_public` trajectories."""
+    source_files = _discover_export_source_files(export_from)
+    scenarios_by_id: dict[str, Scenario] = {
+        s.scenario_id: s for s in load_v0_1_public_scenarios()
+    }
+    verifier = DeterministicVerifier(RuleEngine())
+
+    trajectories_dir.mkdir(parents=True, exist_ok=True)
+    tag_diffs: list[dict[str, Any]] = []
+    total_episodes = 0
+
+    for src_path in source_files:
+        raw = json.loads(src_path.read_text(encoding="utf-8"))
+        sanitized = sanitize_trajectory_payload(copy.deepcopy(raw))
+        provider = str(sanitized["provider"])
+        model = str(sanitized["model"])
+
+        for row in sanitized["scenarios"]:
+            total_episodes += 1
+            sid = str(row["scenario_id"])
+            old_v = row["verification"]
+            tm = row["trajectory_metrics"]
+            old_passed = bool(old_v["passed"])
+            old_reward = float(old_v["reward"])
+            old_tags = list(old_v.get("failure_tags", []))
+            old_turns = int(tm["turns_used"])
+            old_calls = int(tm["total_tool_calls"])
+            old_tokens = int((row.get("usage") or {}).get("total_tokens", 0))
+            old_latency = float(row.get("latency_ms", 0.0))
+
+            submitted_audit = _extract_submitted_audit(row.get("tool_history", []))
+            if submitted_audit is not None:
+                gt_scenario = scenarios_by_id[sid]
+                outcome = verifier.verify(gt_scenario, submitted_audit)
+                traj_penalty = float(tm.get("trajectory_penalty", 0.0))
+                rescored_reward = round(max(-1.0, min(1.0, outcome.reward - traj_penalty)), 4)
+                rescored_tags = [t.value for t in outcome.failure_tags]
+                if int(tm.get("invalid_tool_calls", 0)) > 0 and FailureTag.MALFORMED_TOOL_CALL.value not in rescored_tags:
+                    rescored_tags.append(FailureTag.MALFORMED_TOOL_CALL.value)
+
+                # Strict parity check: outcome, reward, turns, calls, tokens, latency MUST match v0.1.0
+                if outcome.passed != old_passed:
+                    raise AssertionError(
+                        f"Parity failure on {provider}/{model} {sid}: passed {old_passed} -> {outcome.passed}"
+                    )
+                if abs(rescored_reward - old_reward) > 1e-6:
+                    raise AssertionError(
+                        f"Parity failure on {provider}/{model} {sid}: reward {old_reward} -> {rescored_reward}"
+                    )
+                if int(tm["turns_used"]) != old_turns or int(tm["total_tool_calls"]) != old_calls:
+                    raise AssertionError(f"Trajectory metrics mutated on {provider}/{model} {sid}")
+                if int((row.get("usage") or {}).get("total_tokens", 0)) != old_tokens:
+                    raise AssertionError(f"Token usage mutated on {provider}/{model} {sid}")
+                if abs(float(row.get("latency_ms", 0.0)) - old_latency) > 1e-6:
+                    raise AssertionError(f"Latency mutated on {provider}/{model} {sid}")
+
+                if rescored_tags != old_tags:
+                    tag_diffs.append(
+                        {
+                            "provider": provider,
+                            "model": model,
+                            "scenario_id": sid,
+                            "old_tags": old_tags,
+                            "new_tags": rescored_tags,
+                        }
+                    )
+
+                old_v["failure_tags"] = rescored_tags
+                old_v["diagnostics"] = list(outcome.diagnostics)
+                old_v["matched_violations"] = list(outcome.matched_violations)
+                old_v["missed_violations"] = list(outcome.missed_violations)
+                old_v["false_positive_violations"] = list(outcome.false_positive_violations)
+                old_v["sub_scores"] = outcome.sub_scores.model_dump(mode="json")
+
+            # Permanent Stage 1 diagnostic invariant on every episode
+            if not old_v["passed"] and len(old_v.get("failure_tags", [])) < 1:
+                raise AssertionError(
+                    f"Untagged failure detected after rescore on {provider}/{model} {sid}"
+                )
+
+        sanitized["metrics"] = _recompute_run_metrics(sanitized)
+
+        out_path = trajectories_dir / src_path.name
+        out_path.write_text(
+            json.dumps(sanitized, separators=(",", ":"), ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+    if strict_v011_parity:
+        expected_diffs = [
+            {
+                "provider": "anthropic",
+                "model": "claude-haiku-5-5",
+                "scenario_id": "G25-08",
+                "old_tags": [],
+                "new_tags": [FailureTag.VIOLATION_CATEGORY_MISMATCH.value],
+            }
+        ]
+        if tag_diffs != expected_diffs:
+            raise AssertionError(
+                f"Unexpected v0.1.1 parity diff across {total_episodes} episodes!\n"
+                f"Expected: {expected_diffs}\nActual:   {tag_diffs}"
+            )
+
+    return tag_diffs
+
+
+def _resolve_tier(provider: str, model: str) -> str:
+    if provider == "mock":
+        return "Deterministic Baselines"
+    return _MODEL_TIERS.get((provider, model), "Other Models")
+
+
+def _display_model(model: str, reasoning_effort: str | None) -> str:
+    if reasoning_effort:
+        return f"{model} ({reasoning_effort})"
+    return model
+
+
+def _parse_iso_utc(ts: str) -> datetime:
+    return datetime.fromisoformat(ts).astimezone(UTC)
+
+
+def build_summary(trajectories_dir: Path) -> dict[str, Any]:
+    """Deterministically build `summary.json` directly from trajectory JSON files."""
+    traj_files = sorted(trajectories_dir.glob("*.json"))
+    if not traj_files:
+        raise FileNotFoundError(f"No trajectory JSON files found in {trajectories_dir}")
+
+    models_entries: list[dict[str, Any]] = []
+    timestamps: list[datetime] = []
+
+    for path in traj_files:
+        run = json.loads(path.read_text(encoding="utf-8"))
+        provider = str(run["provider"])
+        model = str(run["model"])
+        reasoning_effort = run.get("reasoning_effort")
+        ts_raw = str(run["timestamp_utc"])
+        timestamps.append(_parse_iso_utc(ts_raw))
+
+        scenarios_out: list[dict[str, Any]] = []
+        tag_counts: Counter[str] = Counter()
+        curated_rows: list[dict[str, Any]] = []
+        ood_rows: list[dict[str, Any]] = []
+
+        total_tokens = 0
+        total_invalid_calls = 0
+
+        for s in run["scenarios"]:
+            sid = str(s["scenario_id"])
+            split = "curated_lot_qms" if sid.startswith("G25-") else "ood_20"
+            v = s["verification"]
+            tm = s["trajectory_metrics"]
+            sub = v["sub_scores"]
+            tool_history = s.get("tool_history", [])
+
+            passed = bool(v["passed"])
+            failure_tags = list(v.get("failure_tags", []))
+            if not passed and len(failure_tags) < 1:
+                raise AssertionError(
+                    f"Diagnostic invariant violated: {provider}/{model} {sid} failed with empty failure_tags"
+                )
+
+            tool_calls = int(tm["total_tool_calls"])
+            if len(tool_history) > 0 and tool_calls <= 0:
+                raise AssertionError(
+                    f"Inconsistent tool_calls={tool_calls} on non-empty tool_history ({provider}/{model} {sid})"
+                )
+
+            for tag in failure_tags:
+                tag_counts[str(tag)] += 1
+
+            total_tokens += int((s.get("usage") or {}).get("total_tokens", 0))
+            total_invalid_calls += int(tm.get("invalid_tool_calls", 0))
+
+            row = {
+                "scenario_id": sid,
+                "split": split,
+                "passed": passed,
+                "reward": round(float(v["reward"]), 4),
+                "safety_recall": round(float(sub["safety_recall"]), 4),
+                "precision": round(float(sub["precision"]), 4),
+                "math_accuracy": round(float(sub["math_accuracy"]), 4),
+                "citation_accuracy": round(float(sub["citation_accuracy"]), 4),
+                "turns_used": int(tm["turns_used"]),
+                "tool_calls": tool_calls,
+                "latency_ms": round(float(s.get("latency_ms", 0.0)), 1),
+                "failure_tags": failure_tags,
+            }
+            scenarios_out.append(row)
+            if split == "curated_lot_qms":
+                curated_rows.append(row)
+            else:
+                ood_rows.append(row)
+
+        n = len(scenarios_out)
+        passed_count = sum(1 for r in scenarios_out if r["passed"])
+        curated_passed = sum(1 for r in curated_rows if r["passed"])
+        ood_passed = sum(1 for r in ood_rows if r["passed"])
+
+        mean_reward = round(sum(r["reward"] for r in scenarios_out) / n, 4)
+        mean_turns = round(sum(r["turns_used"] for r in scenarios_out) / n, 2)
+        mean_tool_calls_exact = sum(r["tool_calls"] for r in scenarios_out) / n
+        mean_tool_calls = round(mean_tool_calls_exact, 2)
+        mean_latency_s = round((sum(r["latency_ms"] for r in scenarios_out) / n) / 1000.0, 2)
+
+        # Verify exact numeric consistency between per-row tool_calls and aggregate mean_tool_calls
+        if abs(mean_tool_calls_exact - mean_tool_calls) > 0.0051:
+            raise AssertionError("Rounding mismatch on mean_tool_calls")
+
+        top_failure_tags = [
+            {"tag": tag, "count": count}
+            for tag, count in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
+        ]
+
+        models_entries.append(
+            {
+                "tier": _resolve_tier(provider, model),
+                "provider": provider,
+                "model": model,
+                "display_model": _display_model(model, reasoning_effort),
+                "reasoning_effort": reasoning_effort,
+                "timestamp_utc": ts_raw,
+                "trajectory_file": f"trajectories/{path.name}",
+                "max_turns": int(run["max_turns"]),
+                "max_tool_calls": int(run["max_tool_calls"]),
+                "metrics": {
+                    "total_scenarios": n,
+                    "passed_count": passed_count,
+                    "pass_rate": round(passed_count / n, 4),
+                    "curated_lot_qms_passed": curated_passed,
+                    "curated_lot_qms_count": len(curated_rows),
+                    "curated_lot_qms_pass_rate": round(curated_passed / len(curated_rows), 4)
+                    if curated_rows
+                    else 0.0,
+                    "curated_lot_qms_mean_reward": round(
+                        sum(r["reward"] for r in curated_rows) / len(curated_rows), 4
+                    )
+                    if curated_rows
+                    else 0.0,
+                    "ood_20_passed": ood_passed,
+                    "ood_20_count": len(ood_rows),
+                    "ood_20_pass_rate": round(ood_passed / len(ood_rows), 4) if ood_rows else 0.0,
+                    "ood_20_mean_reward": round(
+                        sum(r["reward"] for r in ood_rows) / len(ood_rows), 4
+                    )
+                    if ood_rows
+                    else 0.0,
+                    "mean_reward": mean_reward,
+                    "mean_turns": mean_turns,
+                    "mean_tool_calls": mean_tool_calls,
+                    "total_invalid_tool_calls": total_invalid_calls,
+                    "mean_latency_s": mean_latency_s,
+                    "total_tokens": total_tokens,
+                    "top_failure_tags": top_failure_tags,
+                },
+                "scenarios": scenarios_out,
+            }
+        )
+
+    tier_rank = {name: idx for idx, name in enumerate(_TIER_ORDER)}
+    models_entries.sort(
+        key=lambda m: (
+            tier_rank.get(m["tier"], len(_TIER_ORDER)),
+            -m["metrics"]["pass_rate"],
+            -m["metrics"]["mean_reward"],
+            m["metrics"]["mean_tool_calls"],
+            m["display_model"],
+        )
+    )
+
+    # Deterministic timestamp derived strictly from trajectory files for byte-for-byte reproducibility
+    latest_ts = max(timestamps).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    return {
+        "benchmark": "CosmReg-Gym",
+        "release_version": RELEASE_VERSION,
+        "suite": "v0_1_public",
+        "suite_composition": {
+            "total_episodes": 30,
+            "curated_lot_qms": "10 lot-indexed QMS audits (G25-01..G25-10, 60-80 files/episode)",
+            "ood_20": "20 fixed-seed procedural ood_test episodes (seeds 200000..200019, difficulty=lot_indexed_hard, 4 held-out statutory rule families)",
+            "tools": [
+                "list_qms_documents",
+                "read_document",
+                "search_qms_text",
+                "search_supplier_catalog",
+                "lookup_regulation",
+                "submit_audit",
+            ],
+            "max_turns": 22,
+            "max_tool_calls": 45,
+        },
+        "snapshot_date": SNAPSHOT_DATE,
+        "generated_utc": latest_ts,
+        "models": models_entries,
+    }
+
+
+def _fmt_pct_count(passed: int, total: int, *, bold: bool = False) -> str:
+    pct = f"{(100.0 * passed / total):.1f}%" if total else "0.0%"
+    return f"**{pct}** ({passed}/{total})" if bold else f"{pct} ({passed}/{total})"
+
+
+def _fmt_reward(val: float) -> str:
+    return f"**{val:+.3f}**"
+
+
+def _fmt_tokens(tokens: int, provider: str) -> str:
+    if provider == "mock" and tokens == 0:
+        return "—"
+    return f"{tokens:,}"
+
+
+def _fmt_tags(tags: list[dict[str, Any]]) -> str:
+    if not tags:
+        return "—"
+    return ", ".join(f"`{t['tag']}` ({t['count']})" for t in tags[:3])
+
+
+def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
+    """Render `benchmarks/v0.1/leaderboard.md` deterministically from `summary`."""
+    lines: list[str] = [
+        f"# CosmReg-Gym v0.1 — Frozen Public Leaderboard ({summary['snapshot_date']})",
+        "",
+        "All models are evaluated identically on the frozen 30-episode **`v0_1_public`** suite:",
+        "- **Curated Lot-QMS (10):** 10 hand-authored lot-indexed QMS investigations (60–80 files/episode covering multi-lot BOMs, EU transitional dates, secondary label conditions, dual-jurisdiction US/EU separation, and hard missing-evidence traps).",
+        "- **OOD-20 (20):** 20 fixed-seed procedural `ood_test` episodes (`seeds 200000..200019`, `difficulty=lot_indexed_hard`, uniform zero-shortcut naming via `QmsNamingFactory`, spanning 4 structurally held-out statutory rule families).",
+        "- **Action space & budgets:** Unified 6-tool action space (`list_qms_documents`, `read_document`, `search_qms_text`, `search_supplier_catalog`, `lookup_regulation`, `submit_audit`), `--max-turns 22`, `--max-tool-calls 45`, deterministic verifier reward in `[-1.0, +1.0]`.",
+        "- **v0.1.1 hygiene note:** Regenerated deterministically via [`scripts/aggregate_benchmarks.py`](../../scripts/aggregate_benchmarks.py) from sanitized [`trajectories/`](trajectories/); fixed the v0.1.0 per-scenario `tool_calls: 0` serialization bug in `summary.json` and offline-rescored `claude-haiku-5-5` `G25-08` to emit `violation_category_mismatch` (zero pass-rate, reward, turn, call, or token changes across all 270 episodes).",
+        "",
+    ]
+
+    tiers_present: list[str] = []
+    for m in summary["models"]:
+        if m["tier"] not in tiers_present:
+            tiers_present.append(m["tier"])
+
+    for tier in tiers_present:
+        lines.append(f"## {tier}")
+        lines.append("")
+        lines.append(
+            "| Provider | Model | Overall Pass (30) | Curated Lot-QMS (10) | OOD-20 (20) | Mean Reward | Mean Turns | Mean Calls | Latency (s/case) | Total Tokens | Top Failure Tags |"
+        )
+        lines.append("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+        for m in summary["models"]:
+            if m["tier"] != tier:
+                continue
+            met = m["metrics"]
+            lines.append(
+                f"| `{m['provider']}` | `{m['display_model']}` "
+                f"| {_fmt_pct_count(met['passed_count'], met['total_scenarios'], bold=True)} "
+                f"| {_fmt_pct_count(met['curated_lot_qms_passed'], met['curated_lot_qms_count'])} "
+                f"| {_fmt_pct_count(met['ood_20_passed'], met['ood_20_count'])} "
+                f"| {_fmt_reward(met['mean_reward'])} "
+                f"| {met['mean_turns']:.1f} "
+                f"| {met['mean_tool_calls']:.1f} "
+                f"| {met['mean_latency_s']:.1f}s "
+                f"| {_fmt_tokens(met['total_tokens'], m['provider'])} "
+                f"| {_fmt_tags(met['top_failure_tags'])} |"
+            )
+        lines.append("")
+
+    lines.extend(
+        [
+            "---",
+            "",
+            "### Reproducing This Leaderboard",
+            "",
+            "```bash",
+            "# Deterministically regenerate summary.json & leaderboard.md from committed sanitized trajectories",
+            "uv run python scripts/aggregate_benchmarks.py",
+            "",
+            "# Zero-cost deterministic baselines",
+            "uv run cosmreg eval-gate2 --suite v0_1_public --all-baselines --out-dir results/v0_1_public",
+            "",
+            "# Live model evaluation (requires GEMINI_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY)",
+            "uv run cosmreg eval-gate2 --suite v0_1_public --provider gemini --model gemini-4-hydrogen --reasoning-effort medium --concurrency 4",
+            "uv run cosmreg eval-gate2 --suite v0_1_public --provider anthropic --model claude-sonnet-5-5 --concurrency 4",
+            "uv run cosmreg eval-gate2 --suite v0_1_public --provider openai --model gpt-6.2-sol --concurrency 4",
+            "```",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def aggregate_to_dir(trajectories_dir: Path, out_dir: Path) -> tuple[Path, Path, dict[str, Any]]:
+    """Build and write `summary.json` and `leaderboard.md` from `trajectories_dir`."""
+    summary = build_summary(trajectories_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    summary_path = out_dir / "summary.json"
+    leaderboard_path = out_dir / "leaderboard.md"
+
+    summary_path.write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    leaderboard_path.write_text(
+        render_leaderboard_markdown(summary),
+        encoding="utf-8",
+    )
+    return summary_path, leaderboard_path, summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Export secret-redacted v0_1_public trajectories and deterministically aggregate summary.json & leaderboard.md."
+    )
+    parser.add_argument(
+        "--trajectories-dir",
+        type=Path,
+        default=_REPO_ROOT / "benchmarks" / "v0.1" / "trajectories",
+        help="Directory containing sanitized trajectory JSON files (default: benchmarks/v0.1/trajectories).",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=_REPO_ROOT / "benchmarks" / "v0.1",
+        help="Output directory for summary.json and leaderboard.md (default: benchmarks/v0.1).",
+    )
+    parser.add_argument(
+        "--export-from",
+        type=Path,
+        default=None,
+        help="Optional raw run results directory (e.g. results/v0_1_public) to sanitize, offline-rescore, and export into --trajectories-dir before aggregating.",
+    )
+    parser.add_argument(
+        "--no-strict-v011-parity",
+        action="store_true",
+        help="Disable the v0.1.1 single-episode G25-08 tag-diff parity assertion when exporting custom runs.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.export_from is not None:
+        diffs = export_sanitized_trajectories(
+            args.export_from,
+            args.trajectories_dir,
+            strict_v011_parity=not args.no_strict_v011_parity,
+        )
+        print(
+            f"Exported sanitized trajectories to {args.trajectories_dir} "
+            f"(offline rescore parity OK; tag diffs={len(diffs)})."
+        )
+        for d in diffs:
+            print(
+                f"  - {d['provider']}/{d['model']} {d['scenario_id']}: "
+                f"{d['old_tags']} -> {d['new_tags']}"
+            )
+
+    summary_path, leaderboard_path, summary = aggregate_to_dir(args.trajectories_dir, args.out_dir)
+    print(
+        f"Wrote {summary_path} and {leaderboard_path} "
+        f"({len(summary['models'])} models, release v{summary['release_version']})."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

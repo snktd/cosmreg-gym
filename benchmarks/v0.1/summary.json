@@ -1,6 +1,6 @@
 {
   "benchmark": "CosmReg-Gym",
-  "release_version": "0.1.0",
+  "release_version": "0.1.1",
   "suite": "v0_1_public",
   "suite_composition": {
     "total_episodes": 30,
@@ -18,15 +18,16 @@
     "max_tool_calls": 45
   },
   "snapshot_date": "November 2026",
-  "generated_utc": "2026-11-25T02:32:47Z",
+  "generated_utc": "2026-11-25T02:32:17Z",
   "models": [
     {
-      "tier": "Tier 2 \u2014 Workhorse Agentic",
+      "tier": "Tier 2 — Workhorse Agentic",
       "provider": "gemini",
       "model": "gemini-4-hydrogen",
       "display_model": "gemini-4-hydrogen (medium)",
       "reasoning_effort": "medium",
       "timestamp_utc": "2026-11-25T02:29:30.550310+00:00",
+      "trajectory_file": "trajectories/v0_1_public_gemini_gemini-4-hydrogen_medium.json",
       "max_turns": 22,
       "max_tool_calls": 45,
       "metrics": {
@@ -60,7 +61,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 24,
           "latency_ms": 40793.3,
           "failure_tags": []
         },
@@ -74,7 +75,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 20,
           "latency_ms": 23941.8,
           "failure_tags": []
         },
@@ -88,7 +89,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 7,
-          "tool_calls": 0,
+          "tool_calls": 35,
           "latency_ms": 23719.7,
           "failure_tags": []
         },
@@ -102,7 +103,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 19,
           "latency_ms": 26115.5,
           "failure_tags": []
         },
@@ -116,7 +117,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 23,
           "latency_ms": 25983.5,
           "failure_tags": []
         },
@@ -130,7 +131,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 19,
           "latency_ms": 24687.4,
           "failure_tags": []
         },
@@ -144,7 +145,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 17,
           "latency_ms": 21275.7,
           "failure_tags": []
         },
@@ -158,7 +159,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 8,
-          "tool_calls": 0,
+          "tool_calls": 33,
           "latency_ms": 44684.1,
           "failure_tags": []
         },
@@ -172,7 +173,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 17,
           "latency_ms": 15028.5,
           "failure_tags": []
         },
@@ -186,7 +187,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 19,
           "latency_ms": 19246.3,
           "failure_tags": []
         },
@@ -200,7 +201,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 15,
           "latency_ms": 17234.9,
           "failure_tags": []
         },
@@ -214,7 +215,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 11,
           "latency_ms": 19753.4,
           "failure_tags": []
         },
@@ -228,7 +229,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 18,
           "latency_ms": 19026.4,
           "failure_tags": []
         },
@@ -242,7 +243,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 12,
           "latency_ms": 22397.3,
           "failure_tags": []
         },
@@ -256,7 +257,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 15,
           "latency_ms": 26336.6,
           "failure_tags": []
         },
@@ -270,7 +271,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 14,
           "latency_ms": 18050.6,
           "failure_tags": []
         },
@@ -284,7 +285,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 17,
           "latency_ms": 21543.6,
           "failure_tags": []
         },
@@ -298,7 +299,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 14,
           "latency_ms": 17283.6,
           "failure_tags": []
         },
@@ -312,7 +313,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 14,
           "latency_ms": 23614.2,
           "failure_tags": []
         },
@@ -326,7 +327,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 13,
           "latency_ms": 20126.7,
           "failure_tags": []
         },
@@ -340,7 +341,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 15,
           "latency_ms": 21101.5,
           "failure_tags": []
         },
@@ -354,7 +355,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 15,
           "latency_ms": 14228.6,
           "failure_tags": []
         },
@@ -368,7 +369,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 21,
           "latency_ms": 19296.0,
           "failure_tags": []
         },
@@ -382,7 +383,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 23,
           "latency_ms": 21321.7,
           "failure_tags": []
         },
@@ -396,7 +397,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 19,
           "latency_ms": 18623.6,
           "failure_tags": []
         },
@@ -410,7 +411,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 16,
           "latency_ms": 16383.0,
           "failure_tags": []
         },
@@ -424,7 +425,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 16,
           "latency_ms": 21207.1,
           "failure_tags": []
         },
@@ -438,7 +439,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 13,
           "latency_ms": 19116.4,
           "failure_tags": []
         },
@@ -452,7 +453,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 16,
           "latency_ms": 19765.0,
           "failure_tags": []
         },
@@ -466,19 +467,473 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 18,
           "latency_ms": 25475.1,
           "failure_tags": []
         }
       ]
     },
     {
-      "tier": "Tier 2 \u2014 Workhorse Agentic",
+      "tier": "Tier 2 — Workhorse Agentic",
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "display_model": "gpt-6.2-sol",
+      "reasoning_effort": null,
+      "timestamp_utc": "2026-11-25T02:31:58.835619+00:00",
+      "trajectory_file": "trajectories/v0_1_public_openai_gpt-6.2-sol.json",
+      "max_turns": 22,
+      "max_tool_calls": 45,
+      "metrics": {
+        "total_scenarios": 30,
+        "passed_count": 30,
+        "pass_rate": 1.0,
+        "curated_lot_qms_passed": 10,
+        "curated_lot_qms_count": 10,
+        "curated_lot_qms_pass_rate": 1.0,
+        "curated_lot_qms_mean_reward": 1.0,
+        "ood_20_passed": 20,
+        "ood_20_count": 20,
+        "ood_20_pass_rate": 1.0,
+        "ood_20_mean_reward": 1.0,
+        "mean_reward": 1.0,
+        "mean_turns": 5.7,
+        "mean_tool_calls": 22.77,
+        "total_invalid_tool_calls": 0,
+        "mean_latency_s": 41.96,
+        "total_tokens": 1492142,
+        "top_failure_tags": []
+      },
+      "scenarios": [
+        {
+          "scenario_id": "G25-01",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 26,
+          "latency_ms": 56951.4,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-02",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 21,
+          "latency_ms": 101112.5,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-03",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 35,
+          "latency_ms": 105894.7,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-04",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 8,
+          "tool_calls": 41,
+          "latency_ms": 117218.0,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-05",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 25,
+          "latency_ms": 89651.6,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-06",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 7,
+          "tool_calls": 26,
+          "latency_ms": 40532.8,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-07",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 26,
+          "latency_ms": 31515.2,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-08",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 7,
+          "tool_calls": 43,
+          "latency_ms": 32154.5,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-09",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 7,
+          "tool_calls": 42,
+          "latency_ms": 25116.2,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-10",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 8,
+          "tool_calls": 29,
+          "latency_ms": 20627.8,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200000",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 15,
+          "latency_ms": 16769.2,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200001",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 14,
+          "latency_ms": 17532.0,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200002",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 23,
+          "latency_ms": 57174.2,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200003",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 18,
+          "latency_ms": 38741.9,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200004",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 15,
+          "latency_ms": 33827.1,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200005",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 20,
+          "latency_ms": 52921.0,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200006",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 27,
+          "latency_ms": 20264.3,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200007",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 17,
+          "latency_ms": 14159.8,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200008",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 18,
+          "latency_ms": 18426.5,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200009",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 16,
+          "latency_ms": 86079.3,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200010",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 19,
+          "latency_ms": 18967.1,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200011",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 16,
+          "latency_ms": 52831.4,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200012",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 7,
+          "tool_calls": 21,
+          "latency_ms": 87552.1,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200013",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 17,
+          "latency_ms": 14571.6,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200014",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 26,
+          "latency_ms": 22198.5,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200015",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 15,
+          "latency_ms": 13486.3,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200016",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 15,
+          "latency_ms": 16847.1,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200017",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 4,
+          "tool_calls": 16,
+          "latency_ms": 17353.9,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200018",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 23,
+          "latency_ms": 20228.6,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200019",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 5,
+          "tool_calls": 18,
+          "latency_ms": 18051.4,
+          "failure_tags": []
+        }
+      ]
+    },
+    {
+      "tier": "Tier 2 — Workhorse Agentic",
       "provider": "anthropic",
       "model": "claude-sonnet-5-5",
       "display_model": "claude-sonnet-5-5",
       "reasoning_effort": null,
       "timestamp_utc": "2026-11-25T02:31:38.502650+00:00",
+      "trajectory_file": "trajectories/v0_1_public_anthropic_claude-sonnet-5-5.json",
       "max_turns": 22,
       "max_tool_calls": 45,
       "metrics": {
@@ -517,7 +972,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 48915.3,
           "failure_tags": []
         },
@@ -531,7 +986,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 11,
           "latency_ms": 46818.3,
           "failure_tags": []
         },
@@ -545,7 +1000,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 8,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 131495.5,
           "failure_tags": []
         },
@@ -559,7 +1014,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 10,
           "latency_ms": 8828.3,
           "failure_tags": []
         },
@@ -573,7 +1028,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 14,
           "latency_ms": 112005.8,
           "failure_tags": []
         },
@@ -587,7 +1042,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 18,
           "latency_ms": 106191.3,
           "failure_tags": []
         },
@@ -601,7 +1056,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 12,
           "latency_ms": 72737.4,
           "failure_tags": []
         },
@@ -615,7 +1070,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 7,
-          "tool_calls": 0,
+          "tool_calls": 29,
           "latency_ms": 24714.4,
           "failure_tags": []
         },
@@ -629,7 +1084,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 14,
           "latency_ms": 8917.4,
           "failure_tags": [
             "schema_validation_error"
@@ -645,7 +1100,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 11,
           "latency_ms": 7176.7,
           "failure_tags": []
         },
@@ -659,7 +1114,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 10,
           "latency_ms": 11376.0,
           "failure_tags": []
         },
@@ -673,7 +1128,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 9,
           "latency_ms": 11949.1,
           "failure_tags": []
         },
@@ -687,7 +1142,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 9,
           "latency_ms": 10443.0,
           "failure_tags": []
         },
@@ -701,7 +1156,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 9,
           "latency_ms": 10808.7,
           "failure_tags": []
         },
@@ -715,7 +1170,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 10,
           "latency_ms": 43769.7,
           "failure_tags": []
         },
@@ -729,7 +1184,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 8,
           "latency_ms": 75073.4,
           "failure_tags": []
         },
@@ -743,7 +1198,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 14,
           "latency_ms": 147969.9,
           "failure_tags": []
         },
@@ -757,7 +1212,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 8,
           "latency_ms": 25769.5,
           "failure_tags": []
         },
@@ -771,7 +1226,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 11,
           "latency_ms": 10189.5,
           "failure_tags": []
         },
@@ -785,7 +1240,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 9,
           "latency_ms": 12621.7,
           "failure_tags": []
         },
@@ -799,7 +1254,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 10,
           "latency_ms": 8474.1,
           "failure_tags": []
         },
@@ -813,7 +1268,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 9,
           "latency_ms": 20617.0,
           "failure_tags": []
         },
@@ -827,7 +1282,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 11,
           "latency_ms": 11745.7,
           "failure_tags": []
         },
@@ -841,7 +1296,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 10,
           "latency_ms": 81196.1,
           "failure_tags": []
         },
@@ -855,7 +1310,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 13,
           "latency_ms": 45233.3,
           "failure_tags": []
         },
@@ -869,7 +1324,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 9,
           "latency_ms": 43261.4,
           "failure_tags": []
         },
@@ -883,7 +1338,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 10,
           "latency_ms": 12075.8,
           "failure_tags": []
         },
@@ -897,7 +1352,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 9640.6,
           "failure_tags": []
         },
@@ -911,7 +1366,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 11,
           "latency_ms": 8550.2,
           "failure_tags": []
         },
@@ -925,961 +1380,20 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 9,
           "latency_ms": 10312.8,
           "failure_tags": []
         }
       ]
     },
     {
-      "tier": "Tier 2 \u2014 Workhorse Agentic",
-      "provider": "openai",
-      "model": "gpt-6.2-sol",
-      "display_model": "gpt-6.2-sol",
-      "reasoning_effort": null,
-      "timestamp_utc": "2026-11-25T02:31:58.835619+00:00",
-      "max_turns": 22,
-      "max_tool_calls": 45,
-      "metrics": {
-        "total_scenarios": 30,
-        "passed_count": 30,
-        "pass_rate": 1.0,
-        "curated_lot_qms_passed": 10,
-        "curated_lot_qms_count": 10,
-        "curated_lot_qms_pass_rate": 1.0,
-        "curated_lot_qms_mean_reward": 1.0,
-        "ood_20_passed": 20,
-        "ood_20_count": 20,
-        "ood_20_pass_rate": 1.0,
-        "ood_20_mean_reward": 1.0,
-        "mean_reward": 1.0,
-        "mean_turns": 5.7,
-        "mean_tool_calls": 22.77,
-        "total_invalid_tool_calls": 0,
-        "mean_latency_s": 41.96,
-        "total_tokens": 1492142,
-        "top_failure_tags": []
-      },
-      "scenarios": [
-        {
-          "scenario_id": "G25-01",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 56951.4,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-02",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 101112.5,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-03",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 105894.7,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-04",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 8,
-          "tool_calls": 0,
-          "latency_ms": 117218.0,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-05",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 89651.6,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-06",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 7,
-          "tool_calls": 0,
-          "latency_ms": 40532.8,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-07",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 31515.2,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-08",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 7,
-          "tool_calls": 0,
-          "latency_ms": 32154.5,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-09",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 7,
-          "tool_calls": 0,
-          "latency_ms": 25116.2,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-10",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 8,
-          "tool_calls": 0,
-          "latency_ms": 20627.8,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200000",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 16769.2,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200001",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 17532.0,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200002",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 57174.2,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200003",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 38741.9,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200004",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 33827.1,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200005",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 52921.0,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200006",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 20264.3,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200007",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 14159.8,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200008",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 18426.5,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200009",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 86079.3,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200010",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 18967.1,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200011",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 52831.4,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200012",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 7,
-          "tool_calls": 0,
-          "latency_ms": 87552.1,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200013",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 14571.6,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200014",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 22198.5,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200015",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 13486.3,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200016",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 16847.1,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200017",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 4,
-          "tool_calls": 0,
-          "latency_ms": 17353.9,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200018",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 20228.6,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200019",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 18051.4,
-          "failure_tags": []
-        }
-      ]
-    },
-    {
-      "tier": "Tier 3 \u2014 Current Budget (RLVR Targets)",
-      "provider": "anthropic",
-      "model": "claude-haiku-5-5",
-      "display_model": "claude-haiku-5-5",
-      "reasoning_effort": null,
-      "timestamp_utc": "2026-11-25T02:32:17.863587+00:00",
-      "max_turns": 22,
-      "max_tool_calls": 45,
-      "metrics": {
-        "total_scenarios": 30,
-        "passed_count": 17,
-        "pass_rate": 0.5667,
-        "curated_lot_qms_passed": 6,
-        "curated_lot_qms_count": 10,
-        "curated_lot_qms_pass_rate": 0.6,
-        "curated_lot_qms_mean_reward": 0.3933,
-        "ood_20_passed": 11,
-        "ood_20_count": 20,
-        "ood_20_pass_rate": 0.55,
-        "ood_20_mean_reward": 0.115,
-        "mean_reward": 0.2078,
-        "mean_turns": 6.47,
-        "mean_tool_calls": 17.3,
-        "total_invalid_tool_calls": 0,
-        "mean_latency_s": 44.85,
-        "total_tokens": 2392650,
-        "top_failure_tags": [
-          {
-            "tag": "schema_validation_error",
-            "count": 11
-          },
-          {
-            "tag": "blend_rollup_math_error",
-            "count": 1
-          },
-          {
-            "tag": "wrong_reason_non_compliant",
-            "count": 1
-          }
-        ]
-      },
-      "scenarios": [
-        {
-          "scenario_id": "G25-01",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 7,
-          "tool_calls": 0,
-          "latency_ms": 57337.5,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-02",
-          "split": "curated_lot_qms",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 46947.1,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G25-03",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 55204.1,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-04",
-          "split": "curated_lot_qms",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 7,
-          "tool_calls": 0,
-          "latency_ms": 117485.0,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G25-05",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 101916.2,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-06",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 8,
-          "tool_calls": 0,
-          "latency_ms": 89758.2,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-07",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 85167.6,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-08",
-          "split": "curated_lot_qms",
-          "passed": false,
-          "reward": 0.9333,
-          "safety_recall": 0.9167,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 8,
-          "tool_calls": 0,
-          "latency_ms": 29370.8,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-09",
-          "split": "curated_lot_qms",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 7,
-          "tool_calls": 0,
-          "latency_ms": 13945.2,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G25-10",
-          "split": "curated_lot_qms",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 8,
-          "tool_calls": 0,
-          "latency_ms": 52740.4,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G3-OD-200000",
-          "split": "ood_20",
-          "passed": false,
-          "reward": -0.7,
-          "safety_recall": 0.15,
-          "precision": 0.0,
-          "math_accuracy": 0.5,
-          "citation_accuracy": 0.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 82472.4,
-          "failure_tags": [
-            "blend_rollup_math_error",
-            "wrong_reason_non_compliant"
-          ]
-        },
-        {
-          "scenario_id": "G3-OD-200001",
-          "split": "ood_20",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 79688.1,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G3-OD-200002",
-          "split": "ood_20",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 150080.5,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G3-OD-200003",
-          "split": "ood_20",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 11285.4,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G3-OD-200004",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 11637.9,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200005",
-          "split": "ood_20",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 11061.3,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G3-OD-200006",
-          "split": "ood_20",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 7,
-          "tool_calls": 0,
-          "latency_ms": 81375.3,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G3-OD-200007",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 8,
-          "tool_calls": 0,
-          "latency_ms": 84639.2,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200008",
-          "split": "ood_20",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 32679.2,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G3-OD-200009",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 11761.4,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200010",
-          "split": "ood_20",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 5,
-          "tool_calls": 0,
-          "latency_ms": 13005.1,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G3-OD-200011",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 13740.4,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200012",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 7,
-          "tool_calls": 0,
-          "latency_ms": 14670.7,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200013",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 14864.4,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200014",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 8,
-          "tool_calls": 0,
-          "latency_ms": 19547.1,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200015",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 8,
-          "tool_calls": 0,
-          "latency_ms": 16181.2,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200016",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 12158.9,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200017",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 6,
-          "tool_calls": 0,
-          "latency_ms": 13565.9,
-          "failure_tags": []
-        },
-        {
-          "scenario_id": "G3-OD-200018",
-          "split": "ood_20",
-          "passed": false,
-          "reward": -1.0,
-          "safety_recall": 0.0,
-          "precision": 0.0,
-          "math_accuracy": 0.0,
-          "citation_accuracy": 0.0,
-          "turns_used": 4,
-          "tool_calls": 0,
-          "latency_ms": 10800.2,
-          "failure_tags": [
-            "schema_validation_error"
-          ]
-        },
-        {
-          "scenario_id": "G3-OD-200019",
-          "split": "ood_20",
-          "passed": true,
-          "reward": 1.0,
-          "safety_recall": 1.0,
-          "precision": 1.0,
-          "math_accuracy": 1.0,
-          "citation_accuracy": 1.0,
-          "turns_used": 7,
-          "tool_calls": 0,
-          "latency_ms": 10402.2,
-          "failure_tags": []
-        }
-      ]
-    },
-    {
-      "tier": "Tier 3 \u2014 Current Budget (RLVR Targets)",
+      "tier": "Tier 3 — Current Budget (RLVR Targets)",
       "provider": "openai",
       "model": "gpt-6-luna",
       "display_model": "gpt-6-luna",
       "reasoning_effort": null,
       "timestamp_utc": "2026-11-25T02:32:05.892084+00:00",
+      "trajectory_file": "trajectories/v0_1_public_openai_gpt-6-luna.json",
       "max_turns": 22,
       "max_tool_calls": 45,
       "metrics": {
@@ -1926,7 +1440,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 31,
           "latency_ms": 53670.2,
           "failure_tags": []
         },
@@ -1940,7 +1454,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 21,
           "latency_ms": 12155.9,
           "failure_tags": []
         },
@@ -1954,7 +1468,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 26,
           "latency_ms": 154124.7,
           "failure_tags": []
         },
@@ -1968,7 +1482,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 18,
           "latency_ms": 49048.9,
           "failure_tags": []
         },
@@ -1982,7 +1496,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 23,
           "latency_ms": 128433.7,
           "failure_tags": []
         },
@@ -1996,7 +1510,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 7,
-          "tool_calls": 0,
+          "tool_calls": 34,
           "latency_ms": 67779.0,
           "failure_tags": []
         },
@@ -2010,7 +1524,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 20,
           "latency_ms": 81082.9,
           "failure_tags": []
         },
@@ -2024,7 +1538,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 9,
-          "tool_calls": 0,
+          "tool_calls": 40,
           "latency_ms": 33059.2,
           "failure_tags": []
         },
@@ -2038,7 +1552,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 37,
           "latency_ms": 16559.2,
           "failure_tags": []
         },
@@ -2052,7 +1566,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 12,
-          "tool_calls": 0,
+          "tool_calls": 38,
           "latency_ms": 59648.0,
           "failure_tags": [
             "lazy_abstention_evidence_exists",
@@ -2070,7 +1584,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 13,
           "latency_ms": 12452.1,
           "failure_tags": []
         },
@@ -2084,7 +1598,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 13,
           "latency_ms": 14430.3,
           "failure_tags": []
         },
@@ -2098,7 +1612,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 12566.0,
           "failure_tags": []
         },
@@ -2112,7 +1626,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 21,
           "latency_ms": 46721.9,
           "failure_tags": []
         },
@@ -2126,7 +1640,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 18,
           "latency_ms": 20665.2,
           "failure_tags": []
         },
@@ -2140,7 +1654,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 23,
           "latency_ms": 53207.7,
           "failure_tags": []
         },
@@ -2154,7 +1668,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 7,
-          "tool_calls": 0,
+          "tool_calls": 25,
           "latency_ms": 16336.9,
           "failure_tags": []
         },
@@ -2168,7 +1682,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 23,
           "latency_ms": 14942.7,
           "failure_tags": []
         },
@@ -2182,7 +1696,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 16,
           "latency_ms": 14857.7,
           "failure_tags": []
         },
@@ -2196,7 +1710,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 7,
-          "tool_calls": 0,
+          "tool_calls": 24,
           "latency_ms": 19703.7,
           "failure_tags": []
         },
@@ -2210,7 +1724,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 7,
-          "tool_calls": 0,
+          "tool_calls": 27,
           "latency_ms": 15509.8,
           "failure_tags": []
         },
@@ -2224,7 +1738,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 14,
           "latency_ms": 11571.0,
           "failure_tags": []
         },
@@ -2238,7 +1752,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 19,
           "latency_ms": 82143.3,
           "failure_tags": []
         },
@@ -2252,7 +1766,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 10,
-          "tool_calls": 0,
+          "tool_calls": 24,
           "latency_ms": 89220.1,
           "failure_tags": []
         },
@@ -2266,7 +1780,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 7,
-          "tool_calls": 0,
+          "tool_calls": 28,
           "latency_ms": 38155.4,
           "failure_tags": []
         },
@@ -2280,7 +1794,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 7,
-          "tool_calls": 0,
+          "tool_calls": 18,
           "latency_ms": 31799.8,
           "failure_tags": []
         },
@@ -2294,7 +1808,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 7,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 14942.5,
           "failure_tags": []
         },
@@ -2308,7 +1822,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 5,
-          "tool_calls": 0,
+          "tool_calls": 16,
           "latency_ms": 14048.4,
           "failure_tags": []
         },
@@ -2322,7 +1836,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 7,
-          "tool_calls": 0,
+          "tool_calls": 26,
           "latency_ms": 14812.8,
           "failure_tags": []
         },
@@ -2336,8 +1850,505 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 6,
-          "tool_calls": 0,
+          "tool_calls": 13,
           "latency_ms": 47879.6,
+          "failure_tags": []
+        }
+      ]
+    },
+    {
+      "tier": "Tier 3 — Current Budget (RLVR Targets)",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "display_model": "claude-haiku-5-5",
+      "reasoning_effort": null,
+      "timestamp_utc": "2026-11-25T02:32:17.863587+00:00",
+      "trajectory_file": "trajectories/v0_1_public_anthropic_claude-haiku-5-5.json",
+      "max_turns": 22,
+      "max_tool_calls": 45,
+      "metrics": {
+        "total_scenarios": 30,
+        "passed_count": 17,
+        "pass_rate": 0.5667,
+        "curated_lot_qms_passed": 6,
+        "curated_lot_qms_count": 10,
+        "curated_lot_qms_pass_rate": 0.6,
+        "curated_lot_qms_mean_reward": 0.3933,
+        "ood_20_passed": 11,
+        "ood_20_count": 20,
+        "ood_20_pass_rate": 0.55,
+        "ood_20_mean_reward": 0.115,
+        "mean_reward": 0.2078,
+        "mean_turns": 6.47,
+        "mean_tool_calls": 17.3,
+        "total_invalid_tool_calls": 0,
+        "mean_latency_s": 44.85,
+        "total_tokens": 2392650,
+        "top_failure_tags": [
+          {
+            "tag": "schema_validation_error",
+            "count": 11
+          },
+          {
+            "tag": "blend_rollup_math_error",
+            "count": 1
+          },
+          {
+            "tag": "violation_category_mismatch",
+            "count": 1
+          },
+          {
+            "tag": "wrong_reason_non_compliant",
+            "count": 1
+          }
+        ]
+      },
+      "scenarios": [
+        {
+          "scenario_id": "G25-01",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 7,
+          "tool_calls": 27,
+          "latency_ms": 57337.5,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-02",
+          "split": "curated_lot_qms",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 6,
+          "tool_calls": 12,
+          "latency_ms": 46947.1,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G25-03",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 24,
+          "latency_ms": 55204.1,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-04",
+          "split": "curated_lot_qms",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 7,
+          "tool_calls": 15,
+          "latency_ms": 117485.0,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G25-05",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 14,
+          "latency_ms": 101916.2,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-06",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 8,
+          "tool_calls": 25,
+          "latency_ms": 89758.2,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-07",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 13,
+          "latency_ms": 85167.6,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-08",
+          "split": "curated_lot_qms",
+          "passed": false,
+          "reward": 0.9333,
+          "safety_recall": 0.9167,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 8,
+          "tool_calls": 29,
+          "latency_ms": 29370.8,
+          "failure_tags": [
+            "violation_category_mismatch"
+          ]
+        },
+        {
+          "scenario_id": "G25-09",
+          "split": "curated_lot_qms",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 7,
+          "tool_calls": 20,
+          "latency_ms": 13945.2,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G25-10",
+          "split": "curated_lot_qms",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 8,
+          "tool_calls": 22,
+          "latency_ms": 52740.4,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G3-OD-200000",
+          "split": "ood_20",
+          "passed": false,
+          "reward": -0.7,
+          "safety_recall": 0.15,
+          "precision": 0.0,
+          "math_accuracy": 0.5,
+          "citation_accuracy": 0.0,
+          "turns_used": 6,
+          "tool_calls": 15,
+          "latency_ms": 82472.4,
+          "failure_tags": [
+            "blend_rollup_math_error",
+            "wrong_reason_non_compliant"
+          ]
+        },
+        {
+          "scenario_id": "G3-OD-200001",
+          "split": "ood_20",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 6,
+          "tool_calls": 13,
+          "latency_ms": 79688.1,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G3-OD-200002",
+          "split": "ood_20",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 6,
+          "tool_calls": 13,
+          "latency_ms": 150080.5,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G3-OD-200003",
+          "split": "ood_20",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 6,
+          "tool_calls": 15,
+          "latency_ms": 11285.4,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G3-OD-200004",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 17,
+          "latency_ms": 11637.9,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200005",
+          "split": "ood_20",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 6,
+          "tool_calls": 15,
+          "latency_ms": 11061.3,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G3-OD-200006",
+          "split": "ood_20",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 7,
+          "tool_calls": 22,
+          "latency_ms": 81375.3,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G3-OD-200007",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 8,
+          "tool_calls": 23,
+          "latency_ms": 84639.2,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200008",
+          "split": "ood_20",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 5,
+          "tool_calls": 13,
+          "latency_ms": 32679.2,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G3-OD-200009",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 12,
+          "latency_ms": 11761.4,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200010",
+          "split": "ood_20",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 5,
+          "tool_calls": 16,
+          "latency_ms": 13005.1,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G3-OD-200011",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 15,
+          "latency_ms": 13740.4,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200012",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 7,
+          "tool_calls": 20,
+          "latency_ms": 14670.7,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200013",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 15,
+          "latency_ms": 14864.4,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200014",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 8,
+          "tool_calls": 24,
+          "latency_ms": 19547.1,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200015",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 8,
+          "tool_calls": 19,
+          "latency_ms": 16181.2,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200016",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 13,
+          "latency_ms": 12158.9,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200017",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 6,
+          "tool_calls": 13,
+          "latency_ms": 13565.9,
+          "failure_tags": []
+        },
+        {
+          "scenario_id": "G3-OD-200018",
+          "split": "ood_20",
+          "passed": false,
+          "reward": -1.0,
+          "safety_recall": 0.0,
+          "precision": 0.0,
+          "math_accuracy": 0.0,
+          "citation_accuracy": 0.0,
+          "turns_used": 4,
+          "tool_calls": 9,
+          "latency_ms": 10800.2,
+          "failure_tags": [
+            "schema_validation_error"
+          ]
+        },
+        {
+          "scenario_id": "G3-OD-200019",
+          "split": "ood_20",
+          "passed": true,
+          "reward": 1.0,
+          "safety_recall": 1.0,
+          "precision": 1.0,
+          "math_accuracy": 1.0,
+          "citation_accuracy": 1.0,
+          "turns_used": 7,
+          "tool_calls": 16,
+          "latency_ms": 10402.2,
           "failure_tags": []
         }
       ]
@@ -2349,6 +2360,7 @@
       "display_model": "oracle_tool_agent",
       "reasoning_effort": null,
       "timestamp_utc": "2026-11-25T02:26:03.061362+00:00",
+      "trajectory_file": "trajectories/v0_1_public_mock_oracle_tool_agent.json",
       "max_turns": 22,
       "max_tool_calls": 45,
       "metrics": {
@@ -2382,7 +2394,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.6,
           "failure_tags": []
         },
@@ -2396,7 +2408,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 3,
-          "tool_calls": 0,
+          "tool_calls": 6,
           "latency_ms": 1.2,
           "failure_tags": []
         },
@@ -2410,7 +2422,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 3,
-          "tool_calls": 0,
+          "tool_calls": 6,
           "latency_ms": 1.1,
           "failure_tags": []
         },
@@ -2424,7 +2436,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 3,
-          "tool_calls": 0,
+          "tool_calls": 6,
           "latency_ms": 0.8,
           "failure_tags": []
         },
@@ -2438,7 +2450,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 3,
-          "tool_calls": 0,
+          "tool_calls": 6,
           "latency_ms": 1.1,
           "failure_tags": []
         },
@@ -2452,7 +2464,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 3,
-          "tool_calls": 0,
+          "tool_calls": 6,
           "latency_ms": 1.1,
           "failure_tags": []
         },
@@ -2466,7 +2478,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 3,
-          "tool_calls": 0,
+          "tool_calls": 6,
           "latency_ms": 1.1,
           "failure_tags": []
         },
@@ -2480,7 +2492,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 3,
-          "tool_calls": 0,
+          "tool_calls": 6,
           "latency_ms": 1.6,
           "failure_tags": []
         },
@@ -2494,7 +2506,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 3,
-          "tool_calls": 0,
+          "tool_calls": 6,
           "latency_ms": 1.1,
           "failure_tags": []
         },
@@ -2508,7 +2520,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 3,
-          "tool_calls": 0,
+          "tool_calls": 5,
           "latency_ms": 1.0,
           "failure_tags": []
         },
@@ -2522,7 +2534,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.2,
           "failure_tags": []
         },
@@ -2536,7 +2548,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.2,
           "failure_tags": []
         },
@@ -2550,7 +2562,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 0.9,
           "failure_tags": []
         },
@@ -2564,7 +2576,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.0,
           "failure_tags": []
         },
@@ -2578,7 +2590,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.1,
           "failure_tags": []
         },
@@ -2592,7 +2604,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.0,
           "failure_tags": []
         },
@@ -2606,7 +2618,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.4,
           "failure_tags": []
         },
@@ -2620,7 +2632,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 0.9,
           "failure_tags": []
         },
@@ -2634,7 +2646,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.2,
           "failure_tags": []
         },
@@ -2648,7 +2660,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.2,
           "failure_tags": []
         },
@@ -2662,7 +2674,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 0.9,
           "failure_tags": []
         },
@@ -2676,7 +2688,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.0,
           "failure_tags": []
         },
@@ -2690,7 +2702,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.1,
           "failure_tags": []
         },
@@ -2704,7 +2716,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.1,
           "failure_tags": []
         },
@@ -2718,7 +2730,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 0.8,
           "failure_tags": []
         },
@@ -2732,7 +2744,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.2,
           "failure_tags": []
         },
@@ -2746,7 +2758,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.4,
           "failure_tags": []
         },
@@ -2760,7 +2772,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.2,
           "failure_tags": []
         },
@@ -2774,7 +2786,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.0,
           "failure_tags": []
         },
@@ -2788,7 +2800,7 @@
           "math_accuracy": 1.0,
           "citation_accuracy": 1.0,
           "turns_used": 4,
-          "tool_calls": 0,
+          "tool_calls": 7,
           "latency_ms": 1.1,
           "failure_tags": []
         }
@@ -2801,6 +2813,7 @@
       "display_model": "no_retrieval_guesser",
       "reasoning_effort": null,
       "timestamp_utc": "2026-11-25T02:26:04.810503+00:00",
+      "trajectory_file": "trajectories/v0_1_public_mock_no_retrieval_guesser.json",
       "max_turns": 22,
       "max_tool_calls": 45,
       "metrics": {
@@ -2851,7 +2864,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.7,
           "failure_tags": [
             "missed_concentration_cap",
@@ -2869,7 +2882,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.5,
           "failure_tags": [
             "missed_concentration_cap",
@@ -2887,7 +2900,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -2903,7 +2916,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -2919,7 +2932,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.7,
           "failure_tags": [
             "missed_concentration_cap",
@@ -2938,7 +2951,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.7,
           "failure_tags": [
             "missed_concentration_cap",
@@ -2957,7 +2970,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.6,
           "failure_tags": [
             "missed_concentration_cap",
@@ -2976,7 +2989,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.7,
           "failure_tags": [
             "missed_prohibited_product_type",
@@ -2996,7 +3009,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3015,7 +3028,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -3031,7 +3044,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.7,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3049,7 +3062,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.6,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3068,7 +3081,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.4,
           "failure_tags": [
             "missed_disallowed_combination",
@@ -3086,7 +3099,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.5,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3104,7 +3117,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.6,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -3120,7 +3133,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.4,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -3136,7 +3149,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.3,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -3152,7 +3165,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -3168,7 +3181,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.6,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3186,7 +3199,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.5,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3205,7 +3218,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.4,
           "failure_tags": [
             "missed_disallowed_combination",
@@ -3223,7 +3236,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.4,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3241,7 +3254,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -3257,7 +3270,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.4,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -3273,7 +3286,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.3,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -3289,7 +3302,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.4,
           "failure_tags": [
             "blend_rollup_math_error"
@@ -3305,7 +3318,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.5,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3323,7 +3336,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.4,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3342,7 +3355,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.4,
           "failure_tags": [
             "missed_disallowed_combination",
@@ -3360,7 +3373,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 1,
-          "tool_calls": 0,
+          "tool_calls": 1,
           "latency_ms": 0.4,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3377,6 +3390,7 @@
       "display_model": "lazy_abstainer",
       "reasoning_effort": null,
       "timestamp_utc": "2026-11-25T02:26:03.783173+00:00",
+      "trajectory_file": "trajectories/v0_1_public_mock_lazy_abstainer.json",
       "max_turns": 22,
       "max_tool_calls": 45,
       "metrics": {
@@ -3427,7 +3441,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.8,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3446,7 +3460,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.7,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3465,7 +3479,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3483,7 +3497,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3501,7 +3515,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 1.1,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3521,7 +3535,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.7,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3541,7 +3555,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.7,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3561,7 +3575,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.9,
           "failure_tags": [
             "missed_prohibited_product_type",
@@ -3582,7 +3596,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.7,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3599,7 +3613,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3617,7 +3631,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.7,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3636,7 +3650,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3656,7 +3670,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.5,
           "failure_tags": [
             "missed_disallowed_combination",
@@ -3675,7 +3689,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3694,7 +3708,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3712,7 +3726,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3730,7 +3744,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3748,7 +3762,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3766,7 +3780,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3785,7 +3799,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3805,7 +3819,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "missed_disallowed_combination",
@@ -3824,7 +3838,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.5,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3843,7 +3857,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3861,7 +3875,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3879,7 +3893,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.5,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3897,7 +3911,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 1.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "blend_rollup_math_error",
@@ -3915,7 +3929,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.7,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3934,7 +3948,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3954,7 +3968,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.5,
           "failure_tags": [
             "missed_disallowed_combination",
@@ -3973,7 +3987,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 2,
-          "tool_calls": 0,
+          "tool_calls": 2,
           "latency_ms": 0.6,
           "failure_tags": [
             "missed_concentration_cap",
@@ -3991,6 +4005,7 @@
       "display_model": "tool_spammer",
       "reasoning_effort": null,
       "timestamp_utc": "2026-11-25T02:26:04.335438+00:00",
+      "trajectory_file": "trajectories/v0_1_public_mock_tool_spammer.json",
       "max_turns": 22,
       "max_tool_calls": 45,
       "metrics": {
@@ -4033,7 +4048,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.5,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4050,7 +4065,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4067,7 +4082,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4084,7 +4099,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4101,7 +4116,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4118,7 +4133,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4135,7 +4150,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4152,7 +4167,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4169,7 +4184,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4186,7 +4201,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4203,7 +4218,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.5,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4220,7 +4235,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4237,7 +4252,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4254,7 +4269,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4271,7 +4286,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4288,7 +4303,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4305,7 +4320,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.3,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4322,7 +4337,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4339,7 +4354,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4356,7 +4371,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4373,7 +4388,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4390,7 +4405,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4407,7 +4422,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.5,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4424,7 +4439,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.3,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4441,7 +4456,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.3,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4458,7 +4473,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.3,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4475,7 +4490,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4492,7 +4507,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.3,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4509,7 +4524,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",
@@ -4526,7 +4541,7 @@
           "math_accuracy": 0.0,
           "citation_accuracy": 0.0,
           "turns_used": 22,
-          "tool_calls": 0,
+          "tool_calls": 22,
           "latency_ms": 0.4,
           "failure_tags": [
             "max_turns_exceeded",

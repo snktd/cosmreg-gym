@@ -59,6 +59,7 @@ class FailureTag(str, Enum):
     DUPLICATE_VIOLATION_SPAM = "duplicate_violation_spam"
     WRONG_REASON_NON_COMPLIANT = "wrong_reason_non_compliant"
     CITATION_RULE_MISMATCH = "citation_rule_mismatch"
+    VIOLATION_CATEGORY_MISMATCH = "violation_category_mismatch"
     COSMETIC_VS_DRUG_CLAIM_MISS = "cosmetic_vs_drug_claim_miss"
     COSMETIC_VS_DRUG_FALSE_POSITIVE = "cosmetic_vs_drug_false_positive"
     REVISION_RECONCILIATION_ERROR = "revision_reconciliation_error"

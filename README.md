@@ -27,7 +27,7 @@
 
 ## Frozen Public Leaderboard (`v0_1_public`, November 2026)
 
-All models are evaluated identically on the frozen 30-episode **`v0_1_public`** suite: **10 hand-written 60–80 file audits** (`Curated Lot-QMS`) + **20 fixed-seed unseen-rule procedural audits** (`OOD-20`, seeds `200000..200019`), with `--max-turns 22` and `--max-tool-calls 45`. Full tables and JSON aggregates are in [`benchmarks/v0.1/leaderboard.md`](benchmarks/v0.1/leaderboard.md) and [`benchmarks/v0.1/summary.json`](benchmarks/v0.1/summary.json).
+All models are evaluated identically on the frozen 30-episode **`v0_1_public`** suite: **10 hand-written 60–80 file audits** (`Curated Lot-QMS`) + **20 fixed-seed unseen-rule procedural audits** (`OOD-20`, seeds `200000..200019`), with `--max-turns 22` and `--max-tool-calls 45`. Full tables, JSON aggregates, secret-redacted per-episode trajectories, and the deterministic aggregation script are in [`benchmarks/v0.1/leaderboard.md`](benchmarks/v0.1/leaderboard.md), [`benchmarks/v0.1/summary.json`](benchmarks/v0.1/summary.json), [`benchmarks/v0.1/trajectories/`](benchmarks/v0.1/trajectories/), and [`scripts/aggregate_benchmarks.py`](scripts/aggregate_benchmarks.py).
 
 ### Workhorse Models
 
@@ -127,7 +127,7 @@ vf-run cosmreg-gym --taskset.suite v0_1_public
 
 ## Statutory Rules & Non-Legal-Advice Disclaimer
 
-CosmReg-Gym encodes **48 deterministic compliance rules** across EU Regulation (EC) No 1223/2009 (banned/restricted substances, preservatives, UV filters, fragrance allergen thresholds, transition dates) and US FDA cosmetics/OTC rules (21 CFR Part 700, heavy-metal limits, MoCRA labeling/reporting, OTC sunscreen and acne active rules). Every rule's source citation and verification status (`40 VERIFIED_PRIMARY_TEXT`, `8 NEEDS_HUMAN_AUDIT`) is listed in [`RULES_AUDIT.md`](RULES_AUDIT.md).
+CosmReg-Gym encodes **48 deterministic compliance rules** across EU Regulation (EC) No 1223/2009 (banned/restricted substances, preservatives, UV filters, fragrance allergen thresholds, transition dates) and US FDA cosmetics/OTC rules (21 CFR Part 700, heavy-metal limits, MoCRA labeling/reporting, OTC sunscreen and acne active rules). Every rule's source citation and verification status (`45 VERIFIED_PRIMARY_TEXT`, `3 NEEDS_HUMAN_AUDIT`) is listed in [`RULES_AUDIT.md`](RULES_AUDIT.md). The 3 rules outside the core primary-verified set—kept flagged `NEEDS_HUMAN_AUDIT` for ongoing legal review—are `EU_ANNEX_III_98` (Salicylic Acid consolidated product-type caps subject to post-2024 SCCS/Omnibus amendments), `EU_ANNEX_II_1339` (Hydroquinone, which uses a benchmark 10 ppm operational trace impurity cutoff where Reg (EU) 2024/996 states "unavoidable trace level"), and `US_FDA_LEAD_GUIDANCE` (non-binding 2016 FDA 10 ppm guidance and stricter state-level overlays).
 
 > **Non-Legal-Advice Disclaimer:** CosmReg-Gym is an AI evaluation benchmark and synthetic reinforcement-learning environment. Its rule encodings, synthetic formulations, and verifier outputs are for research and software testing only and do **not** constitute legal, regulatory, toxicological, or compliance advice.
 
