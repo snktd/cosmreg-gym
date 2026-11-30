@@ -562,8 +562,22 @@ class RuleEngine:
             declared = {
                 canonicalize_target(a) for a in state.label_and_qms.declared_allergens_on_label
             }
+            expanded_set = {canonicalize_target(t) for t in rule.expanded_target_inci}
+            expanded_in_force = True
+            if expanded_set and state.audit_date is not None:
+                exp_cutoff = (
+                    rule.expanded_making_available_effective_date
+                    if state.market_action == "making_available_existing_stock"
+                    else rule.expanded_placing_on_market_effective_date
+                )
+                if exp_cutoff is not None:
+                    expanded_in_force = date.fromisoformat(state.audit_date) >= date.fromisoformat(
+                        exp_cutoff
+                    )
             for raw_t in rule.target_inci:
                 target = canonicalize_target(raw_t)
+                if target in expanded_set and not expanded_in_force:
+                    continue
                 pct = ingredient_pct.get(target, Decimal(0))
                 if pct > to_decimal(threshold) and target not in declared:
                     out.append(

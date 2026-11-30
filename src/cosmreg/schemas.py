@@ -167,6 +167,10 @@ class StatutoryRule(BaseModel):
     making_available_effective_date: str | None = None
     legacy_default_max_pct: float | None = None
     legacy_trigger_ppm: float | None = None
+    # Optional subset of target_inci governed by a later amendment transition date (e.g., Reg (EU) 2023/1545 allergens)
+    expanded_target_inci: list[str] = Field(default_factory=list)
+    expanded_placing_on_market_effective_date: str | None = None
+    expanded_making_available_effective_date: str | None = None
     summary_for_open_book: str = ""
     # Structured raw statutory text fields exposed in `regulation_mode="raw_statute"`
     # (strictly free of pre-computed stoichiometric multipliers or pre-solved English conclusions)

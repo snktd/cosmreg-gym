@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 
 from cosmreg.generator.archetypes import synthesize_archetype_draft
+from cosmreg.generator.compound import synthesize_compound_draft
 from cosmreg.generator.config import (
     GeneratorDifficulty,
     SplitName,
@@ -56,13 +57,18 @@ class CosmRegScenarioGenerator:
             "small_rl": 0x1111_2222,
             "lot_indexed_hard": 0x3333_4444,
             "frontier_stress": 0x5555_6666,
+            "messy_compound": 0x7777_8888,
         }[preset.name]
         rng = random.Random(((seed + 1) * 2_654_435_761) ^ preset_salt)
 
         from cosmreg.generator.templates import QmsNamingFactory
 
         naming = QmsNamingFactory(rng=rng, split=eff_split)
-        draft = synthesize_archetype_draft(naming, plan, preset)
+        draft = (
+            synthesize_compound_draft(naming, plan, preset)
+            if preset.name == "messy_compound"
+            else synthesize_archetype_draft(naming, plan, preset)
+        )
         proc_distractors, dist_catalog = build_procedural_distractors(
             naming,
             preset=preset,

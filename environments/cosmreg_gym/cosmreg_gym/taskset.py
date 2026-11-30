@@ -42,7 +42,7 @@ class CosmRegTasksetConfig(vf.TasksetConfig):
     split: SplitName = "train"
     """Disjoint seed partition for ``suite='procedural'``: ``train``, ``val``, or ``ood_test``."""
     difficulty: GeneratorDifficulty = "small_rl"
-    """Procedural difficulty preset: ``small_rl``, ``lot_indexed_hard``, or ``frontier_stress``."""
+    """Procedural difficulty preset: ``small_rl``, ``lot_indexed_hard``, ``frontier_stress``, or ``messy_compound``."""
     regulation_mode: RegulationMode = "raw_statute"
     """Lookup regulation rendering: ``raw_statute`` (verbatim legal text) or ``open_book_summary`` (v0.1 legacy)."""
     max_schema_retries: int = Field(DEFAULT_MAX_SCHEMA_RETRIES, ge=0)

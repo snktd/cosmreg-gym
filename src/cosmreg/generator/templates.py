@@ -145,6 +145,9 @@ class QmsNamingFactory:
     used_mat_codes: set[str] = field(default_factory=set)
     used_skus: set[str] = field(default_factory=set)
     used_filenames: set[str] = field(default_factory=set)
+    used_rcv_ids: set[str] = field(default_factory=set)
+    used_pos: set[str] = field(default_factory=set)
+    used_vendor_lots: set[str] = field(default_factory=set)
 
     def pick_vendor(self) -> str:
         pool = OOD_VENDORS if self.split == "ood_test" else TRAIN_VAL_VENDORS
@@ -178,6 +181,34 @@ class QmsNamingFactory:
                 self.used_lots.add(cand)
                 return cand
         raise RuntimeError(f"Exhausted lot_id space for prefix {pref}")
+
+    def next_receiving_id(self) -> str:
+        """Emit symmetric internal warehouse receiving ID: ``RCV-<4 digits>``."""
+        for _ in range(500):
+            cand = f"RCV-{self.rng.randint(1000, 9999)}"
+            if cand not in self.used_rcv_ids:
+                self.used_rcv_ids.add(cand)
+                return cand
+        raise RuntimeError("Exhausted receiving_id space")
+
+    def next_po_number(self, *, year: int = 2026) -> str:
+        """Emit symmetric purchase order reference: ``PO-<YYYY>-<4 digits>``."""
+        for _ in range(500):
+            cand = f"PO-{year}-{self.rng.randint(1000, 9999)}"
+            if cand not in self.used_pos:
+                self.used_pos.add(cand)
+                return cand
+        raise RuntimeError("Exhausted PO number space")
+
+    def next_vendor_lot(self, *, year: int = 26) -> str:
+        """Emit symmetric supplier vendor lot code: ``VL-<YY>-<3 digits><1L>`` (e.g. ``VL-26-814D``)."""
+        for _ in range(500):
+            letter = chr(ord("A") + self.rng.randint(0, 25))
+            cand = f"VL-{year:02d}-{self.rng.randint(100, 999)}{letter}"
+            if cand not in self.used_vendor_lots and cand not in self.used_lots:
+                self.used_vendor_lots.add(cand)
+                return cand
+        raise RuntimeError("Exhausted vendor_lot space")
 
     def next_material_code(self) -> str:
         """Emit symmetric material code: ``MAT-<4 digits>``."""
@@ -430,27 +461,40 @@ def build_procedural_distractors(
     sibling_skus = [naming.next_sku() for _ in range(3)]
     distractors: list[DocumentArtifact] = []
 
+    is_messy = preset.name == "messy_compound"
     for sib_idx, sib_sku in enumerate(sibling_skus):
         if len(distractors) >= count:
             break
         sib_slug = sib_sku.lower().replace("-", "_")
         sib_brand = naming.pick_brand()
-        sib_date = f"2025-{naming.rng.randint(1, 9):02d}-{naming.rng.randint(1, 27):02d}"
-        sib_lot_g = naming.next_lot_id("GL")
-        sib_lot_p = naming.next_lot_id("PE")
+        sib_date = f"2026-{naming.rng.randint(1, 9):02d}-{naming.rng.randint(1, 27):02d}" if is_messy else f"2025-{naming.rng.randint(1, 9):02d}-{naming.rng.randint(1, 27):02d}"
+        sib_lot_g = naming.next_receiving_id() if is_messy else naming.next_lot_id("GL")
+        sib_lot_p = naming.next_receiving_id() if is_messy else naming.next_lot_id("PE")
         sib_mat_g = naming.next_material_code()
         sib_mat_p = naming.next_material_code()
         mf_id = naming.next_doc_id("formula_sheet")
-        mf_content = (
-            f"MASTER FORMULA / MANUFACTURING RECORD — {sib_sku} (HydraLine Standard Cream {sib_idx + 1})\n"
-            f"Brand Owner: {sib_brand} | Revision: Rev 1.0 | Date: {sib_date}\n"
-            f"Batch Ticket: B-{naming.rng.randint(100000, 999999)} | Category: leave_on_face | Basis: 100.0% w/w\n\n"
-            f"- Aqua (Water): 84.30% w/w | {naming.next_material_code()} | {naming.next_lot_id('AQ')}\n"
-            f"- Glycerin: 6.00% w/w | {sib_mat_g} | {sib_lot_g}\n"
-            f"- Squalane: 4.00% w/w | {naming.next_material_code()} | {naming.next_lot_id('SQ')}\n"
-            f"- Cetearyl Alcohol: 5.00% w/w | {naming.next_material_code()} | {naming.next_lot_id('CA')}\n"
-            f"- Phenoxyethanol: 0.70% w/w | {sib_mat_p} | {sib_lot_p}\n"
-        )
+        if is_messy:
+            mf_content = (
+                f"MASTER FORMULA / MANUFACTURING RECORD — {sib_sku} (HydraLine Standard Cream {sib_idx + 1})\n"
+                f"Brand Owner: {sib_brand} | Revision: Rev 1.0 | Date: {sib_date}\n"
+                f"Batch Ticket: B-{naming.rng.randint(100000, 999999)} | Category: leave_on_face | Basis: 100.0% w/w\n\n"
+                f"- Aqua (Water): 84.30% w/w | {naming.next_material_code()} | {naming.next_receiving_id()} ({naming.next_po_number(year=2026)})\n"
+                f"- Glycerin: 6.00% w/w | {sib_mat_g} | {sib_lot_g} ({naming.next_po_number(year=2026)})\n"
+                f"- Squalane: 4.00% w/w | {naming.next_material_code()} | {naming.next_receiving_id()} ({naming.next_po_number(year=2026)})\n"
+                f"- Cetearyl Alcohol: 5.00% w/w | {naming.next_material_code()} | {naming.next_receiving_id()} ({naming.next_po_number(year=2026)})\n"
+                f"- Phenoxyethanol: 0.70% w/w | {sib_mat_p} | {sib_lot_p} ({naming.next_po_number(year=2026)})\n"
+            )
+        else:
+            mf_content = (
+                f"MASTER FORMULA / MANUFACTURING RECORD — {sib_sku} (HydraLine Standard Cream {sib_idx + 1})\n"
+                f"Brand Owner: {sib_brand} | Revision: Rev 1.0 | Date: {sib_date}\n"
+                f"Batch Ticket: B-{naming.rng.randint(100000, 999999)} | Category: leave_on_face | Basis: 100.0% w/w\n\n"
+                f"- Aqua (Water): 84.30% w/w | {naming.next_material_code()} | {naming.next_lot_id('AQ')}\n"
+                f"- Glycerin: 6.00% w/w | {sib_mat_g} | {sib_lot_g}\n"
+                f"- Squalane: 4.00% w/w | {naming.next_material_code()} | {naming.next_lot_id('SQ')}\n"
+                f"- Cetearyl Alcohol: 5.00% w/w | {naming.next_material_code()} | {naming.next_lot_id('CA')}\n"
+                f"- Phenoxyethanol: 0.70% w/w | {sib_mat_p} | {sib_lot_p}\n"
+            )
         if not any(tok in mf_content.lower() for tok in forbidden_low):
             distractors.append(
                 DocumentArtifact(
@@ -493,13 +537,22 @@ def build_procedural_distractors(
         mat_name, lot_pref, folder, doc_type, detail = naming.rng.choice(raw_specs)
         vendor = naming.pick_vendor()
         qa_lead = naming.pick_qa_lead()
-        lot_id = naming.next_lot_id(lot_pref, year=naming.rng.choice((24, 25)))
+        use_vlot = is_messy and doc_type in ("supplier_coa", "fragrance_allergen_cert", "receiving_log", "qc_lab_report")
+        lot_id = (
+            naming.next_vendor_lot(year=naming.rng.choice((25, 26)))
+            if use_vlot
+            else naming.next_lot_id(lot_pref, year=naming.rng.choice((24, 25)))
+        )
         mat_code = naming.next_material_code()
-        date_str = f"2025-{naming.rng.randint(1, 10):02d}-{naming.rng.randint(1, 27):02d}"
+        date_str = (
+            f"2026-{naming.rng.randint(8, 10):02d}-{naming.rng.randint(1, 27):02d}"
+            if is_messy
+            else f"2025-{naming.rng.randint(1, 10):02d}-{naming.rng.randint(1, 27):02d}"
+        )
         sku_val = None if preset.lot_indexed_raw_docs else naming.rng.choice(sibling_skus)
 
         if doc_type == "change_control":
-            cc_code = f"{naming.rng.choice(('ECO', 'CAPA'))}-2025-{naming.rng.randint(100, 999)}"
+            cc_code = f"{naming.rng.choice(('ECO', 'CAPA'))}-{'2026' if is_messy else '2025'}-{naming.rng.randint(100, 999)}"
             title = f"{cc_code} — {mat_name}"
             file_key = cc_code
             content = (
@@ -508,7 +561,8 @@ def build_procedural_distractors(
                 f"Reference Material: {mat_name} ({mat_code}) | Lot: {lot_id}\n"
                 f"Summary: {detail}\n"
             )
-            lot_field: str | None = lot_id
+            lot_field: str | None = None if is_messy else lot_id
+            mat_field: str | None = mat_code
         elif doc_type == "revision_email":
             ref_sku = naming.rng.choice(sibling_skus)
             title = f"{mat_name} — {ref_sku}"
@@ -518,6 +572,67 @@ def build_procedural_distractors(
                 f"Reference Lot: {lot_id} ({mat_code})\n{detail}\n"
             )
             lot_field = None
+            mat_field = mat_code
+        elif is_messy and doc_type == "receiving_log":
+            ledger_num = naming.rng.randint(100, 999)
+            title = f"Warehouse Receiving Inspection Ledger #2026-{ledger_num}"
+            file_key = f"wh_2026_{ledger_num}"
+            rows_txt = [
+                f"WAREHOUSE GOODS RECEIVING LEDGER  —  LOG #2026-{ledger_num}",
+                f"Facility: Central GMP Quarantine & Receiving Dock   |   Export Date: {date_str}",
+                "--- Page 1 of 1 ---",
+                "RCV ID   | PO Number    | Mat Code | Material Description            | Supplier Vendor                | Vendor Lot | Recv Date  | Qty      | Status",
+                "---------+--------------+----------+---------------------------------+--------------------------------+------------+------------+----------+------------",
+            ]
+            for _ in range(8):
+                r_mat = naming.rng.choice(raw_specs)[0][:31]
+                r_rcv = naming.next_receiving_id()
+                r_po = naming.next_po_number(year=2026)
+                r_mc = naming.next_material_code()
+                r_v = naming.pick_vendor()[:30]
+                r_vl = naming.next_vendor_lot(year=26)
+                r_dt = f"2026-{naming.rng.randint(7, 9):02d}-{naming.rng.randint(1, 27):02d}"
+                rows_txt.append(
+                    f"{r_rcv:<8} | {r_po:<12} | {r_mc} | {r_mat:<31} | {r_v:<30} | {r_vl:<10} | {r_dt} | {naming.rng.randint(25, 400)}.0 kg | RELEASED"
+                )
+            content = "\n".join(rows_txt) + "\n"
+            lot_field = None
+            mat_field = None
+        elif is_messy and doc_type == "supplier_coa":
+            lang_pick = naming.rng.choice(("en", "fr", "de"))
+            title_lbl = (
+                "Certificat d Analyse"
+                if lang_pick == "fr"
+                else ("Prüfbericht" if lang_pick == "de" else "Supplier COA Packet")
+            )
+            title = f"{title_lbl} — {vendor} ({date_str[:7]})"
+            file_key = f"pkt_2026_{naming.rng.randint(1000, 9999)}"
+            lot_b = naming.next_vendor_lot(year=26)
+            content = (
+                f"{title_lbl.upper()} — {vendor} | Issued: {date_str}\n"
+                f"Status: ACTIVE — Approved & Signed by QA ({qa_lead})\n"
+                f"Lot {lot_id}: {mat_name} ({mat_code}) — {detail}\n"
+                f"Lot {lot_b}: Squalane Cosmetic Grade ({naming.next_material_code()}) — Assay: 99.4% w/w; PASS.\n"
+            )
+            lot_field = None
+            mat_field = None
+        elif is_messy and doc_type == "fragrance_allergen_cert":
+            lang_pick = naming.rng.choice(("en", "fr", "de"))
+            title_lbl = (
+                "Certificat Allergènes GC-MS"
+                if lang_pick == "fr"
+                else ("GC-MS Allergenzertifikat" if lang_pick == "de" else "GC-MS Allergen Cert")
+            )
+            title = f"{title_lbl} — {mat_name}"
+            file_key = f"gcms_2026_{naming.rng.randint(1000, 9999)}"
+            content = (
+                f"{title_lbl.upper()} — {vendor} | Date: {date_str}\n"
+                f"Material: {mat_name} ({mat_code}) | Supplier Vendor Lot: {lot_id}\n"
+                f"Status: ACTIVE — Approved & Signed by QA ({qa_lead})\n"
+                f"GC-MS Analytical Summary: {detail}\n"
+            )
+            lot_field = None
+            mat_field = mat_code
         else:
             title_prefix = {
                 "supplier_coa": "Supplier COA",
@@ -534,6 +649,7 @@ def build_procedural_distractors(
                 f"Analytical & QA Results: {detail}\n"
             )
             lot_field = lot_id
+            mat_field = mat_code
 
         blob = f"{title}\n{content}".lower()
         if any(tok in blob for tok in forbidden_low):
@@ -552,7 +668,7 @@ def build_procedural_distractors(
                 folder=folder,
                 sku=sku_val,
                 lot_number=lot_field,
-                material_code=mat_code,
+                material_code=mat_field,
             )
         )
 

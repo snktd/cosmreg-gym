@@ -431,25 +431,26 @@ def _cmd_verify_generator(args: argparse.Namespace) -> int:
                     return 1
 
         # Verify all 4 OOD holdout families have BOTH violations and compliant decoys in ood_test
-        ood_env = CosmRegEnv.gate3(difficulty="lot_indexed_hard", split="ood_test", rule_engine=engine)
-        ood_matrix: Counter[tuple[str, str]] = Counter()
-        for i in range(32):
-            seed = SplitManager.resolve_seed("ood_test", i)
-            s, p = gen_a.generate_with_plan(seed, difficulty="lot_indexed_hard", split="ood_test")
-            collect_oracle_trajectory(ood_env, s, plan=p)
-            ood_matrix[(str(p.ood_family), s.expected_summary.overall_verdict.value)] += 1
+        for ood_diff in ("lot_indexed_hard", "messy_compound"):
+            ood_env = CosmRegEnv.gate3(difficulty=ood_diff, split="ood_test", rule_engine=engine)
+            ood_matrix: Counter[tuple[str, str]] = Counter()
+            for i in range(32):
+                seed = SplitManager.resolve_seed("ood_test", i)
+                s, p = gen_a.generate_with_plan(seed, difficulty=ood_diff, split="ood_test")
+                collect_oracle_trajectory(ood_env, s, plan=p)
+                ood_matrix[(str(p.ood_family), s.expected_summary.overall_verdict.value)] += 1
 
-        for fam in ALL_OOD_FAMILIES:
-            if ood_matrix[(fam, "NON_COMPLIANT")] == 0 or ood_matrix[(fam, "COMPLIANT")] == 0:
-                print(
-                    f"ERROR: OOD family {fam} missing violation or compliant decoy coverage: "
-                    f"{dict(ood_matrix)}",
-                    file=sys.stderr,
-                )
-                return 1
+            for fam in ALL_OOD_FAMILIES:
+                if ood_matrix[(fam, "NON_COMPLIANT")] == 0 or ood_matrix[(fam, "COMPLIANT")] == 0:
+                    print(
+                        f"ERROR: OOD family {fam} ({ood_diff}) missing violation or compliant decoy coverage: "
+                        f"{dict(ood_matrix)}",
+                        file=sys.stderr,
+                    )
+                    return 1
         print(
             "  [ood_check] 0 leaks across 100 train + 30 val episodes; "
-            "32 ood_test episodes verified across all 4 holdout families (violations + compliant decoys)."
+            "32 ood_test episodes verified across all 4 holdout families on lot_indexed_hard & messy_compound."
         )
 
     print(
@@ -550,7 +551,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_g2.add_argument(
         "--difficulty",
-        choices=["small_rl", "lot_indexed_hard", "frontier_stress"],
+        choices=["small_rl", "lot_indexed_hard", "frontier_stress", "messy_compound"],
         default="small_rl",
         help="Gate 3 difficulty preset when --generated-count is set",
     )
@@ -588,7 +589,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--split", choices=["train", "val", "ood_test"], default="train")
     p_gen.add_argument(
         "--difficulty",
-        choices=["small_rl", "lot_indexed_hard", "frontier_stress"],
+        choices=["small_rl", "lot_indexed_hard", "frontier_stress", "messy_compound"],
         default="small_rl",
     )
     p_gen.add_argument("--count", type=int, default=50)
@@ -603,7 +604,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sft.add_argument("--split", choices=["train", "val", "ood_test"], default="train")
     p_sft.add_argument(
         "--difficulty",
-        choices=["small_rl", "lot_indexed_hard", "frontier_stress"],
+        choices=["small_rl", "lot_indexed_hard", "frontier_stress", "messy_compound"],
         default="small_rl",
     )
     p_sft.add_argument("--count", type=int, default=20)
@@ -619,7 +620,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_vgen.add_argument("--count", type=int, default=60)
     p_vgen.add_argument(
         "--difficulty",
-        choices=["all", "small_rl", "lot_indexed_hard", "frontier_stress"],
+        choices=["all", "small_rl", "lot_indexed_hard", "frontier_stress", "messy_compound"],
         default="all",
     )
     p_vgen.add_argument(

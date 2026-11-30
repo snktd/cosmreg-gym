@@ -1,0 +1,272 @@
+"""Stage 2B tests: EU 2023/1545 expanded allergens & transition dates, Karl Fischer anti-spoiler,
+multi-hop indirection, messy bilingual QMS docs, whole-oil non-double-counting, and compound audits."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from cosmreg.env import CosmRegEnv
+from cosmreg.generator import (
+    ALL_DIFFICULTIES,
+    CosmRegScenarioGenerator,
+    SplitManager,
+    check_ood_leakage,
+)
+from cosmreg.harness import evaluate_gate2_model
+from cosmreg.rl.export import collect_oracle_trajectory, verify_trajectory_causality
+from cosmreg.rules import RuleEngine, load_rule_store
+from cosmreg.sandbox.tools import LookupRegulationTool, ReadDocumentTool
+from cosmreg.sandbox.workspace import QMSWorkspace
+from cosmreg.schemas import (
+    FormulaEntry,
+    Jurisdiction,
+    LabelAndQMSMetadata,
+    ResolvedProductState,
+    Verdict,
+)
+
+
+def test_eu_2023_1545_expanded_allergen_catalog_and_transition_dates() -> None:
+    """Verify 45 EU 2023/1545 allergens (24 classic + 21 expanded) and exact 2026-08-01 / 2028-08-01 enforcement."""
+    store = load_rule_store()
+    rule = store.get("EU_ANNEX_III_ALLERGEN_DISCLOSURE")
+    assert rule is not None
+    assert len(rule.target_inci) == 45
+    assert len(rule.expanded_target_inci) == 21
+    assert set(rule.expanded_target_inci).issubset(set(rule.target_inci))
+    assert len(set(rule.target_inci) - set(rule.expanded_target_inci)) == 24
+    assert rule.expanded_placing_on_market_effective_date == "2026-08-01"
+    assert rule.expanded_making_available_effective_date == "2028-08-01"
+
+    engine = RuleEngine(store)
+
+    def _eval_pinene(audit_date: str | None, market_action: str = "placing_on_market") -> Verdict:
+        state = ResolvedProductState(
+            markets=[Jurisdiction.EU],
+            product_category="leave_on_face",
+            intended_classification="cosmetic",
+            audit_date=audit_date,
+            market_action=market_action,  # type: ignore[arg-type]
+            formula=[FormulaEntry(inci="PINENE", value=0.0025, unit="% w/w")],
+            label_and_qms=LabelAndQMSMetadata(declared_allergens_on_label=[]),
+        )
+        return engine.evaluate(state).overall_verdict
+
+    # Pre-2026-08-01 placing on market: expanded 2023/1545 allergen MUST NOT trigger
+    assert _eval_pinene("2025-11-15", "placing_on_market") == Verdict.COMPLIANT
+    assert _eval_pinene("2026-07-31", "placing_on_market") == Verdict.COMPLIANT
+
+    # 2026-10-01 making_available_existing_stock (before 2028-08-01): MUST NOT trigger
+    assert _eval_pinene("2026-10-01", "making_available_existing_stock") == Verdict.COMPLIANT
+    assert _eval_pinene("2028-07-31", "making_available_existing_stock") == Verdict.COMPLIANT
+
+    # On/after 2026-08-01 placing_on_market: MUST trigger
+    assert _eval_pinene("2026-08-01", "placing_on_market") == Verdict.NON_COMPLIANT
+    assert _eval_pinene("2026-09-15", "placing_on_market") == Verdict.NON_COMPLIANT
+
+    # On/after 2028-08-01 making_available_existing_stock: MUST trigger
+    assert _eval_pinene("2028-08-01", "making_available_existing_stock") == Verdict.NON_COMPLIANT
+
+    # Classic allergen (e.g., LINALOOL) triggers even on 2025-11-15
+    classic_state = ResolvedProductState(
+        markets=[Jurisdiction.EU],
+        product_category="leave_on_face",
+        intended_classification="cosmetic",
+        audit_date="2025-11-15",
+        market_action="placing_on_market",
+        formula=[FormulaEntry(inci="LINALOOL", value=0.0025, unit="% w/w")],
+        label_and_qms=LabelAndQMSMetadata(declared_allergens_on_label=[]),
+    )
+    assert engine.evaluate(classic_state).overall_verdict == Verdict.NON_COMPLIANT
+
+    # Verify LookupRegulationTool surfaces expanded allergens and transition dates in raw_statute mode
+    ws = QMSWorkspace(scenario_id="TEST-2023-1545", documents=[], supplier_catalog=[], rule_store=store)
+    tool = LookupRegulationTool(ws, regulation_mode="raw_statute")
+    out, is_err = tool.execute({"jurisdiction": "EU", "query": "Pinene"})
+    assert not is_err
+    assert out["match_count"] >= 1
+    match = next(m for m in out["matches"] if m["rule_id"] == "EU_ANNEX_III_ALLERGEN_DISCLOSURE")
+    assert "2026-08-01" in str(match)
+    assert "2028-08-01" in str(match)
+    assert "PINENE" in match["expanded_target_inci"]
+    assert "conversion_factors" not in match
+
+
+def test_messy_compound_preset_registered_and_karl_fischer_anti_spoiler() -> None:
+    """Verify messy_compound is registered and ZERO rendered COAs contain Karl Fischer algebraic spoilers."""
+    assert "messy_compound" in ALL_DIFFICULTIES
+    gen = CosmRegScenarioGenerator()
+
+    spoiler_patterns = (
+        re.compile(r"as-is\s+potency\s*=", re.IGNORECASE),
+        re.compile(r"assay\s*[×x*]\s*\(\s*1\s*[−-]", re.IGNORECASE),
+        re.compile(r"1\s*[−-]\s*moisture", re.IGNORECASE),
+        re.compile(r"multiply\s+by\s*\(\s*1", re.IGNORECASE),
+        re.compile(r"recalculate\s+as", re.IGNORECASE),
+    )
+
+    kf_docs_seen = 0
+    bilingual_markers = {"fr": 0, "de": 0, "en": 0}
+    mixed_unit_markers = {"mg/100g": 0, "mg/kg": 0, "g/kg": 0, "ppm": 0}
+
+    for split in ("train", "ood_test"):
+        for idx in range(20):
+            seed = SplitManager.resolve_seed(split, idx)
+            sc, _ = gen.generate_with_plan(seed, difficulty="messy_compound", split=split)
+            # Neutral product_brief must NEVER leak hidden trap checklists
+            brief_low = sc.product_brief.lower()
+            for leaked_hint in ("karl fischer", "2023/1545", "rcv-", "unsigned", "moisture-adjusted"):
+                assert leaked_hint not in brief_low, (
+                    f"{sc.scenario_id}: trap hint {leaked_hint!r} leaked into product_brief"
+                )
+            # Lot-opaque filenames on COA/GC-MS packets + multiple receiving ledgers prevent list_qms_documents shortcuts
+            rcv_ledgers = [
+                d
+                for d in sc.documents
+                if d.doc_type == "receiving_log" and "Warehouse Receiving Inspection Ledger #" in d.title
+            ]
+            assert len(rcv_ledgers) >= 2, f"{sc.scenario_id}: active receiving ledger stands out in directory listing"
+            for doc in sc.documents:
+                if doc.doc_type in ("supplier_coa", "fragrance_allergen_cert") and doc.filename:
+                    assert "vl_" not in doc.filename.lower(), (
+                        f"{sc.scenario_id}: vendor lot leaked in filename {doc.filename!r}"
+                    )
+                content = doc.content
+                for pat in spoiler_patterns:
+                    assert not pat.search(content), (
+                        f"{sc.scenario_id} doc {doc.doc_id}: Karl Fischer formula spoiler leaked: {pat.pattern}"
+                    )
+                if "--- Page 2 of 2 ---" in content and "karl fischer" in content.lower():
+                    kf_docs_seen += 1
+                    # Verify unambiguous per-lot footnote scoping in multi-lot COA packets
+                    assert re.search(
+                        r"(?:Applies exclusively to Vendor Lot|Lot|Charge)\s+VL-\d{2}-\d{3}[A-Z]",
+                        content,
+                    ), f"{sc.scenario_id} doc {doc.doc_id}: KF footnote missing explicit Vendor Lot scope"
+                if "CERTIFICAT D'ANALYSE" in content or "CERTIFICAT D'ALLERGÈNES" in content:
+                    bilingual_markers["fr"] += 1
+                if "PRÜFBERICHT" in content or "DUFTSTOFFALLERGEN-ZERTIFIKAT" in content:
+                    bilingual_markers["de"] += 1
+                if "MULTI-LOT SUPPLIER CERTIFICATE" in content:
+                    bilingual_markers["en"] += 1
+                for unit_tok in mixed_unit_markers:
+                    if unit_tok in content:
+                        mixed_unit_markers[unit_tok] += 1
+
+    assert kf_docs_seen >= 30
+    assert bilingual_markers["fr"] > 0
+    assert bilingual_markers["de"] > 0
+    assert bilingual_markers["en"] > 0
+    assert mixed_unit_markers["mg/100g"] > 0
+    assert mixed_unit_markers["mg/kg"] > 0
+    assert mixed_unit_markers["g/kg"] > 0
+
+
+def test_messy_compound_read_document_no_truncation_and_whole_oil_declaration() -> None:
+    """Verify ReadDocumentTool never truncates multi-page COA packets and directly added botanical oils are declared."""
+    gen = CosmRegScenarioGenerator()
+    for split in ("train", "ood_test"):
+        for idx in range(15):
+            seed = SplitManager.resolve_seed(split, idx)
+            sc, _ = gen.generate_with_plan(seed, difficulty="messy_compound", split=split)
+            ws = QMSWorkspace.from_scenario(sc, difficulty="auto")
+            reader = ReadDocumentTool(ws)
+
+            # Check every multi-page packet reads completely without truncation
+            for doc in sc.documents:
+                if "--- Page 2 of 2 ---" in doc.content:
+                    res, is_err = reader.execute({"doc_id": doc.doc_id})
+                    assert not is_err
+                    assert res["content"] == doc.content
+                    assert "Page 2 of 2" in res["content"]
+
+            # Check whole essential oil double-counting prevention (Fix #2):
+            # Every directly added essential oil in BOM must be in declared_allergens_on_label
+            # AND appear on the active label artwork so it never triggers an unintended whole-oil violation.
+            oil_map = {
+                "LAVANDULA ANGUSTIFOLIA OIL": "LAVANDULA OIL/EXTRACT",
+                "CITRUS AURANTIUM PEEL OIL": "CITRUS AURANTIUM PEEL OIL",
+                "PELARGONIUM GRAVEOLENS FLOWER OIL": "PELARGONIUM GRAVEOLENS FLOWER OIL",
+                "EUCALYPTUS GLOBULUS OIL": "EUCALYPTUS GLOBULUS OIL",
+            }
+            declared_upper = {
+                a.upper() for a in sc.resolved_state.label_and_qms.declared_allergens_on_label
+            }
+            active_labels = [
+                d for d in sc.documents if d.doc_type == "label_draft" and d.status == "ACTIVE"
+            ]
+            assert active_labels
+            lbl_low = active_labels[0].content.lower()
+            for fe in sc.resolved_state.formula:
+                canon_oil = oil_map.get(fe.inci.upper())
+                if canon_oil:
+                    assert canon_oil in declared_upper, (
+                        f"{sc.scenario_id}: directly added oil {fe.inci} missing from declared_allergens_on_label"
+                    )
+                    assert fe.inci.lower() in lbl_low, (
+                        f"{sc.scenario_id}: directly added oil {fe.inci} missing from active INCI label text"
+                    )
+
+
+def test_messy_compound_signed_vs_unsigned_drafts_and_ood_isolation() -> None:
+    """Verify unsigned newer DRAFT conflict docs exist and train/val have 0 OOD leakage."""
+    gen = CosmRegScenarioGenerator()
+
+    for split, n_check in (("train", 50), ("val", 20)):
+        for idx in range(n_check):
+            seed = SplitManager.resolve_seed(split, idx)
+            sc, _ = gen.generate_with_plan(seed, difficulty="messy_compound", split=split)
+            assert check_ood_leakage(sc) == [], f"OOD leakage on {split} seed={seed}"
+            draft_docs = [d for d in sc.documents if d.status == "DRAFT"]
+            assert len(draft_docs) >= 1, f"{sc.scenario_id}: missing unsigned DRAFT conflict doc"
+            assert any("UNSIGNED" in d.content.upper() or "PENDING QA SIGNATURE" in d.content.upper() for d in draft_docs)
+
+
+def test_messy_compound_causal_oracle_and_anti_hack_baselines(tmp_path) -> None:
+    """Verify causal multi-hop oracle achieves +1.000 (0 causality violations) and anti-hack baselines score 0%."""
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine)
+    env = CosmRegEnv.gate3(difficulty="messy_compound", split="ood_test", rule_engine=engine)
+
+    for idx in range(10):
+        seed = SplitManager.resolve_seed("ood_test", idx)
+        sc, plan = gen.generate_with_plan(seed, difficulty="messy_compound", split="ood_test")
+        traj = collect_oracle_trajectory(env, sc, plan=plan)
+        assert traj.verification.passed
+        assert traj.verification.reward == pytest.approx(1.0)
+        assert verify_trajectory_causality(traj.tool_history, initial_user_prompt=traj.user_prompt) == []
+        # Confirm causal oracle actually executed 2-hop RCV-* -> VL-* searches
+        search_queries = [
+            str(rec.arguments.get("query", ""))
+            for rec in traj.tool_history
+            if rec.tool_name == "search_qms_text"
+        ]
+        assert any(q.startswith("RCV-") for q in search_queries)
+        assert any(q.startswith("VL-") for q in search_queries)
+
+    # Run oracle_tool_agent + anti-hack baselines via harness on 8 ood_test messy_compound episodes
+    oracle_payload, _, _ = evaluate_gate2_model(
+        provider="mock",
+        model="oracle_tool_agent",
+        generated_count=8,
+        difficulty="messy_compound",
+        split="ood_test",
+        regulation_mode="raw_statute",
+        out_dir=tmp_path,
+    )
+    assert oracle_payload["metrics"]["pass_rate"] == 1.0
+    assert oracle_payload["metrics"]["mean_reward"] == pytest.approx(1.0)
+
+    for bad_model in ("lazy_abstainer", "tool_spammer"):
+        bad_payload, _, _ = evaluate_gate2_model(
+            provider="mock",
+            model=bad_model,
+            generated_count=8,
+            difficulty="messy_compound",
+            split="ood_test",
+            regulation_mode="raw_statute",
+            out_dir=tmp_path,
+        )
+        assert bad_payload["metrics"]["pass_rate"] == 0.0

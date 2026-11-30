@@ -313,6 +313,15 @@ class LookupRegulationTool(BaseGate2Tool):
                 "making_available_effective_date": r.making_available_effective_date,
                 "legacy_default_max_pct": r.legacy_default_max_pct,
                 "legacy_trigger_ppm": r.legacy_trigger_ppm,
+                **(
+                    {
+                        "expanded_target_inci": list(r.expanded_target_inci),
+                        "expanded_placing_on_market_effective_date": r.expanded_placing_on_market_effective_date,
+                        "expanded_making_available_effective_date": r.expanded_making_available_effective_date,
+                    }
+                    if r.expanded_target_inci
+                    else {}
+                ),
             }
 
         # Strict raw_statute mode: structured official legal text columns ONLY
@@ -339,6 +348,14 @@ class LookupRegulationTool(BaseGate2Tool):
             entry["legacy_default_max_pct"] = r.legacy_default_max_pct
         if r.legacy_trigger_ppm is not None:
             entry["legacy_trigger_ppm"] = r.legacy_trigger_ppm
+        if r.expanded_target_inci:
+            entry["expanded_target_inci"] = list(r.expanded_target_inci)
+            entry["expanded_placing_on_market_effective_date"] = (
+                r.expanded_placing_on_market_effective_date
+            )
+            entry["expanded_making_available_effective_date"] = (
+                r.expanded_making_available_effective_date
+            )
         return entry
 
     def execute(self, arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:

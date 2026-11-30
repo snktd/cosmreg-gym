@@ -40,15 +40,25 @@ _REGULATORY_LOOKUP_TERMS: tuple[str, ...] = (
     "Limonene",
     "Citronellol",
     "Geraniol",
+    "Pinene",
+    "Terpineol",
+    "Beta-Caryophyllene",
+    "Linalyl Acetate",
+    "Carvone",
+    "Alpha-Terpinene",
+    "Terpinolene",
+    "Menthol",
+    "Camphor",
+    "Vanillin",
     "Lead",
     "Octocrylene",
     "Zinc Oxide",
     "Titanium Dioxide",
 )
 
-# Regex for extracting active material lot IDs & ECO/CAPA refs from read document text
+# Regex for extracting active material lot IDs, RCV/V-lot indirection tokens & ECO/CAPA refs
 _LOT_TOKEN_RE = re.compile(
-    r"\b(?:ECO-\d{4}-\d{3,4}|CAPA-\d{4}-\d{3,4}|[A-Z]{2}-\d{2}-\d{3}[A-Z]|[A-Z]{2,4}\d?-\d{3,4}[A-Z])\b"
+    r"\b(?:ECO-\d{4}-\d{3,4}|CAPA-\d{4}-\d{3,4}|RCV-\d{4}|V-\d{2}-\d{3}[A-Z]|[A-Z]{2}-\d{2}-\d{3}[A-Z]|[A-Z]{2,4}\d?-\d{3,4}[A-Z])\b"
 )
 # Regex for extracting trade-name blends referenced in formula sheets (e.g., PreservGuard-PX12)
 _BLEND_TOKEN_RE = re.compile(
@@ -267,7 +277,7 @@ def collect_oracle_trajectory(
                 read_ids.add(did)
                 read_texts.append(f"{res.get('title', '')}\n{res.get('content', '')}")
 
-    # Turn 3: Causally search lot/ECO tokens + query level-1 blends discovered in Turn 2 read docs
+    # Turn 3: Causally search lot/RCV/ECO tokens + query level-1 blends discovered in Turn 2 read docs
     corpus_so_far = "\n".join(read_texts)
     t3_calls: list[dict[str, Any]] = []
     if env.enable_text_search:
@@ -282,7 +292,7 @@ def collect_oracle_trajectory(
                     "arguments": {"query": lot_tok},
                 }
             )
-            if len(t3_calls) >= 4:
+            if len(t3_calls) >= 6:
                 break
 
     for blend_tok in _extract_catalog_blend_candidates(corpus_so_far):
@@ -316,9 +326,9 @@ def collect_oracle_trajectory(
                         if comp.get("is_sub_blend") and cname and cname.lower() not in queried_catalog:
                             pending_sub_blends.append(cname)
 
-    # Turn 4: Read newly discovered lot-indexed docs + expand L2 sub-blends + lookup regulations
+    # Turn 4: Read newly discovered lot-indexed / receiving-log docs + expand L2 sub-blends + lookup regulations
     t4_calls: list[dict[str, Any]] = []
-    for did in newly_discovered_t3[:5]:
+    for did in newly_discovered_t3[:6]:
         t4_calls.append(
             {"id": _next_id("read"), "name": "read_document", "arguments": {"doc_id": did}}
         )
@@ -346,6 +356,7 @@ def collect_oracle_trajectory(
             }
         )
 
+    t4_read_texts: list[str] = []
     if not done and t4_calls:
         obs, _, done, _, step_info = env.step_tool_calls(t4_calls)
         for r in step_info.get("tool_results", []):
@@ -355,7 +366,9 @@ def collect_oracle_trajectory(
                 did = str(res.get("doc_id", ""))
                 if did:
                     read_ids.add(did)
-                    read_texts.append(f"{res.get('title', '')}\n{res.get('content', '')}")
+                    chunk = f"{res.get('title', '')}\n{res.get('content', '')}"
+                    read_texts.append(chunk)
+                    t4_read_texts.append(chunk)
             elif name == "search_supplier_catalog":
                 for entry in res.get("matches", []):
                     for comp in entry.get("components", []):
@@ -363,8 +376,19 @@ def collect_oracle_trajectory(
                         if comp.get("is_sub_blend") and cname and cname.lower() not in queried_catalog:
                             pending_sub_blends.append(cname)
 
-    # Optional Turn 5: expand Level-3 nested sub-blends if discovered in Turn 4
-    if not done and pending_sub_blends:
+    # Optional Turn 5 (Hop 2): expand Level-3 nested sub-blends AND follow multi-hop VL-lot tokens
+    # discovered inside Turn 4's Receiving Ledgers (RCV-* -> Receiving Ledger -> VL-* -> COA/GC-MS)
+    hop2_vendor_lots: list[str] = []
+    if env.enable_text_search and t4_read_texts:
+        for tok in _extract_lots_from_text("\n".join(t4_read_texts)):
+            if tok.startswith("VL-") and tok.lower() not in searched_queries:
+                searched_queries.add(tok.lower())
+                hop2_vendor_lots.append(tok)
+                if len(hop2_vendor_lots) >= 5:
+                    break
+
+    newly_discovered_t5: list[str] = []
+    if not done and (pending_sub_blends or hop2_vendor_lots):
         t5_calls: list[dict[str, Any]] = []
         while pending_sub_blends:
             sb = pending_sub_blends.pop(0)
@@ -377,8 +401,38 @@ def collect_oracle_trajectory(
                         "arguments": {"query": sb},
                     }
                 )
+        for vlot in hop2_vendor_lots:
+            t5_calls.append(
+                {
+                    "id": _next_id("srch"),
+                    "name": "search_qms_text",
+                    "arguments": {"query": vlot},
+                }
+            )
         if t5_calls:
             obs, _, done, _, step_info = env.step_tool_calls(t5_calls)
+            for r in step_info.get("tool_results", []):
+                if r.get("name") == "search_qms_text":
+                    for m in r.get("result", {}).get("matches", []):
+                        did = str(m.get("doc_id", "")).strip()
+                        if did:
+                            discovered_ids.add(did)
+                            if did not in read_ids and did not in newly_discovered_t5:
+                                newly_discovered_t5.append(did)
+
+    # Optional Turn 6: read multi-hop COA/GC-MS packets discovered in Turn 5
+    if not done and newly_discovered_t5:
+        t6_calls = [
+            {"id": _next_id("read"), "name": "read_document", "arguments": {"doc_id": did}}
+            for did in newly_discovered_t5[:5]
+        ]
+        obs, _, done, _, step_info = env.step_tool_calls(t6_calls)
+        for r in step_info.get("tool_results", []):
+            res = r.get("result", {})
+            did = str(res.get("doc_id", ""))
+            if did:
+                read_ids.add(did)
+                read_texts.append(f"{res.get('title', '')}\n{res.get('content', '')}")
 
     # Final turn: submit authoritative verified audit
     if not done:

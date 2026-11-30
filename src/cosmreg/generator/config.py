@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-GeneratorDifficulty = Literal["small_rl", "lot_indexed_hard", "frontier_stress"]
+GeneratorDifficulty = Literal["small_rl", "lot_indexed_hard", "frontier_stress", "messy_compound"]
 SplitName = Literal["train", "val", "ood_test"]
 ArchetypeName = Literal[
     "multi_source_blend_rollup",
@@ -20,6 +20,7 @@ ALL_DIFFICULTIES: tuple[GeneratorDifficulty, ...] = (
     "small_rl",
     "lot_indexed_hard",
     "frontier_stress",
+    "messy_compound",
 )
 ALL_SPLITS: tuple[SplitName, ...] = ("train", "val", "ood_test")
 ALL_ARCHETYPES: tuple[ArchetypeName, ...] = (
@@ -96,6 +97,20 @@ DIFFICULTY_PRESETS: dict[GeneratorDifficulty, DifficultyPreset] = {
         # Tight retrieval discipline for frontier stress testing
         max_tool_calls=40,
         optimal_turns_range=(9, 13),
+    ),
+    "messy_compound": DifficultyPreset(
+        name="messy_compound",
+        tier=5,
+        bom_ingredient_range=(18, 24),
+        min_qms_files=75,
+        max_qms_files=105,
+        base_distractor_pack="none",
+        extra_procedural_distractors=(66, 78),
+        enable_text_search=True,
+        lot_indexed_raw_docs=True,
+        max_turns=28,
+        max_tool_calls=55,
+        optimal_turns_range=(10, 15),
     ),
 }
 

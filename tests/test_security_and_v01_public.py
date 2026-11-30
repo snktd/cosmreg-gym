@@ -358,3 +358,90 @@ def test_active_lot_coa_coverage_invariant_across_all_suites() -> None:
             sc = gen.generate(seed, difficulty=diff, split=split)
             _check_scenario(sc, "auto")
 
+    # Multi-hop coverage invariant on messy_compound:
+    # Master Formula (RCV-*/PO-*) -> Receiving Log (VL-lot) -> Active COA/GC-MS/CAPA/Email Packet
+    rcv_re = re.compile(r"\bRCV-\d{4}\b")
+    vlot_re = re.compile(r"\bVL-\d{2}-\d{3}[A-Z]\b")
+    for split in ("train", "val", "ood_test"):
+        for idx in range(20):
+            seed = SplitManager.resolve_seed(split, idx)
+            sc = gen.generate(seed, difficulty="messy_compound", split=split)
+            ws = QMSWorkspace.from_scenario(sc, difficulty="auto")
+            active_formulas = [
+                d
+                for d in sc.documents
+                if d.doc_type == "formula_sheet" and d.status == "ACTIVE" and d.sku == sc.sku
+            ]
+            assert active_formulas, f"{sc.scenario_id}: missing active Master Formula"
+            fdoc = active_formulas[-1]
+            # Multi-hop indirection: Master Formula must NEVER contain vendor lots directly
+            assert not vlot_re.findall(fdoc.content), (
+                f"{sc.scenario_id}: vendor lot leaked directly into Master Formula!"
+            )
+
+            # Build RCV-XXXX -> VL-YY-XXXA lookup table from active Warehouse Receiving Ledgers
+            rcv_to_vlot: dict[str, str] = {}
+            for d in ws.documents:
+                if d.status == "ACTIVE" and d.doc_type == "receiving_log":
+                    for line in d.content.splitlines():
+                        rcvs = rcv_re.findall(line)
+                        vlots = vlot_re.findall(line)
+                        if rcvs and vlots:
+                            rcv_to_vlot[rcvs[0]] = vlots[0]
+
+            active_ev_docs = [
+                d
+                for d in ws.documents
+                if d.status == "ACTIVE"
+                and d.doc_type
+                in ("supplier_coa", "fragrance_allergen_cert", "change_control", "revision_email")
+            ]
+            ev_corpus = "\n".join(
+                f"{d.lot_number or ''} {d.title}\n{d.content}" for d in active_ev_docs
+            )
+
+            if sc.expected_summary.overall_verdict == Verdict.INSUFFICIENT_EVIDENCE:
+                assert sc.resolved_state.missing_evidence_blockers
+                for blocker in sc.resolved_state.missing_evidence_blockers:
+                    for blot in vlot_re.findall(blocker.canonical_target):
+                        active_certs = [
+                            d
+                            for d in ws.documents
+                            if d.status == "ACTIVE"
+                            and d.doc_type in ("supplier_coa", "fragrance_allergen_cert")
+                            and blot in f"{d.lot_number or ''} {d.title}\n{d.content}"
+                        ]
+                        assert not active_certs, (
+                            f"{sc.scenario_id}: abstention trap blocker {blot} unexpectedly has active cert!"
+                        )
+                continue
+
+            # Trace EVERY regulated formula entry through RCV -> Receiving Log -> VL-lot -> Active Packet
+            for fe in sc.resolved_state.formula:
+                aliases = [fe.inci.lower()]
+                if fe.inci.upper() == "BUTYL METHOXYDIBENZOYLMETHANE":
+                    aliases.append("avobenzone")
+                if fe.inci.upper() == "PARFUM":
+                    aliases.append("fragrance")
+                matched_lines = [
+                    line
+                    for line in fdoc.content.splitlines()
+                    if any(a in line.lower() for a in aliases)
+                ]
+                assert matched_lines, (
+                    f"{sc.scenario_id}: regulated entry {fe.inci!r} not found on Master Formula"
+                )
+                for line in matched_lines:
+                    rcvs = rcv_re.findall(line)
+                    assert rcvs, f"{sc.scenario_id}: BOM line missing RCV-* ID: {line!r}"
+                    for rcv in rcvs:
+                        assert rcv in rcv_to_vlot, (
+                            f"{sc.scenario_id}: {rcv} missing from Warehouse Receiving Ledger"
+                        )
+                        vlot = rcv_to_vlot[rcv]
+                        assert vlot in ev_corpus, (
+                            f"{sc.scenario_id}: Bucket C gap — non-abstention material {fe.inci!r} "
+                            f"({rcv} -> {vlot}) missing active COA/GC-MS/CAPA/email packet!"
+                        )
+
+
