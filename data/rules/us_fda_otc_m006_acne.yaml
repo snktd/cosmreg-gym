@@ -82,8 +82,9 @@ rules:
       - ["RESORCINOL MONOACETATE", "SULFUR"]
     summary_for_open_book: "US FDA OTC M006 § M006.20: only Resorcinol + Sulfur or Resorcinol Monoacetate + Sulfur may be combined; all other acne active pairs (e.g., Benzoyl Peroxide + Salicylic Acid) are disallowed."
     raw_entry_number: "OTC Monograph M006 § M006.20"
-    raw_chemical_identification: "Permitted combinations of topical acne active ingredients (Resorcinol, Resorcinol monoacetate, Sulfur; non-combinable actives include Benzoyl peroxide and Salicylic acid)"
-    raw_product_type_body_parts: "Topical acne drug products for OTC human use"
-    raw_max_concentration: "Resorcinol 2 percent combined with Sulfur 3 to 8 percent; or Resorcinol monoacetate 3 percent combined with Sulfur 3 to 8 percent"
-    raw_conditions_and_warnings: "§ M006.20 Permitted combinations of active ingredients: (a) Resorcinol identified in § M006.10(b) may be combined with sulfur identified in § M006.10(f). (b) Resorcinol monoacetate identified in § M006.10(c) may be combined with sulfur identified in § M006.10(f). No other combinations of monograph acne active ingredients are permitted under § M006.20."
+    raw_chemical_identification: "§ M006.10 active ingredients: (a) Benzoyl peroxide 2.5 to 10 percent; (b) Resorcinol 2 percent (when combined with sulfur); (c) Resorcinol monoacetate 3 percent (when combined with sulfur); (d) Salicylic acid 0.5 to 2 percent; (e) Sulfur 3 to 10 percent; (f) Sulfur 3 to 8 percent (when combined with resorcinol or resorcinol monoacetate)."
+    raw_product_type_body_parts: "Topical acne drug products for over-the-counter human use"
+    raw_max_concentration: "Resorcinol 2 percent combined with sulfur 3 to 8 percent; or resorcinol monoacetate 3 percent combined with sulfur 3 to 8 percent"
+    raw_conditions_and_warnings: "§ M006.20 Permitted combinations of active ingredients: (a) Resorcinol identified in § M006.10(b) may be combined with sulfur identified in § M006.10(f). (b) Resorcinol monoacetate identified in § M006.10(c) may be combined with sulfur identified in § M006.10(f)."
     raw_effective_dates: ""
+    editorial_notes: "No other combinations of monograph acne active ingredients (such as Benzoyl Peroxide + Salicylic Acid or Sulfur) are permitted under § M006.20."

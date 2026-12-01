@@ -17,9 +17,10 @@ rules:
     raw_entry_number: "Annex II, Entry 1339 (cross-ref. Annex III, Entries 14, 377 & 378)"
     raw_chemical_identification: "Hydroquinone (1,4-dihydroxybenzene); CAS 123-31-9; EC 204-617-8"
     raw_product_type_body_parts: "All cosmetic products (except Annex III Entry 14 artificial nail systems for professional use)"
-    raw_max_concentration: "Prohibited (benchmark operational trace cutoff: 10 ppm in finished product)"
-    raw_conditions_and_warnings: "List of substances prohibited in cosmetic products. Under Reg (EU) 2024/996 Entries 377 & 378, hydroquinone levels shall remain as low as possible in formulations containing Alpha-Arbutin or Arbutin and shall not be higher than the unavoidable trace level (operational cutoff 10 ppm in finished product)."
+    raw_max_concentration: "Prohibited (trace impurity limit: 10 ppm in finished product)"
+    raw_conditions_and_warnings: "List of substances prohibited in cosmetic products. Under Reg (EU) 2024/996 Entries 377 & 378, hydroquinone levels shall remain as low as possible in formulations containing Alpha-Arbutin or Arbutin and shall not be higher than the unavoidable trace level (trace cutoff: 10 ppm in finished product)."
     raw_effective_dates: ""
+    editorial_notes: "Primary Reg (EU) 2024/996 Entries 377 & 378 specify 'unavoidable trace level' without a numeric statutory ppm value; 10 ppm is an operational trace cutoff."
 
   - rule_id: EU_ANNEX_II_375
     jurisdiction: EU

@@ -107,7 +107,7 @@ def test_messy_compound_preset_registered_and_karl_fischer_anti_spoiler() -> Non
         re.compile(r"recalculate\s+as", re.IGNORECASE),
     )
 
-    kf_docs_seen = 0
+    coa_footnote_docs_seen = 0
     bilingual_markers = {"fr": 0, "de": 0, "en": 0}
     mixed_unit_markers = {"mg/100g": 0, "mg/kg": 0, "g/kg": 0, "ppm": 0}
 
@@ -136,18 +136,24 @@ def test_messy_compound_preset_registered_and_karl_fischer_anti_spoiler() -> Non
                 content = doc.content
                 for pat in spoiler_patterns:
                     assert not pat.search(content), (
-                        f"{sc.scenario_id} doc {doc.doc_id}: Karl Fischer formula spoiler leaked: {pat.pattern}"
+                        f"{sc.scenario_id} doc {doc.doc_id}: Formula spoiler leaked: {pat.pattern}"
                     )
-                if "--- Page 2 of 2 ---" in content and "karl fischer" in content.lower():
-                    kf_docs_seen += 1
+                if "--- Page 2 of 2 ---" in content and (
+                    "IU/g" in content
+                    or "Commercial active solution" in content
+                    or "Solution commerciale" in content
+                    or "Handelslösung" in content
+                    or "Crystalline powder" in content
+                ):
+                    coa_footnote_docs_seen += 1
                     # Verify unambiguous per-lot footnote scoping in multi-lot COA packets
                     assert re.search(
                         r"(?:Applies exclusively to Vendor Lot|Lot|Charge)\s+VL-\d{2}-\d{3}[A-Z]",
                         content,
-                    ), f"{sc.scenario_id} doc {doc.doc_id}: KF footnote missing explicit Vendor Lot scope"
+                    ), f"{sc.scenario_id} doc {doc.doc_id}: COA footnote missing explicit Vendor Lot scope"
                 if "CERTIFICAT D'ANALYSE" in content or "CERTIFICAT D'ALLERGÈNES" in content:
                     bilingual_markers["fr"] += 1
-                if "PRÜFBERICHT" in content or "DUFTSTOFFALLERGEN-ZERTIFIKAT" in content:
+                if "PRÜFBERICHT" in content or "DUFTSTOFFALLERGEN-ZERTIFIKAT" in content or "GC-MS ALLERGENZERTIFIKAT" in content:
                     bilingual_markers["de"] += 1
                 if "MULTI-LOT SUPPLIER CERTIFICATE" in content:
                     bilingual_markers["en"] += 1
@@ -155,7 +161,7 @@ def test_messy_compound_preset_registered_and_karl_fischer_anti_spoiler() -> Non
                     if unit_tok in content:
                         mixed_unit_markers[unit_tok] += 1
 
-    assert kf_docs_seen >= 30
+    assert coa_footnote_docs_seen >= 30
     assert bilingual_markers["fr"] > 0
     assert bilingual_markers["de"] > 0
     assert bilingual_markers["en"] > 0
@@ -165,7 +171,7 @@ def test_messy_compound_preset_registered_and_karl_fischer_anti_spoiler() -> Non
 
 
 def test_messy_compound_read_document_no_truncation_and_whole_oil_declaration() -> None:
-    """Verify ReadDocumentTool never truncates multi-page COA packets and directly added botanical oils are declared."""
+    """Verify ReadDocumentTool never truncates multi-page COA packets and compliant EU labels use Annex III Column (i) grouping names."""
     gen = CosmRegScenarioGenerator()
     for split in ("train", "ood_test"):
         for idx in range(15):
@@ -182,32 +188,40 @@ def test_messy_compound_read_document_no_truncation_and_whole_oil_declaration() 
                     assert res["content"] == doc.content
                     assert "Page 2 of 2" in res["content"]
 
-            # Check whole essential oil double-counting prevention (Fix #2):
-            # Every directly added essential oil in BOM must be in declared_allergens_on_label
-            # AND appear on the active label artwork so it never triggers an unintended whole-oil violation.
+            # Verify active EU label artwork matches declared_allergens_on_label with 100% fidelity:
+            # on in-force COMPLIANT episodes, mandated Annex III Column (i) grouping names are printed!
             oil_map = {
                 "LAVANDULA ANGUSTIFOLIA OIL": "LAVANDULA OIL/EXTRACT",
-                "CITRUS AURANTIUM PEEL OIL": "CITRUS AURANTIUM PEEL OIL",
-                "PELARGONIUM GRAVEOLENS FLOWER OIL": "PELARGONIUM GRAVEOLENS FLOWER OIL",
-                "EUCALYPTUS GLOBULUS OIL": "EUCALYPTUS GLOBULUS OIL",
-            }
-            declared_upper = {
-                a.upper() for a in sc.resolved_state.label_and_qms.declared_allergens_on_label
+                "EUCALYPTUS GLOBULUS LEAF OIL": "EUCALYPTUS GLOBULUS OIL",
+                "CITRUS AURANTIUM DULCIS PEEL OIL": "CITRUS AURANTIUM PEEL OIL",
+                "CANANGA ODORATA FLOWER OIL": "CANANGA ODORATA OIL/EXTRACT",
+                "EUGENIA CARYOPHYLLUS BUD OIL": "EUGENIA CARYOPHYLLUS OIL",
             }
             active_labels = [
                 d for d in sc.documents if d.doc_type == "label_draft" and d.status == "ACTIVE"
             ]
             assert active_labels
             lbl_low = active_labels[0].content.lower()
-            for fe in sc.resolved_state.formula:
-                canon_oil = oil_map.get(fe.inci.upper())
-                if canon_oil:
-                    assert canon_oil in declared_upper, (
-                        f"{sc.scenario_id}: directly added oil {fe.inci} missing from declared_allergens_on_label"
-                    )
-                    assert fe.inci.lower() in lbl_low, (
-                        f"{sc.scenario_id}: directly added oil {fe.inci} missing from active INCI label text"
-                    )
+            declared_list = sc.resolved_state.label_and_qms.declared_allergens_on_label
+            # Every declared allergen token in resolved_state must appear verbatim on the printed active EU label
+            for tok in declared_list:
+                assert tok.lower() in lbl_low, (
+                    f"{sc.scenario_id}: declared allergen {tok!r} missing from active INCI label text"
+                )
+            # On in-force post-2026-08-01 placing_on_market COMPLIANT episodes, every botanical oil MUST
+            # print its exact mandated EU 2023/1545 Column (i) grouping name on the label!
+            if (
+                sc.expected_summary.overall_verdict == Verdict.COMPLIANT
+                and sc.resolved_state.market_action == "placing_on_market"
+                and (sc.resolved_state.audit_date or "") >= "2026-08-01"
+            ):
+                for fe in sc.resolved_state.formula:
+                    canon_oil = oil_map.get(fe.inci.upper())
+                    if canon_oil:
+                        assert canon_oil.lower() in lbl_low, (
+                            f"{sc.scenario_id}: compliant post-2026-08-01 EU label missing mandated "
+                            f"grouping name {canon_oil!r} for {fe.inci!r}"
+                        )
 
 
 def test_messy_compound_signed_vs_unsigned_drafts_and_ood_isolation() -> None:

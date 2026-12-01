@@ -273,6 +273,7 @@ def _cmd_eval_gate2(args: argparse.Namespace) -> int:
         regulation_mode=args.regulation_mode,
         max_schema_retries=args.max_schema_retries,
         reasoning_effort=args.reasoning_effort,
+        max_tokens=args.max_tokens,
         concurrency=args.concurrency,
         out_dir=out_dir,
         generated_count=args.generated_count,
@@ -578,6 +579,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=1,
         help="Maximum Pydantic validation retries allowed on submit_audit before terminating (default: 1; 0 = strict v0.1 one-shot)",
+    )
+    p_g2.add_argument(
+        "--max-tokens",
+        type=int,
+        default=16384,
+        help="Uniform maximum output tokens per turn across Anthropic, OpenAI, and Gemini (default: 16384)",
     )
     p_g2.add_argument("--out-dir", default=None, help="Output directory for JSON/MD reports")
     p_g2.set_defaults(func=_cmd_eval_gate2)

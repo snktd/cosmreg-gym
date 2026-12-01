@@ -154,6 +154,9 @@ class CosmRegEnv:
         self._done: bool = False
         self._total_tool_calls: int = 0
         self._invalid_tool_calls: int = 0
+        self._text_only_turns: int = 0
+        self._output_truncated_turns: int = 0
+        self._last_output_truncated: bool = False
         self._schema_retries: int = 0
         self._docs_read: list[str] = []
         self._catalog_queries: int = 0
@@ -318,6 +321,9 @@ class CosmRegEnv:
         self._done = False
         self._total_tool_calls = 0
         self._invalid_tool_calls = 0
+        self._text_only_turns = 0
+        self._output_truncated_turns = 0
+        self._last_output_truncated = False
         self._schema_retries = 0
         self._docs_read = []
         self._catalog_queries = 0
@@ -388,6 +394,8 @@ class CosmRegEnv:
             max_turns=self.max_turns,
             total_tool_calls=self._total_tool_calls,
             invalid_tool_calls=self._invalid_tool_calls,
+            text_only_turns=self._text_only_turns,
+            output_truncated_turns=self._output_truncated_turns,
             schema_retries=self._schema_retries,
             docs_read=list(self._docs_read),
             catalog_queries=self._catalog_queries,
@@ -420,6 +428,18 @@ class CosmRegEnv:
         tags = list(outcome.failure_tags)
         if self._invalid_tool_calls > 0 and FailureTag.MALFORMED_TOOL_CALL not in tags:
             tags.append(FailureTag.MALFORMED_TOOL_CALL)
+        if (
+            not outcome.passed
+            and (
+                self._last_output_truncated
+                or (
+                    self._output_truncated_turns > 0
+                    and FailureTag.SCHEMA_VALIDATION_ERROR in tags
+                )
+            )
+            and FailureTag.OUTPUT_TRUNCATED not in tags
+        ):
+            tags.append(FailureTag.OUTPUT_TRUNCATED)
 
         metrics = self._build_trajectory_metrics(
             outcome_reward=outcome.reward,
@@ -453,6 +473,8 @@ class CosmRegEnv:
             tags.append(FailureTag.MALFORMED_TOOL_CALL)
         if self._schema_retries > 0 and FailureTag.SCHEMA_VALIDATION_ERROR not in tags:
             tags.append(FailureTag.SCHEMA_VALIDATION_ERROR)
+        if self._output_truncated_turns > 0 and FailureTag.OUTPUT_TRUNCATED not in tags:
+            tags.append(FailureTag.OUTPUT_TRUNCATED)
         metrics = self._build_trajectory_metrics(
             outcome_reward=-1.0,
             trajectory_penalty=round(self.schema_retry_penalty * self._schema_retries, 4),
@@ -599,6 +621,10 @@ class CosmRegEnv:
     def step_tool_calls(
         self,
         calls: list[dict[str, Any]],
+        *,
+        stop_reason: str | None = None,
+        output_truncated: bool = False,
+        text_only_turn: bool = False,
     ) -> tuple[EnvObservation, float, bool, bool, dict[str, Any]]:
         """Execute one LLM assistant turn containing 1+ parallel tool calls (Gate 2)."""
         if self._current_scenario is None or self._current_obs is None:
@@ -607,6 +633,9 @@ class CosmRegEnv:
             raise RuntimeError("Episode already terminated; call reset()")
 
         self._turn += 1
+        self._last_output_truncated = output_truncated
+        if output_truncated:
+            self._output_truncated_turns += 1
         new_history = list(self._current_obs.tool_history)
         turn_results: list[dict[str, Any]] = []
         submission_payload: Any = None
@@ -614,16 +643,43 @@ class CosmRegEnv:
         tool_cap_exceeded = False
 
         if not calls:
-            self._invalid_tool_calls += 1
-            new_history.append(
-                ToolCallRecord(
-                    turn=self._turn,
-                    tool_name="__empty__",
-                    arguments={},
-                    result={"error": "No tool calls supplied in assistant turn."},
-                    is_invalid=True,
+            if output_truncated:
+                new_history.append(
+                    ToolCallRecord(
+                        turn=self._turn,
+                        tool_name="__output_truncated__",
+                        arguments={},
+                        result={
+                            "error": (
+                                "Assistant response was truncated by max output tokens before "
+                                f"emitting a complete tool call (stop_reason={stop_reason!r})."
+                            )
+                        },
+                        is_invalid=False,
+                    )
                 )
-            )
+            elif text_only_turn:
+                self._text_only_turns += 1
+                new_history.append(
+                    ToolCallRecord(
+                        turn=self._turn,
+                        tool_name="__text_only__",
+                        arguments={},
+                        result={"info": "Assistant emitted prose text without calling a tool."},
+                        is_invalid=False,
+                    )
+                )
+            else:
+                self._invalid_tool_calls += 1
+                new_history.append(
+                    ToolCallRecord(
+                        turn=self._turn,
+                        tool_name="__empty__",
+                        arguments={},
+                        result={"error": "No tool calls supplied in assistant turn."},
+                        is_invalid=True,
+                    )
+                )
         else:
             for call in calls:
                 tool_name = str(call.get("name", ""))

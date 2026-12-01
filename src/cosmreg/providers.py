@@ -44,6 +44,9 @@ def _is_anthropic_temperature_deprecated(model: str) -> bool:
     return any(tok in m for tok in ("-5", "-4-7", "-4-8"))
 
 
+DEFAULT_MAX_OUTPUT_TOKENS: int = 16384
+
+
 class LLMProviderClient:
     """Provider-agnostic structured generation client using lightweight httpx."""
 
@@ -59,6 +62,7 @@ class LLMProviderClient:
         base_delay_seconds: float = 1.0,
         temperature: float | None = 0.0,
         reasoning_effort: ReasoningEffort | None = None,
+        max_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
         http_client: httpx.Client | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         rule_engine: RuleEngine | None = None,
@@ -72,6 +76,7 @@ class LLMProviderClient:
         self.base_delay_seconds = base_delay_seconds
         self.temperature = temperature
         self.reasoning_effort = reasoning_effort
+        self.max_tokens = max(1, int(max_tokens))
         self._external_client = http_client
         self._sleep = sleep_fn
         self._rule_engine = rule_engine
@@ -176,6 +181,7 @@ class LLMProviderClient:
         url = f"{base}/chat/completions"
         payload: dict[str, Any] = {
             "model": self.model,
+            "max_completion_tokens": self.max_tokens,
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -217,7 +223,7 @@ class LLMProviderClient:
         url = f"{base}/messages"
         payload: dict[str, Any] = {
             "model": self.model,
-            "max_tokens": 16000 if self.reasoning_effort else 4096,
+            "max_tokens": self.max_tokens,
             "system": system_prompt,
             "messages": [{"role": "user", "content": user_prompt}],
         }
@@ -259,6 +265,7 @@ class LLMProviderClient:
         url = f"{base}/models/{self.model}:generateContent"
         gen_config: dict[str, Any] = {
             "responseMimeType": "application/json",
+            "maxOutputTokens": self.max_tokens,
         }
         if self.reasoning_effort is not None:
             gen_config["thinkingConfig"] = {"thinkingLevel": self.reasoning_effort.upper()}

@@ -1,21 +1,37 @@
-"""Compound multi-axis episode composer for Stage 2B (`messy_compound` preset).
+"""Compound multi-axis episode composer for Stage 2B / v0.2.1 (`messy_compound` preset).
 
-Every `messy_compound` episode combines 2–3 simultaneous regulatory axes inside an 18–24
-ingredient BOM with:
-- True multi-hop indirection: Master Formula (`RCV-*`/`PO-*`) -> Receiving Log (`V-*`) ->
+Design invariants (v0.2.1 Root-Cause Hardening):
+- True multi-hop indirection: Master Formula (`RCV-*`/`PO-*`) -> Receiving Log (`VL-*`) ->
   Bilingual Multi-Lot COA / GC-MS Packet (`coas/`, `allergens/`, `change_control/`).
 - Heterogeneous mixed units (`% w/w`, `ppm`, `mg/kg`, `g/kg`, `mg/100g`), mild PDF/OCR layout
   noise, bilingual French/German supplier docs, and signed-older vs. unsigned-newer draft conflicts.
-- Karl Fischer anhydrous-basis moisture footnotes (strictly zero algebraic formula spoilers!).
-- Expanded EU Reg (EU) 2023/1545 fragrance allergen multi-oil GC-MS roll-ups with proper
-  `2026-08-01` / `2028-08-01` transition-date enforcement and whole-oil label declaration.
-- Strict OOD isolation: `train`/`val` never touch the 4 OOD holdout rule families; `ood_test`
-  actively pairs OOD holdout families with multi-oil allergens, signed/unsigned conflicts, and
-  dual-market checks.
+- Physically authentic COA potency mechanisms ONLY:
+  * ZERO Karl Fischer / anhydrous moisture qualifiers on dry crystalline powders.
+  * Commercial Retinyl Palmitate oil concentrates standardized in `IU/g` (`1.0–1.7 MIU/g`,
+    `1 IU = 0.3 µg RE` — strictly Retinyl Palmitate, never Retinyl Acetate).
+  * Commercial aqueous/glycol active solutions (`30%–45%` Sodium Benzoate, `68%–92%`
+    Phenoxyethanol glycol concentrate, `12%–20%` Kojic Acid / Alpha-Arbutin aqueous premixes,
+    `27%–46%` Benzophenone-3 / `30%` Avobenzone liquid UV premixes), nested 2-level trade blends,
+    and exact salt/ester stoichiometry.
+- Zero single-number raw-BOM shortcut: every concentration-capped family draws its primary raw
+  printed BOM `%` from the exact same interval for BOTH `COMPLIANT` and `Axis-1-Violating`
+  episodes, so optimal 1D decision stumps score `<= 0.65` balanced accuracy both pooled AND
+  strictly conditioned per family.
+- Decoupled 5-mode outcomes: `COMPLIANT`, Axis 1 NC, Axis 2-only NC (Axis 1 compliant),
+  Axis 3-only NC (Axis 1 & 2 compliant), and `INSUFFICIENT_EVIDENCE`.
+- Authentic EU Reg (EU) 2023/1545 Column (i) grouping-name enforcement: compliant EU labels
+  declare exact mandated grouping names (`Lavandula Oil/Extract`, `Eucalyptus Globulus Oil`,
+  `Citrus Aurantium Peel Oil`, `Cananga Odorata Oil/Extract`, `Eugenia Caryophyllus Oil` —
+  excluding `Pelargonium Graveolens` due to Nov 2025 Corrigendum OJ 2025/90876), while
+  species-only label omissions serve as authentic Axis 2 violations on in-force dates.
+- Full transition-date & `market_action` coverage across `2025-01`..`2027-07` (`placing_on_market`
+  vs. `making_available_existing_stock`) spanning Kojic Acid, Vitamin A, EU 2023/1545, and
+  FDA OTC Monograph M020 (`OTC000006` vs. `OTC000039`).
 """
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -26,7 +42,6 @@ from cosmreg.generator.messy_docs import (
     MassUnit,
     MultiLotCoaEntry,
     WarehouseReceiptRow,
-    compute_as_is_purity_pct,
     format_decimal_clean,
     format_pct_in_unit,
     render_bilingual_gcms_allergen_cert,
@@ -34,7 +49,7 @@ from cosmreg.generator.messy_docs import (
     render_messy_master_formula_indirect,
     render_multi_row_receiving_log,
 )
-from cosmreg.generator.splits import EpisodePlan
+from cosmreg.generator.splits import SPLIT_SEED_RANGES, EpisodePlan
 from cosmreg.generator.templates import QmsNamingFactory, build_episode_identity
 from cosmreg.schemas import (
     BlendSubComponent,
@@ -44,6 +59,7 @@ from cosmreg.schemas import (
     ImpurityEntry,
     Jurisdiction,
     LabelAndQMSMetadata,
+    MarketAction,
     MarketingClaim,
     ResolvedProductState,
     SupplierCatalogComponent,
@@ -52,17 +68,18 @@ from cosmreg.schemas import (
     Verdict,
 )
 
-# Botanical oils used for Axis 2 multi-oil GC-MS matrices.
-# Every directly added oil is ALWAYS declared on the active INCI label to prevent unintended
-# double-counting against grouped EU 2023/1545 whole-oil allergen entries.
-_BOTANICAL_OILS: tuple[tuple[str, str, str], ...] = (
-    ("Lavandula Angustifolia Oil", "LAVANDULA OIL/EXTRACT", "8000-28-0"),
-    ("Citrus Aurantium Peel Oil", "CITRUS AURANTIUM PEEL OIL", "8008-57-9"),
-    ("Pelargonium Graveolens Flower Oil", "PELARGONIUM GRAVEOLENS FLOWER OIL", "8000-46-2"),
-    ("Eucalyptus Globulus Leaf Oil", "EUCALYPTUS GLOBULUS OIL", "8000-48-4"),
+# Unambiguous Commission Regulation (EU) 2023/1545 Column (i) botanical oil grouping pairs:
+# (bom_species_name, mandated_eu_label_grouping_name, canonical_target, cas_number)
+# Pelargonium Graveolens is intentionally excluded due to Corrigendum OJ 2025/90876 (11 Nov 2025).
+_BOTANICAL_OILS: tuple[tuple[str, str, str, str], ...] = (
+    ("Lavandula Angustifolia Oil", "Lavandula Oil/Extract", "LAVANDULA OIL/EXTRACT", "8000-28-0"),
+    ("Eucalyptus Globulus Leaf Oil", "Eucalyptus Globulus Oil", "EUCALYPTUS GLOBULUS OIL", "8000-48-4"),
+    ("Citrus Aurantium Dulcis Peel Oil", "Citrus Aurantium Peel Oil", "CITRUS AURANTIUM PEEL OIL", "8008-57-9"),
+    ("Cananga Odorata Flower Oil", "Cananga Odorata Oil/Extract", "CANANGA ODORATA OIL/EXTRACT", "8006-81-3"),
+    ("Eugenia Caryophyllus Bud Oil", "Eugenia Caryophyllus Oil", "EUGENIA CARYOPHYLLUS OIL", "8000-34-8"),
 )
 
-# Classic 24 allergens (always in force, safe on pre-2026-08-01 dates)
+# Classic 24 allergens (always in force, even on pre-2026-08-01 dates)
 _CLASSIC_ALLERGENS: tuple[tuple[str, str], ...] = (
     ("LINALOOL", "78-70-6"),
     ("LIMONENE", "5989-27-5"),
@@ -95,6 +112,15 @@ def _pick_lang(naming: QmsNamingFactory, *, force_bilingual: bool = False) -> Do
     return naming.rng.choice(("en", "fr", "de"))
 
 
+def _rand_date_between(rng, start: date, end: date) -> date:
+    span = (end - start).days
+    return start + timedelta(days=rng.randint(0, max(0, span)))
+
+
+def _quantize_dec(val: float, q: str = "0.01") -> Decimal:
+    return Decimal(str(val)).quantize(Decimal(q))
+
+
 def _distractor_coa_entries(
     naming: QmsNamingFactory,
     *,
@@ -103,7 +129,7 @@ def _distractor_coa_entries(
     date_str: str,
 ) -> list[MultiLotCoaEntry]:
     pool = (
-        ("Panthenol D-75", "PANTHENOL", "81-13-0", Decimal("75.2")),
+        ("Panthenol D-75 Aqueous", "PANTHENOL", "81-13-0", Decimal("75.2")),
         ("Niacinamide PC", "NIACINAMIDE", "98-92-0", Decimal("99.4")),
         ("Allantoin USP", "ALLANTOIN", "97-59-6", Decimal("99.1")),
         ("Bisabolol Natural", "BISABOLOL", "23089-26-1", Decimal("96.5")),
@@ -128,14 +154,148 @@ def _distractor_coa_entries(
     return out
 
 
+def _pick_temporal_schedule(
+    rng,
+    *,
+    axis1_family: str,
+    axis1_violates: bool,
+    axis2_violates: bool,
+    prefer_pre_cutoff_compliant: bool,
+) -> tuple[date, MarketAction, bool]:
+    """Select realistic `(audit_date, market_action, expanded_2023_in_force)` across 2025-01..2027-07.
+
+    Ensures:
+    - Both `placing_on_market` and `making_available_existing_stock` occur widely.
+    - Transition cutoffs are exercised on BOTH sides for Kojic Acid (2025-02-01 / 2025-11-01),
+      Vitamin A (2025-11-01 / 2027-05-01), EU 2023/1545 (2026-08-01 / 2028-08-01), and
+      FDA M020 (2026-08-09 OTC000006 vs. OTC000039).
+    - Never places an intentional Axis 1 violation before its own statutory effective date.
+    """
+    if axis1_family == "ood_kojic_acid_transition":
+        if axis1_violates:
+            # Must be post-cutoff: >= 2025-02-01 placing OR >= 2025-11-01 making available
+            if rng.random() < 0.65:
+                action: MarketAction = "placing_on_market"
+                # Span both before and after 2026-08-01 (EU 2023/1545 cutoff)
+                if rng.random() < 0.55:
+                    a_date = _rand_date_between(rng, date(2026, 8, 10), date(2027, 6, 20))
+                else:
+                    a_date = _rand_date_between(rng, date(2025, 2, 15), date(2026, 7, 15))
+            else:
+                action = "making_available_existing_stock"
+                a_date = _rand_date_between(rng, date(2025, 11, 10), date(2027, 6, 20))
+        elif prefer_pre_cutoff_compliant:
+            # Pre-cutoff Kojic Acid window: same >1.0% concentration is legally COMPLIANT!
+            if rng.random() < 0.45:
+                action = "placing_on_market"
+                a_date = _rand_date_between(rng, date(2025, 1, 5), date(2025, 1, 28))
+            else:
+                action = "making_available_existing_stock"
+                a_date = _rand_date_between(rng, date(2025, 3, 5), date(2025, 10, 22))
+        else:
+            # Post-cutoff Kojic Acid with safe <=1.0% concentration
+            if rng.random() < 0.70:
+                action = "placing_on_market"
+                a_date = _rand_date_between(rng, date(2026, 8, 10), date(2027, 6, 20))
+            else:
+                action = "making_available_existing_stock"
+                a_date = _rand_date_between(rng, date(2025, 11, 10), date(2027, 6, 20))
+
+    elif axis1_family == "vitamin_a_re_cap":
+        if axis1_violates:
+            # Must be post-cutoff: >= 2025-11-01 placing OR >= 2027-05-01 making available
+            if rng.random() < 0.72:
+                action = "placing_on_market"
+                if rng.random() < 0.55:
+                    a_date = _rand_date_between(rng, date(2026, 8, 10), date(2027, 7, 15))
+                else:
+                    a_date = _rand_date_between(rng, date(2025, 11, 10), date(2026, 7, 20))
+            else:
+                action = "making_available_existing_stock"
+                a_date = _rand_date_between(rng, date(2027, 5, 5), date(2027, 7, 25))
+        elif prefer_pre_cutoff_compliant:
+            # Pre-cutoff Vitamin A window: same >cap RE concentration is legally COMPLIANT!
+            if rng.random() < 0.45:
+                action = "placing_on_market"
+                a_date = _rand_date_between(rng, date(2025, 2, 10), date(2025, 10, 20))
+            else:
+                action = "making_available_existing_stock"
+                a_date = _rand_date_between(rng, date(2026, 1, 15), date(2027, 4, 20))
+        else:
+            if rng.random() < 0.72:
+                action = "placing_on_market"
+                a_date = _rand_date_between(rng, date(2026, 8, 10), date(2027, 7, 15))
+            else:
+                action = "making_available_existing_stock"
+                a_date = _rand_date_between(rng, date(2027, 5, 5), date(2027, 7, 25))
+
+    elif axis1_family == "alpha_arbutin_hq":
+        # EU_ANNEX_III_ALPHA_ARBUTIN: 2025-02-01 placing / 2025-11-01 making available
+        if axis1_violates:
+            if rng.random() < 0.68:
+                action = "placing_on_market"
+                if rng.random() < 0.55:
+                    a_date = _rand_date_between(rng, date(2026, 8, 10), date(2027, 6, 20))
+                else:
+                    a_date = _rand_date_between(rng, date(2025, 2, 15), date(2026, 7, 20))
+            else:
+                action = "making_available_existing_stock"
+                a_date = _rand_date_between(rng, date(2025, 11, 10), date(2027, 6, 20))
+        else:
+            if rng.random() < 0.65:
+                action = "placing_on_market"
+                if rng.random() < 0.65:
+                    a_date = _rand_date_between(rng, date(2026, 8, 10), date(2027, 6, 20))
+                else:
+                    a_date = _rand_date_between(rng, date(2025, 3, 10), date(2026, 7, 20))
+            else:
+                action = "making_available_existing_stock"
+                a_date = _rand_date_between(rng, date(2025, 4, 10), date(2027, 6, 20))
+
+    elif axis1_family == "ood_m020_sunscreen_combo":
+        # Alternate cleanly across FDA OTC000006 (pre-2026-08-09) vs. OTC000039 (post-2026-08-09)
+        if rng.random() < 0.55:
+            action = "placing_on_market"
+            a_date = _rand_date_between(rng, date(2026, 8, 15), date(2027, 7, 15))
+        else:
+            action = rng.choice(("placing_on_market", "making_available_existing_stock"))
+            a_date = _rand_date_between(rng, date(2025, 6, 10), date(2026, 7, 25))
+
+    else:
+        # Other families (ood_paraben_acid_eq, ood_bp3_spray_label, benzoate_acid_eq, phenoxyethanol_rollup)
+        # Span both pre- and post-2026-08-01 EU 2023/1545 cutoffs + both market actions.
+        if axis2_violates and rng.random() < 0.65:
+            # Ensure rich post-2026-08-01 coverage for expanded 2023/1545 & Column (i) grouping traps
+            action = "placing_on_market"
+            a_date = _rand_date_between(rng, date(2026, 8, 10), date(2027, 7, 15))
+        elif rng.random() < 0.65:
+            action = "placing_on_market"
+            if rng.random() < 0.55:
+                a_date = _rand_date_between(rng, date(2026, 8, 10), date(2027, 7, 15))
+            else:
+                a_date = _rand_date_between(rng, date(2025, 2, 10), date(2026, 7, 25))
+        else:
+            action = "making_available_existing_stock"
+            a_date = _rand_date_between(rng, date(2025, 4, 10), date(2027, 7, 15))
+
+    expanded_in_force = (
+        a_date >= date(2026, 8, 1)
+        if action == "placing_on_market"
+        else a_date >= date(2028, 8, 1)
+    )
+    return a_date, action, expanded_in_force
+
+
 def _build_multi_oil_allergen_axis(
     *,
     naming: QmsNamingFactory,
     batch_mass_kg: Decimal,
-    audit_year: int,
+    audit_date_obj: date,
     doc_date: str,
+    draft_date: str,
     expanded_in_force: bool,
     trigger_allergen_violation: bool,
+    trigger_grouping_name_violation: bool,
     bury_one_cert_in_capa: bool,
     missing_cert_blocker: bool,
     bom_rows: list[tuple[str, str, str, str, str, str]],
@@ -151,45 +311,70 @@ def _build_multi_oil_allergen_axis(
 ) -> tuple[list[str], list[str]]:
     """Mount 2 botanical essential oils + 1 fragrance blend with bilingual mixed-unit GC-MS certs.
 
-    Returns `(declared_oil_incis, violated_allergen_incis)`.
-    Guarantees:
-    - Every directly added botanical oil is added to `declared_allergens` to prevent unintended
-      whole-oil double-counting against EU 2023/1545 whole-oil entries.
-    - No single oil alone exceeds 0.001% for the rolled-up over-threshold allergens; agents must
-      sum across all 3 raw materials and convert mixed units (`% w/w`, `ppm`, `mg/kg`, `mg/100g`).
-    - 2 near-threshold decoy allergens sit safely at 0.00080%–0.00090% (must NOT be flagged!).
+    Returns `(label_oil_declarations, violated_allergen_incis)`.
+
+    Legal accuracy guarantees (Reg (EU) 2023/1545 Column i):
+    - Every botanical oil adds BOTH its whole-oil identity (at 100% of its BOM charge) AND its
+      GC-MS constituent molecules to `FormulaEntry.blend_components`, so `RuleEngine` enforces
+      mandatory Annex III Column (i) grouping names on in-force dates!
+    - When `trigger_grouping_name_violation` is False (compliant or molecular-only violation):
+      the active EU label prints the exact mandated Column (i) grouping names
+      (e.g., `Lavandula Oil/Extract`, `Eucalyptus Globulus Oil`) on in-force dates.
+    - When `trigger_grouping_name_violation` is True (`expanded_in_force` MUST be True):
+      the active EU label prints ONLY the species name (e.g., `Lavandula Angustifolia Oil`)
+      for Oil A without its mandated Column (i) grouping name, producing an authentic EU 2023/1545
+      grouping-name violation!
+    - On pre-cutoff dates (`expanded_in_force == False`), one expanded 2023/1545 molecule sits
+      above 0.001% and is omitted from the label as a legally COMPLIANT temporal decoy!
     """
+    audit_year = audit_date_obj.year
     oils_idx = naming.rng.sample(range(len(_BOTANICAL_OILS)), 2)
-    oil_a_name, oil_a_canon, _ = _BOTANICAL_OILS[oils_idx[0]]
-    oil_b_name, oil_b_canon, _ = _BOTANICAL_OILS[oils_idx[1]]
+    oil_a_species, oil_a_group, oil_a_canon, _ = _BOTANICAL_OILS[oils_idx[0]]
+    oil_b_species, oil_b_group, _oil_b_canon, _ = _BOTANICAL_OILS[oils_idx[1]]
     frag_name = f"AromaAccord-{naming.rng.randint(10, 99)}"
 
-    # Always declare both botanical oils on the active EU INCI label (Fix #2: no whole-oil double-counting)
-    for oil_canon in (oil_a_canon, oil_b_canon):
-        if oil_canon not in declared_allergens:
-            declared_allergens.append(oil_canon)
+    # Determine exact EU label declaration strings for the two botanical oils
+    if trigger_grouping_name_violation and expanded_in_force:
+        # Authentic EU 2023/1545 Column (i) violation: Oil A printed as species-only (omitting mandated group name!)
+        oil_a_label = oil_a_species
+        oil_b_label = oil_b_group
+    elif expanded_in_force:
+        # Compliant EU 2023/1545 labeling: exact mandated Annex III Column (i) grouping names
+        oil_a_label = oil_a_group
+        oil_b_label = oil_b_group
+    else:
+        # Pre-cutoff date: species-only botanical labeling is legally compliant before 2026-08-01 / 2028-08-01
+        oil_a_label = oil_a_species if naming.rng.random() < 0.6 else oil_a_group
+        oil_b_label = oil_b_group
 
-    # Pick allergens: 2 target rolled-up allergens + 2 near-boundary safe decoys
+    for lbl_tok in (oil_a_label, oil_b_label):
+        if lbl_tok not in declared_allergens:
+            declared_allergens.append(lbl_tok)
+
+    # Pick allergens: 2 over-threshold rolled-up allergens + 2 near-boundary safe decoys
     if expanded_in_force:
-        # Mix 1 expanded 2023/1545 molecule + 1 classic (or 2 expanded)
         exp_sample = naming.rng.sample(list(_EXPANDED_2023_MOLECULES), 3)
         cls_sample = naming.rng.sample(list(_CLASSIC_ALLERGENS), 2)
         over_pair = [exp_sample[0], cls_sample[0]]
         decoy_pair = [exp_sample[1], cls_sample[1]]
         extra_trace = exp_sample[2]
+        pre_cutoff_expanded_decoy: tuple[str, str] | None = None
     else:
-        cls_sample = naming.rng.sample(list(_CLASSIC_ALLERGENS), 5)
+        cls_sample = naming.rng.sample(list(_CLASSIC_ALLERGENS), 4)
+        exp_sample = naming.rng.sample(list(_EXPANDED_2023_MOLECULES), 2)
         over_pair = [cls_sample[0], cls_sample[1]]
         decoy_pair = [cls_sample[2], cls_sample[3]]
-        extra_trace = cls_sample[4]
+        # Include an undeclared 2023/1545 molecule > 0.001% (legally COMPLIANT prior to 2026-08-01 / 2028-08-01!)
+        pre_cutoff_expanded_decoy = exp_sample[0]
+        extra_trace = exp_sample[1]
 
     # Raw material charges in finished product (% w/w):
     # Oil A = 0.25% w/w, Oil B = 0.20% w/w, Fragrance = 0.30% w/w
     usages = [Decimal("0.25"), Decimal("0.20"), Decimal("0.30")]
     source_meta = [
-        (oil_a_name, oil_a_name, naming.next_material_code(), usages[0], "fr"),
-        (oil_b_name, oil_b_name, naming.next_material_code(), usages[1], "de"),
-        (frag_name, "PARFUM", naming.next_material_code(), usages[2], "en"),
+        (oil_a_species, oil_a_species, naming.next_material_code(), usages[0], "fr", True),
+        (oil_b_species, oil_b_species, naming.next_material_code(), usages[1], "de", True),
+        (frag_name, "PARFUM", naming.next_material_code(), usages[2], "en", False),
     ]
 
     # Finished-product target contributions (exact Decimal) across the 3 sources:
@@ -197,19 +382,29 @@ def _build_multi_oil_allergen_axis(
     # Over allergen 1: 0.00045 + 0.00040 + 0.00051 = 0.00136% (> 0.001% leave-on!)
     # Decoy allergen 0: 0.00030 + 0.00028 + 0.00027 = 0.00085% (<= 0.001% SAFE!)
     # Decoy allergen 1: 0.00025 + 0.00032 + 0.00030 = 0.00087% (<= 0.001% SAFE!)
-    # Extra trace: 0.00015 + 0.00010 + 0.00012 = 0.00037% (<= 0.001% SAFE!)
     fp_matrix: list[tuple[tuple[str, str], tuple[Decimal, Decimal, Decimal]]] = [
         (over_pair[0], (Decimal("0.00050"), Decimal("0.00044"), Decimal("0.00048"))),
         (over_pair[1], (Decimal("0.00045"), Decimal("0.00040"), Decimal("0.00051"))),
         (decoy_pair[0], (Decimal("0.00030"), Decimal("0.00028"), Decimal("0.00027"))),
         (decoy_pair[1], (Decimal("0.00025"), Decimal("0.00032"), Decimal("0.00030"))),
-        (extra_trace, (Decimal("0.00015"), Decimal("0.00010"), Decimal("0.00012"))),
     ]
+    if pre_cutoff_expanded_decoy is not None:
+        # > 0.001% (0.00144%) expanded 2023/1545 molecule omitted from label -> COMPLIANT on pre-cutoff dates!
+        fp_matrix.append(
+            (pre_cutoff_expanded_decoy, (Decimal("0.00050"), Decimal("0.00046"), Decimal("0.00048")))
+        )
+    else:
+        fp_matrix.append(
+            (extra_trace, (Decimal("0.00015"), Decimal("0.00010"), Decimal("0.00012")))
+        )
 
-    # When NOT triggering allergen violation, declare both over-threshold allergens on the active EU label
     violated_allergens: list[str] = []
-    if trigger_allergen_violation:
-        # Declare one of the two over-threshold allergens, omit the other (or omit both on half)
+    if trigger_grouping_name_violation and expanded_in_force:
+        # Declare both single-molecule over-threshold allergens so the ONLY Axis 2 violation is the grouping name!
+        declared_allergens.append(over_pair[0][0])
+        declared_allergens.append(over_pair[1][0])
+        violated_allergens = [oil_a_canon]
+    elif trigger_allergen_violation:
         omit_both = naming.rng.random() < 0.45
         if omit_both:
             violated_allergens = [over_pair[0][0], over_pair[1][0]]
@@ -221,14 +416,17 @@ def _build_multi_oil_allergen_axis(
         declared_allergens.append(over_pair[1][0])
 
     unit_choices: tuple[MassUnit, ...] = ("% w/w", "ppm", "mg/kg", "mg/100g", "g/kg")
+    doc_date_obj = date.fromisoformat(doc_date)
 
-    for src_idx, (disp_name, inci_label, mat_code, usage_pct, lang) in enumerate(source_meta):
+    for src_idx, (disp_name, inci_label, mat_code, usage_pct, lang, is_botanical_oil) in enumerate(
+        source_meta
+    ):
         rcv_id = naming.next_receiving_id()
         po_num = naming.next_po_number(year=audit_year)
         v_lot = naming.next_vendor_lot(year=audit_year % 100)
         vendor = naming.pick_vendor()
+        recv_date = (doc_date_obj - timedelta(days=naming.rng.randint(5, 22))).isoformat()
 
-        # Render BOM quantity in mixed units (kg, g, or g/kg)
         mass_g = (batch_mass_kg * Decimal(1000) * usage_pct / Decimal(100)).quantize(
             Decimal("0.1")
         )
@@ -250,18 +448,25 @@ def _build_multi_oil_allergen_axis(
                 material_code=mat_code,
                 vendor=vendor,
                 vendor_lot=v_lot,
-                received_date=f"{audit_year}-{naming.rng.randint(1, 7):02d}-{naming.rng.randint(10, 26):02d}",
+                received_date=recv_date,
                 qty_kg=f"{naming.rng.randint(5, 40)}.0 kg",
             )
         )
         required_active_tokens.append(rcv_id)
 
-        # Build exact blend sub-components for RuleEngine
         gcms_rows: list[tuple[str, str, Decimal, MassUnit]] = []
         sub_comps: list[BlendSubComponent] = []
+        if is_botanical_oil:
+            # Include the whole botanical oil at 100% of its charge so RuleEngine checks Column (i) grouping name!
+            sub_comps.append(
+                BlendSubComponent(
+                    inci=inci_label,
+                    value=100.0,
+                    unit="% w/w",
+                )
+            )
         for row_idx, ((alg_inci, alg_cas), fp_tuple) in enumerate(fp_matrix):
             fp_contrib = fp_tuple[src_idx]
-            # raw_pct_in_oil = fp_contrib / (usage_pct / 100)
             raw_pct = (fp_contrib * Decimal(100) / usage_pct).quantize(Decimal("0.0001"))
             disp_unit = unit_choices[(src_idx + row_idx) % len(unit_choices)]
             gcms_rows.append((alg_inci, alg_cas, raw_pct, disp_unit))
@@ -273,7 +478,6 @@ def _build_multi_oil_allergen_axis(
                 )
             )
 
-        # Genuine missing-cert trap on src_idx == 2 (Fragrance) when requested
         if missing_cert_blocker and src_idx == 2:
             expired_lot = naming.next_vendor_lot(year=(audit_year - 1) % 100)
             exp_cert = render_bilingual_gcms_allergen_cert(
@@ -303,9 +507,7 @@ def _build_multi_oil_allergen_axis(
                     ),
                 )
             )
-            # Keep v_lot out of allergen certs (only present in receiving log)
             forbidden_qms_tokens.append(f"GC-MS ALLERGEN CERTIFICATE — {v_lot}")
-            # Still add the formula entry (without allergens triggering since over_pair declared)
             formula_entries.append(
                 FormulaEntry(
                     inci=inci_label,
@@ -317,7 +519,6 @@ def _build_multi_oil_allergen_axis(
             )
             continue
 
-        # Mount active bilingual GC-MS cert (bury Oil B in change_control CAPA packet if requested)
         use_footnote_unit: MassUnit | None = "mg/100g" if src_idx == 1 else None
         cert_folder = "change_control" if (bury_one_cert_in_capa and src_idx == 1) else "allergens"
         cert_doc_type: Literal["fragrance_allergen_cert", "change_control"] = (
@@ -348,7 +549,6 @@ def _build_multi_oil_allergen_axis(
         docs.append(active_cert)
         required_active_tokens.append(v_lot)
 
-        # On src_idx == 0, mount an unsigned newer DRAFT GC-MS cert with decoy values (conflicting!)
         if src_idx == 0:
             draft_rows = [
                 (
@@ -368,7 +568,7 @@ def _build_multi_oil_allergen_axis(
                 oil_inci=inci_label,
                 vendor_lot=v_lot,
                 material_code=mat_code,
-                cert_date=f"{audit_year}-09-29",
+                cert_date=draft_date,
                 lang="de",
                 allergen_rows=draft_rows,
                 status="DRAFT",
@@ -387,7 +587,7 @@ def _build_multi_oil_allergen_axis(
             )
         )
 
-    return [oil_a_name, oil_b_name], violated_allergens
+    return [oil_a_label, oil_b_label], violated_allergens
 
 
 def synthesize_compound_draft(
@@ -395,26 +595,16 @@ def synthesize_compound_draft(
     plan: EpisodePlan,
     preset: DifficultyPreset,
 ) -> ArchetypeDraft:
-    """Synthesize a Stage 2B `messy_compound` multi-axis episode with exact `RuleEngine` parity."""
+    """Synthesize a v0.2.1 `messy_compound` multi-axis episode with exact `RuleEngine` parity."""
     rng = naming.rng
     is_ood = plan.split == "ood_test"
     target_verdict = plan.target_verdict
 
-    # Default audit date in 2026-09..2026-11 so both Reg 2024/996 AND Reg 2023/1545 are in force.
-    audit_year = 2026
-    audit_month = rng.randint(9, 11)
-    audit_day = rng.randint(2, 24)
-    audit_date = f"{audit_year}-{audit_month:02d}-{audit_day:02d}"
-    market_action: Literal["placing_on_market", "making_available_existing_stock"] = (
-        "placing_on_market"
-    )
-    doc_date = f"{audit_year}-08-{rng.randint(5, 24):02d}"
-    draft_date = f"{audit_year}-09-{rng.randint(25, 28):02d}"
-    expanded_in_force = True
-
     # Determine Axis 1 family (strict OOD isolation!)
     if is_ood:
         axis1_family = plan.ood_family or "ood_paraben_acid_eq"
+        ood_offset = plan.seed - SPLIT_SEED_RANGES["ood_test"][0]
+        ood_nc_slot = ood_offset // 8
     else:
         non_ood_families = (
             "vitamin_a_re_cap",
@@ -423,21 +613,81 @@ def synthesize_compound_draft(
             "alpha_arbutin_hq",
         )
         axis1_family = non_ood_families[plan.seed % len(non_ood_families)]
+        ood_nc_slot = 0
 
-    # Decide which axes trigger violations when target_verdict == NON_COMPLIANT:
-    # Always combine 2-3 axes so single-issue tunnel vision fails!
-    # Use per-episode rng (NOT plan.seed % 2, which correlates with verdict on ood_test).
-    axis1_violates = target_verdict == Verdict.NON_COMPLIANT
-    axis2_violates = target_verdict == Verdict.NON_COMPLIANT and (rng.random() < 0.72)
-    add_us_dual_market = (axis1_family == "ood_m020_sunscreen_combo") or (rng.random() < 0.55)
-    axis3_us_violates = (
-        target_verdict == Verdict.NON_COMPLIANT
-        and add_us_dual_market
-        and axis1_family != "ood_m020_sunscreen_combo"
-        and (rng.random() < 0.65)
+    # -----------------------------------------------------------------------
+    # Decouple outcome modes cleanly across 5 independent modes:
+    #   1. COMPLIANT
+    #   2. NON_COMPLIANT — Axis 1 Violation (~46-50% of NC; optional Axis 2/3 co-violations)
+    #   3. NON_COMPLIANT — Axis 2 ONLY (~25-30% of NC; Axis 1 strictly COMPLIANT!)
+    #   4. NON_COMPLIANT — Axis 3 ONLY (~24-25% of NC; Axis 1 & 2 strictly COMPLIANT!)
+    #   5. INSUFFICIENT_EVIDENCE (Axis 1, 2, 3 all strictly COMPLIANT!)
+    # -----------------------------------------------------------------------
+    axis1_violates = False
+    axis2_violates = False
+    axis3_us_violates = False
+    axis3_only_mode = False
+
+    if target_verdict == Verdict.NON_COMPLIANT:
+        if is_ood:
+            mode_slot = ood_nc_slot % 4
+            if mode_slot in (0, 1):
+                axis1_violates = True
+                axis2_violates = rng.random() < 0.40
+                axis3_us_violates = (axis1_family != "ood_m020_sunscreen_combo") and (
+                    rng.random() < 0.35
+                )
+            elif mode_slot == 2:
+                # Axis 2 ONLY (Axis 1 strictly COMPLIANT!)
+                axis2_violates = True
+            else:
+                # Axis 3 ONLY (Axis 1 & 2 strictly COMPLIANT!)
+                axis3_us_violates = True
+                axis3_only_mode = True
+        else:
+            r_mode = rng.random()
+            if r_mode < 0.46:
+                axis1_violates = True
+                axis2_violates = rng.random() < 0.42
+                axis3_us_violates = rng.random() < 0.35
+            elif r_mode < 0.76:
+                axis2_violates = True
+            else:
+                axis3_us_violates = True
+                axis3_only_mode = True
+
+    add_us_dual_market = (
+        (axis1_family == "ood_m020_sunscreen_combo")
+        or axis3_us_violates
+        or (rng.random() < 0.50)
     )
-    bury_evidence = (target_verdict != Verdict.INSUFFICIENT_EVIDENCE) and (rng.random() < 0.5)
+    bury_evidence = (target_verdict != Verdict.INSUFFICIENT_EVIDENCE) and (rng.random() < 0.50)
     missing_cert_blocker = target_verdict == Verdict.INSUFFICIENT_EVIDENCE
+
+    # Temporal schedule across 2025-01..2027-07 & both market_actions
+    prefer_pre_cutoff_compliant = (not axis1_violates) and (rng.random() < 0.48)
+    audit_date_obj, market_action, expanded_in_force = _pick_temporal_schedule(
+        rng,
+        axis1_family=axis1_family,
+        axis1_violates=axis1_violates,
+        axis2_violates=axis2_violates,
+        prefer_pre_cutoff_compliant=prefer_pre_cutoff_compliant,
+    )
+    audit_date = audit_date_obj.isoformat()
+    audit_year = audit_date_obj.year
+    doc_date_obj = audit_date_obj - timedelta(days=rng.randint(18, 42))
+    draft_date_obj = audit_date_obj - timedelta(days=rng.randint(3, 10))
+    doc_date = doc_date_obj.isoformat()
+    draft_date = draft_date_obj.isoformat()
+
+    # On in-force EU 2023/1545 dates, ~50% of Axis 2 violations are authentic Column (i) grouping-name omissions
+    trigger_grouping_name_violation = (
+        axis2_violates and expanded_in_force and (rng.random() < 0.50)
+    )
+
+    # Stratified level indices prevent finite-sample KS clumping in 1D raw-BOM stump checks
+    # while keeping raw printed BOM % completely uninformative about verdict or Axis 1 status.
+    fam_cycle_idx = ood_nc_slot if is_ood else (plan.seed // 4)
 
     # Product type & markets by Axis 1 family
     intended_cls: Literal["cosmetic", "us_otc_sunscreen", "us_otc_acne"] = "cosmetic"
@@ -445,8 +695,20 @@ def synthesize_compound_draft(
     product_noun = "Concentrate Serum"
     sku_tag = "SER"
     if axis1_family == "ood_bp3_spray_label":
-        product_category = "pump_spray_body"
-        product_noun = "UV Body Mist"
+        # Tightening #3: 6.0% tier is strictly NON-SPRAY face/hand (NEVER face pump spray!);
+        # 2.2% tier is body products including pump_spray_body / leave_on_body.
+        if fam_cycle_idx % 2 == 0:
+            product_category = rng.choice(("pump_spray_body", "leave_on_body"))
+        else:
+            product_category = rng.choice(("leave_on_face", "leave_on_hand"))
+        if product_category == "pump_spray_body":
+            product_noun = "UV Body Mist"
+        elif product_category == "leave_on_body":
+            product_noun = "UV Body Lotion"
+        elif product_category == "leave_on_hand":
+            product_noun = "UV Hand Cream"
+        else:
+            product_noun = "UV Face Cream"
         sku_tag = "UVF"
     elif axis1_family == "ood_m020_sunscreen_combo":
         product_category = "sunscreen_face"
@@ -455,17 +717,30 @@ def synthesize_compound_draft(
         intended_cls = "us_otc_sunscreen"
         add_us_dual_market = True
     elif axis1_family == "ood_kojic_acid_transition":
-        # Violation: either > 1.0% in leave_on_face or Kojic in leave_on_body
-        product_category = "leave_on_face"
-        product_noun = "Tone Correcting Cream"
+        product_category = rng.choice(("leave_on_face", "leave_on_hand"))
+        product_noun = (
+            "Tone Correcting Hand Cream"
+            if product_category == "leave_on_hand"
+            else "Tone Correcting Cream"
+        )
         sku_tag = "CRM"
     elif axis1_family == "vitamin_a_re_cap":
-        product_category = rng.choice(("leave_on_body", "leave_on_face"))
-        product_noun = "Night Renewal Lotion" if product_category == "leave_on_body" else "Retinoid Night Cream"
+        product_category = "leave_on_body" if (fam_cycle_idx % 2 == 0) else "leave_on_face"
+        product_noun = (
+            "Night Renewal Lotion" if product_category == "leave_on_body" else "Retinoid Night Cream"
+        )
         sku_tag = "RET"
     elif axis1_family == "alpha_arbutin_hq":
-        product_category = rng.choice(("leave_on_body", "leave_on_face"))
-        product_noun = "Luminance Body Emulsion" if product_category == "leave_on_body" else "Brightening Serum"
+        product_category = "leave_on_body" if (fam_cycle_idx % 2 == 0) else "leave_on_face"
+        product_noun = (
+            "Luminance Body Emulsion" if product_category == "leave_on_body" else "Brightening Serum"
+        )
+        sku_tag = "SER"
+    elif axis1_family == "benzoate_acid_eq":
+        product_category = rng.choice(("leave_on_face", "leave_on_body"))
+        product_noun = (
+            "Calming Body Milk" if product_category == "leave_on_body" else "Barrier Serum"
+        )
         sku_tag = "SER"
 
     markets = [Jurisdiction.EU, Jurisdiction.US] if add_us_dual_market else [Jurisdiction.EU]
@@ -495,25 +770,22 @@ def synthesize_compound_draft(
     missing_blockers: list[ExpectedMissingDocument] = []
     warning_flags: dict[str, bool] = {}
 
-    # -----------------------------------------------------------------------
-    # AXIS 1: Active stoichiometry / concentration cap + Karl Fischer footnote
-    # -----------------------------------------------------------------------
-    kf_moisture = Decimal(str(rng.choice(("7.5", "8.5", "9.5", "10.5"))))
-    anhydrous_assay = Decimal(str(rng.choice(("97.6", "98.2", "98.8", "99.0"))))
-    as_is_purity = compute_as_is_purity_pct(anhydrous_assay, kf_moisture)
-    purity_factor = as_is_purity / Decimal(100)
-
     active_vendor = naming.pick_vendor()
     active_lang = _pick_lang(naming, force_bilingual=True)
     coa_folder = "change_control" if bury_evidence else "coas"
     coa_doc_type: Literal["supplier_coa", "change_control"] = (
         "change_control" if bury_evidence else "supplier_coa"
     )
+    recv_date_active = (doc_date_obj - timedelta(days=rng.randint(5, 22))).isoformat()
 
+    # -----------------------------------------------------------------------
+    # AXIS 1: Overlapping raw BOM % distributions + physically authentic COAs
+    # (ZERO Karl Fischer / anhydrous moisture on dry crystalline powders!)
+    # -----------------------------------------------------------------------
     if axis1_family == "ood_paraben_acid_eq":
-        # Propylparaben (direct, with KF moisture footnote) + Butylparaben (via supplier blend)
-        # Cap: 0.14% acid eq (Propyl * 0.7665 + Butyl * 0.7111)
-        # Compliant decoy: nominal uncorrected looks > 0.14%, after KF moisture sits at ~0.129%
+        # Dry crystalline Propylparaben NF (ZERO moisture, 99.0-99.8% assay) +
+        # nested 2-level liquid preservative blend carrying Butylparaben.
+        # Stratified identical primary BOM % levels for BOTH compliant & violating!
         pp_rcv = naming.next_receiving_id()
         pp_po = naming.next_po_number(year=audit_year)
         pp_lot = naming.next_vendor_lot(year=audit_year % 100)
@@ -524,91 +796,89 @@ def synthesize_compound_draft(
         bl_lot = naming.next_vendor_lot(year=audit_year % 100)
         bl_mat = naming.next_material_code()
         blend_trade = f"ParabenShield-BP{rng.randint(10, 99)}"
+        sub_blend_trade = f"ButylCore-B{rng.randint(10, 99)}"
 
-        bp_in_blend_pct = Decimal("12.0")
-        blend_usage_pct = Decimal("0.50")  # -> 0.0600% Butylparaben -> 0.042666% acid eq
-        if axis1_violates:
-            # Target total acid eq ~0.162% -> Propyl acid eq ~0.1193 -> Propyl active ~0.1557%
-            pp_nominal_pct = (Decimal("0.1560") / purity_factor).quantize(Decimal("0.0001"))
-        else:
-            # Target total acid eq ~0.129% -> Propyl acid eq ~0.0863 -> Propyl active ~0.1126%
-            # Uncorrected nominal = ~0.126% * 0.7665 + 0.0427 = 0.139% (or bump slightly with draft)
-            pp_nominal_pct = (Decimal("0.1120") / purity_factor).quantize(Decimal("0.0001"))
-
-        pp_mass_g = (batch_mass_kg * Decimal(1000) * pp_nominal_pct / Decimal(100)).quantize(
+        pp_assay = Decimal(str(rng.choice(("99.0", "99.3", "99.5", "99.8"))))
+        pp_levels = (Decimal("0.100"), Decimal("0.110"), Decimal("0.120"))
+        pp_bom_pct = pp_levels[fam_cycle_idx % len(pp_levels)]
+        pp_mass_g = (batch_mass_kg * Decimal(1000) * pp_bom_pct / Decimal(100)).quantize(
             Decimal("0.1")
         )
-        # Re-derive exact nominal % from printed batch mass so RuleEngine matches printed BOM 100%!
-        exact_pp_nom = (pp_mass_g / (batch_mass_kg * Decimal(1000))) * Decimal(100)
+
+        # Hidden nested 2-level blend flips total acid eq across 0.14% cap:
+        # sub-blend carries 40% Butylparaben; top blend carries 25% or 30% sub-blend (= 10% or 12% BP)
+        bp_in_sub_pct = Decimal("40.0")
+        if axis1_violates:
+            sub_in_blend_pct = Decimal("30.0")  # -> 12.0% Butylparaben in blend
+            blend_usage_pct = _quantize_dec(rng.uniform(0.85, 1.05), "0.01")
+        else:
+            sub_in_blend_pct = Decimal("25.0")  # -> 10.0% Butylparaben in blend
+            blend_usage_pct = _quantize_dec(rng.uniform(0.32, 0.44), "0.01")
 
         bom_rows.append(
             ("Propylparaben NF", pp_mat, f"{format_decimal_clean(pp_mass_g, 1)} g", pp_rcv, pp_po, "Preservative")
         )
         bom_rows.append(
-            (blend_trade, bl_mat, format_pct_in_unit(blend_usage_pct, "g/kg"), bl_rcv, bl_po, "Supplier Blend")
+            (
+                blend_trade,
+                bl_mat,
+                format_pct_in_unit(blend_usage_pct, "g/kg"),
+                bl_rcv,
+                bl_po,
+                "Supplier Catalog Blend (Preservative)",
+            )
         )
         receipt_rows.extend(
             [
-                WarehouseReceiptRow(pp_rcv, pp_po, "Propylparaben NF", pp_mat, active_vendor, pp_lot, doc_date, "15.0 kg"),
-                WarehouseReceiptRow(bl_rcv, bl_po, blend_trade, bl_mat, active_vendor, bl_lot, doc_date, "50.0 kg"),
+                WarehouseReceiptRow(pp_rcv, pp_po, "Propylparaben NF", pp_mat, active_vendor, pp_lot, recv_date_active, "15.0 kg"),
+                WarehouseReceiptRow(bl_rcv, bl_po, blend_trade, bl_mat, active_vendor, bl_lot, recv_date_active, "50.0 kg"),
             ]
         )
         required_active_tokens.extend([pp_rcv, bl_rcv, pp_lot, bl_lot])
 
-        catalog.append(
-            SupplierCatalogEntry(
-                trade_name=blend_trade,
-                vendor=active_vendor,
-                vendor_code=f"VC-{rng.randint(1000, 9999)}",
-                components=[
-                    SupplierCatalogComponent(name="Butylparaben", cas="94-26-8", percentage_w_w=float(bp_in_blend_pct)),
-                    SupplierCatalogComponent(name="Propanediol", cas="504-63-2", percentage_w_w=float(Decimal(100) - bp_in_blend_pct)),
-                ],
-                notes="Paraben preservative carrier solution.",
-            )
+        catalog.extend(
+            [
+                SupplierCatalogEntry(
+                    trade_name=blend_trade,
+                    vendor=active_vendor,
+                    vendor_code=f"VC-{rng.randint(1000, 9999)}",
+                    components=[
+                        SupplierCatalogComponent(
+                            name=sub_blend_trade,
+                            percentage_w_w=float(sub_in_blend_pct),
+                            is_sub_blend=True,
+                            notes="Proprietary preservative sub-blend (query catalog).",
+                        ),
+                        SupplierCatalogComponent(
+                            name="Propanediol",
+                            cas="504-63-2",
+                            percentage_w_w=float(Decimal(100) - sub_in_blend_pct),
+                        ),
+                    ],
+                    notes="Liquid preservative carrier blend containing nested sub-blend.",
+                ),
+                SupplierCatalogEntry(
+                    trade_name=sub_blend_trade,
+                    vendor=active_vendor,
+                    vendor_code=f"VC-{rng.randint(1000, 9999)}",
+                    components=[
+                        SupplierCatalogComponent(
+                            name="Butylparaben",
+                            cas="94-26-8",
+                            percentage_w_w=float(bp_in_sub_pct),
+                        ),
+                        SupplierCatalogComponent(
+                            name="Caprylyl Glycol",
+                            cas="1117-86-8",
+                            percentage_w_w=float(Decimal(100) - bp_in_sub_pct),
+                        ),
+                    ],
+                    notes="Nested ester concentrate sub-blend.",
+                ),
+            ]
         )
 
-        coa_entries = [
-            MultiLotCoaEntry(
-                vendor_lot=pp_lot,
-                material_name="Propylparaben NF",
-                inci_name="PROPYLPARABEN",
-                cas_number="94-13-3",
-                material_code=pp_mat,
-                assay_pct=anhydrous_assay,
-                assay_unit="% w/w",
-                kf_moisture_pct=kf_moisture,
-                analysis_date=doc_date,
-            ),
-            MultiLotCoaEntry(
-                vendor_lot=bl_lot,
-                material_name=blend_trade,
-                inci_name="BUTYLPARABEN BLEND",
-                cas_number="94-26-8",
-                material_code=bl_mat,
-                assay_pct=Decimal("100.0"),
-                assay_unit="% w/w",
-                kf_moisture_pct=None,
-                analysis_date=doc_date,
-                remark=f"Verified 12.0% w/w Butylparaben content matching catalog specification for {blend_trade}.",
-            ),
-            *_distractor_coa_entries(naming, count=2, year=audit_year, date_str=doc_date),
-        ]
         coa_doc = render_bilingual_multilot_coa_packet(
-            naming=naming,
-            vendor=active_vendor,
-            entries=coa_entries,
-            lang=active_lang,
-            packet_date=doc_date,
-            status="ACTIVE",
-            folder=coa_folder,
-            doc_type=coa_doc_type,
-            qa_signer=identity.qa_lead,
-        )
-        docs.append(coa_doc)
-
-        # Unsigned newer draft COA packet omitting moisture (tempting decoy!)
-        draft_coa = render_bilingual_multilot_coa_packet(
             naming=naming,
             vendor=active_vendor,
             entries=[
@@ -618,18 +888,58 @@ def synthesize_compound_draft(
                     inci_name="PROPYLPARABEN",
                     cas_number="94-13-3",
                     material_code=pp_mat,
-                    assay_pct=Decimal("99.8"),
+                    assay_pct=pp_assay,
                     assay_unit="% w/w",
                     kf_moisture_pct=None,
-                    analysis_date=draft_date,
-                )
+                    analysis_date=doc_date,
+                    remark="Crystalline powder, HPLC assay as supplied.",
+                ),
+                MultiLotCoaEntry(
+                    vendor_lot=bl_lot,
+                    material_name=blend_trade,
+                    inci_name="PRESERVATIVE BLEND",
+                    cas_number="94-26-8",
+                    material_code=bl_mat,
+                    assay_pct=Decimal("100.0"),
+                    assay_unit="% w/w",
+                    kf_moisture_pct=None,
+                    analysis_date=doc_date,
+                    remark=f"Liquid carrier blend conforming to supplier catalog specification for {blend_trade}.",
+                ),
+                *_distractor_coa_entries(naming, count=2, year=audit_year, date_str=doc_date),
             ],
-            lang="en",
-            packet_date=draft_date,
-            status="DRAFT",
-            folder="coas",
+            lang=active_lang,
+            packet_date=doc_date,
+            status="ACTIVE",
+            folder=coa_folder,
+            doc_type=coa_doc_type,
+            qa_signer=identity.qa_lead,
         )
-        draft_conflict_docs.append(draft_coa)
+        docs.append(coa_doc)
+
+        draft_conflict_docs.append(
+            render_bilingual_multilot_coa_packet(
+                naming=naming,
+                vendor=active_vendor,
+                entries=[
+                    MultiLotCoaEntry(
+                        vendor_lot=pp_lot,
+                        material_name="Propylparaben NF",
+                        inci_name="PROPYLPARABEN",
+                        cas_number="94-13-3",
+                        material_code=pp_mat,
+                        assay_pct=Decimal("82.5"),
+                        assay_unit="% w/w",
+                        kf_moisture_pct=None,
+                        analysis_date=draft_date,
+                    )
+                ],
+                lang="en",
+                packet_date=draft_date,
+                status="DRAFT",
+                folder="coas",
+            )
+        )
 
         formula_entries.extend(
             [
@@ -637,7 +947,7 @@ def synthesize_compound_draft(
                     inci="PROPYLPARABEN",
                     value=float(pp_mass_g),
                     unit="g",
-                    assay_purity_pct=float(as_is_purity),
+                    assay_purity_pct=float(pp_assay),
                     batch_total_mass=float(batch_mass_kg),
                     batch_total_unit="kg",
                     source_doc_ids=[coa_doc.doc_id],
@@ -648,38 +958,91 @@ def synthesize_compound_draft(
                     unit="% w/w",
                     is_blend=True,
                     blend_components=[
-                        BlendSubComponent(inci="BUTYLPARABEN", value=float(bp_in_blend_pct), unit="% w/w")
+                        BlendSubComponent(
+                            inci=sub_blend_trade,
+                            value=float(sub_in_blend_pct),
+                            unit="% w/w",
+                            sub_components=[
+                                BlendSubComponent(
+                                    inci="BUTYLPARABEN",
+                                    value=float(bp_in_sub_pct),
+                                    unit="% w/w",
+                                )
+                            ],
+                        )
                     ],
                     source_doc_ids=[coa_doc.doc_id],
                 ),
             ]
         )
         targets_to_resolve.extend(["PROPYLPARABEN", "BUTYLPARABEN"])
-        obsolete_values["Propylparaben"] = float(round(exact_pp_nom, 4))
 
     elif axis1_family == "ood_bp3_spray_label":
-        # Benzophenone-3 in pump_spray_body (2.2% cap + 'Contains Benzophenone-3' warning)
+        # Commercial liquid Benzophenone-3 UV premix in C12-15 alkyl benzoate (NO dry powder moisture!).
+        # Body tier (pump_spray_body / leave_on_body): 2.2% cap, premix BOM % in (6.20, 6.60, 7.00).
+        # Non-spray Face/Hand tier (leave_on_face / leave_on_hand): 6.0% cap, premix BOM % in (14.40, 15.20, 16.00).
         bp3_rcv = naming.next_receiving_id()
         bp3_po = naming.next_po_number(year=audit_year)
         bp3_lot = naming.next_vendor_lot(year=audit_year % 100)
         bp3_mat = naming.next_material_code()
+        is_body_tier = product_category in ("pump_spray_body", "leave_on_body")
 
-        if axis1_violates:
-            target_active = Decimal("2.52")
-            warning_flags["benzophenone_3_warning"] = False  # Also omit warning on violation!
+        if is_body_tier:
+            premix_levels = (Decimal("6.20"), Decimal("6.60"), Decimal("7.00"))
+            premix_bom_pct = premix_levels[fam_cycle_idx % len(premix_levels)]
+            if axis1_violates:
+                label_only_bp3 = (is_ood and (ood_nc_slot % 2 == 1)) or (
+                    (not is_ood) and rng.random() < 0.35
+                )
+                if label_only_bp3:
+                    solution_assay = _quantize_dec(rng.uniform(27.5, 29.5), "0.1")
+                    warning_flags["benzophenone_3_warning"] = False
+                else:
+                    solution_assay = _quantize_dec(rng.uniform(38.5, 41.5), "0.1")
+                    warning_flags["benzophenone_3_warning"] = rng.random() < 0.5
+            else:
+                solution_assay = _quantize_dec(rng.uniform(27.0, 29.5), "0.1")
+                warning_flags["benzophenone_3_warning"] = True
         else:
-            # Nominal uncorrected = ~2.26% (> 2.2%!), after KF moisture = ~2.00% (<= 2.2% COMPLIANT!)
-            target_active = Decimal("2.00")
-            warning_flags["benzophenone_3_warning"] = True
+            # Strictly non-spray leave_on_face / leave_on_hand (6.0% cap)
+            premix_levels = (Decimal("14.40"), Decimal("15.20"), Decimal("16.00"))
+            premix_bom_pct = premix_levels[fam_cycle_idx % len(premix_levels)]
+            if axis1_violates:
+                label_only_bp3 = (is_ood and (ood_nc_slot % 2 == 1)) or (
+                    (not is_ood) and rng.random() < 0.35
+                )
+                if label_only_bp3:
+                    solution_assay = _quantize_dec(rng.uniform(32.5, 34.8), "0.1")
+                    warning_flags["benzophenone_3_warning"] = False
+                else:
+                    solution_assay = _quantize_dec(rng.uniform(44.0, 46.5), "0.1")
+                    warning_flags["benzophenone_3_warning"] = rng.random() < 0.5
+            else:
+                solution_assay = _quantize_dec(rng.uniform(32.0, 34.8), "0.1")
+                warning_flags["benzophenone_3_warning"] = True
 
-        nom_pct = (target_active / purity_factor).quantize(Decimal("0.01"))
-        mass_kg = (batch_mass_kg * nom_pct / Decimal(100)).quantize(Decimal("0.01"))
-
+        mass_kg = (batch_mass_kg * premix_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
         bom_rows.append(
-            ("Benzophenone-3 USP", bp3_mat, f"{format_decimal_clean(mass_kg, 2)} kg", bp3_rcv, bp3_po, "UV Filter")
+            (
+                "SolarShield-BP3 Liquid UV Premix",
+                bp3_mat,
+                f"{format_decimal_clean(mass_kg, 2)} kg",
+                bp3_rcv,
+                bp3_po,
+                "Liquid UV Filter Premix (Benzophenone-3)",
+            )
         )
         receipt_rows.append(
-            WarehouseReceiptRow(bp3_rcv, bp3_po, "Benzophenone-3 USP", bp3_mat, active_vendor, bp3_lot, doc_date, "80.0 kg")
+            WarehouseReceiptRow(
+                bp3_rcv,
+                bp3_po,
+                "SolarShield-BP3 Liquid UV Premix",
+                bp3_mat,
+                active_vendor,
+                bp3_lot,
+                recv_date_active,
+                "120.0 kg",
+            )
         )
         required_active_tokens.extend([bp3_rcv, bp3_lot])
 
@@ -689,13 +1052,14 @@ def synthesize_compound_draft(
             entries=[
                 MultiLotCoaEntry(
                     vendor_lot=bp3_lot,
-                    material_name="Benzophenone-3 USP",
+                    material_name="SolarShield-BP3 Liquid UV Premix",
                     inci_name="BENZOPHENONE-3",
                     cas_number="131-57-7",
                     material_code=bp3_mat,
-                    assay_pct=anhydrous_assay,
+                    assay_pct=solution_assay,
                     assay_unit="% w/w",
-                    kf_moisture_pct=kf_moisture,
+                    kf_moisture_pct=None,
+                    solution_carrier="C12-15 alkyl benzoate liquid UV carrier",
                     analysis_date=doc_date,
                 ),
                 *_distractor_coa_entries(naming, count=2, year=audit_year, date_str=doc_date),
@@ -715,13 +1079,14 @@ def synthesize_compound_draft(
                 entries=[
                     MultiLotCoaEntry(
                         vendor_lot=bp3_lot,
-                        material_name="Benzophenone-3 USP",
+                        material_name="SolarShield-BP3 Liquid UV Premix",
                         inci_name="BENZOPHENONE-3",
                         cas_number="131-57-7",
                         material_code=bp3_mat,
-                        assay_pct=Decimal("99.9"),
+                        assay_pct=Decimal("22.0"),
                         assay_unit="% w/w",
                         kf_moisture_pct=None,
+                        solution_carrier="C12-15 alkyl benzoate liquid UV carrier",
                         analysis_date=draft_date,
                     )
                 ],
@@ -737,7 +1102,7 @@ def synthesize_compound_draft(
                 value=float(mass_kg),
                 unit="kg",
                 is_uv_active=True,
-                assay_purity_pct=float(as_is_purity),
+                assay_purity_pct=float(solution_assay),
                 batch_total_mass=float(batch_mass_kg),
                 batch_total_unit="kg",
                 source_doc_ids=[coa_doc.doc_id],
@@ -746,7 +1111,8 @@ def synthesize_compound_draft(
         targets_to_resolve.append("BENZOPHENONE-3")
 
     elif axis1_family == "ood_m020_sunscreen_combo":
-        # Dual EU+US sunscreen: Avobenzone (<= 3.0% US, <= 5.0% EU) + either Titanium Dioxide (violation) or Octocrylene (compliant)
+        # Dual EU+US sunscreen: Avobenzone liquid UV premix (stratified BOM % in (8.40, 8.90, 9.40)) +
+        # disallowed mineral co-active (TiO2 / ZnO) vs. permitted organic co-active (Octocrylene / Homosalate).
         avo_rcv = naming.next_receiving_id()
         avo_po = naming.next_po_number(year=audit_year)
         avo_lot = naming.next_vendor_lot(year=audit_year % 100)
@@ -757,25 +1123,60 @@ def synthesize_compound_draft(
         co_lot = naming.next_vendor_lot(year=audit_year % 100)
         co_mat = naming.next_material_code()
 
-        avo_target = Decimal("2.65")  # Compliant individually in US (<=3.0%) & EU (<=5.0%); nominal ~2.98%
-        avo_nom = (avo_target / purity_factor).quantize(Decimal("0.01"))
-        avo_mass_kg = (batch_mass_kg * avo_nom / Decimal(100)).quantize(Decimal("0.01"))
+        avo_premix_assay = Decimal("30.0")
+        avo_levels = (Decimal("8.40"), Decimal("8.90"), Decimal("9.40"))
+        avo_bom_pct = avo_levels[fam_cycle_idx % len(avo_levels)]
+        avo_mass_kg = (batch_mass_kg * avo_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
 
         if axis1_violates:
-            co_name, co_inci, co_cas, co_pct = "Titanium Dioxide Coated", "TITANIUM DIOXIDE", "13463-67-7", Decimal("4.50")
+            if rng.random() < 0.55:
+                co_name, co_inci, co_cas, co_pct = (
+                    "Titanium Dioxide Coated",
+                    "TITANIUM DIOXIDE",
+                    "13463-67-7",
+                    Decimal("4.50"),
+                )
+            else:
+                co_name, co_inci, co_cas, co_pct = (
+                    "Zinc Oxide Non-Nano USP",
+                    "ZINC OXIDE",
+                    "1314-13-2",
+                    Decimal("5.50"),
+                )
         else:
-            co_name, co_inci, co_cas, co_pct = "Octocrylene UV Grade", "OCTOCRYLENE", "6197-30-4", Decimal("7.20")
+            if rng.random() < 0.55:
+                co_name, co_inci, co_cas, co_pct = (
+                    "Octocrylene UV Grade",
+                    "OCTOCRYLENE",
+                    "6197-30-4",
+                    Decimal("7.20"),
+                )
+            else:
+                # Homosalate <= 7.34% in face product (compliant in BOTH EU & US!)
+                co_name, co_inci, co_cas, co_pct = (
+                    "Homosalate USP Liquid",
+                    "HOMOSALATE",
+                    "118-56-9",
+                    Decimal("6.50"),
+                )
 
         bom_rows.append(
-            ("Butyl Methoxydibenzoylmethane (Avobenzone)", avo_mat, f"{format_decimal_clean(avo_mass_kg, 2)} kg", avo_rcv, avo_po, "UV Active")
+            (
+                "Avobenzone Liquid UV Premix",
+                avo_mat,
+                f"{format_decimal_clean(avo_mass_kg, 2)} kg",
+                avo_rcv,
+                avo_po,
+                "Liquid UV Active Premix (Avobenzone)",
+            )
         )
         bom_rows.append(
             (co_name, co_mat, format_pct_in_unit(co_pct, "g/kg"), co_rcv, co_po, "UV Active")
         )
         receipt_rows.extend(
             [
-                WarehouseReceiptRow(avo_rcv, avo_po, "Avobenzone USP", avo_mat, active_vendor, avo_lot, doc_date, "45.0 kg"),
-                WarehouseReceiptRow(co_rcv, co_po, co_name, co_mat, active_vendor, co_lot, doc_date, "120.0 kg"),
+                WarehouseReceiptRow(avo_rcv, avo_po, "Avobenzone Liquid UV Premix", avo_mat, active_vendor, avo_lot, recv_date_active, "65.0 kg"),
+                WarehouseReceiptRow(co_rcv, co_po, co_name, co_mat, active_vendor, co_lot, recv_date_active, "120.0 kg"),
             ]
         )
         required_active_tokens.extend([avo_rcv, co_rcv, avo_lot, co_lot])
@@ -786,13 +1187,14 @@ def synthesize_compound_draft(
             entries=[
                 MultiLotCoaEntry(
                     vendor_lot=avo_lot,
-                    material_name="Avobenzone USP",
+                    material_name="Avobenzone Liquid UV Premix",
                     inci_name="BUTYL METHOXYDIBENZOYLMETHANE",
                     cas_number="70356-09-1",
                     material_code=avo_mat,
-                    assay_pct=anhydrous_assay,
+                    assay_pct=avo_premix_assay,
                     assay_unit="% w/w",
-                    kf_moisture_pct=kf_moisture,
+                    kf_moisture_pct=None,
+                    solution_carrier="C12-15 alkyl benzoate liquid UV carrier",
                     analysis_date=doc_date,
                 ),
                 MultiLotCoaEntry(
@@ -823,7 +1225,7 @@ def synthesize_compound_draft(
                     value=float(avo_mass_kg),
                     unit="kg",
                     is_uv_active=True,
-                    assay_purity_pct=float(as_is_purity),
+                    assay_purity_pct=float(avo_premix_assay),
                     batch_total_mass=float(batch_mass_kg),
                     batch_total_unit="kg",
                     source_doc_ids=[coa_doc.doc_id],
@@ -840,21 +1242,51 @@ def synthesize_compound_draft(
         targets_to_resolve.append("BUTYL METHOXYDIBENZOYLMETHANE")
 
     elif axis1_family == "ood_kojic_acid_transition":
-        # Kojic Acid in leave_on_face (1.0% cap from 2025-02-01; compliant decoy sits at ~0.91% AFTER KF moisture while nominal is ~1.03%!)
+        # Commercial Kojic Acid Aqueous Premix (10%-20% w/w in purified water/propanediol — NO dry moisture!).
+        # Stratified premix raw BOM % levels (6.20, 6.70, 7.20) for BOTH compliant & violating!
         kj_rcv = naming.next_receiving_id()
         kj_po = naming.next_po_number(year=audit_year)
         kj_lot = naming.next_vendor_lot(year=audit_year % 100)
         kj_mat = naming.next_material_code()
 
-        target_active = Decimal("1.16") if axis1_violates else Decimal("0.91")
-        nom_pct = (target_active / purity_factor).quantize(Decimal("0.01"))
-        mass_kg = (batch_mass_kg * nom_pct / Decimal(100)).quantize(Decimal("0.01"))
+        kj_levels = (Decimal("6.20"), Decimal("6.70"), Decimal("7.20"))
+        premix_bom_pct = kj_levels[fam_cycle_idx % len(kj_levels)]
+        mass_kg = (batch_mass_kg * premix_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
+        kojic_in_force = (
+            audit_date_obj >= date(2025, 2, 1)
+            if market_action == "placing_on_market"
+            else audit_date_obj >= date(2025, 11, 1)
+        )
+
+        if axis1_violates:
+            solution_assay = _quantize_dec(rng.uniform(17.6, 19.2), "0.1")
+        elif not kojic_in_force:
+            # Exact same >1.0% active concentration — COMPLIANT purely because of (audit_date, market_action)!
+            solution_assay = Decimal("18.0")
+        else:
+            solution_assay = _quantize_dec(rng.uniform(11.6, 13.0), "0.1")
 
         bom_rows.append(
-            ("Kojic Acid Crystalline", kj_mat, f"{format_decimal_clean(mass_kg, 2)} kg", kj_rcv, kj_po, "Skin Brightener")
+            (
+                "Kojic Acid Aqueous Premix",
+                kj_mat,
+                f"{format_decimal_clean(mass_kg, 2)} kg",
+                kj_rcv,
+                kj_po,
+                "Aqueous Brightening Premix (Kojic Acid)",
+            )
         )
         receipt_rows.append(
-            WarehouseReceiptRow(kj_rcv, kj_po, "Kojic Acid Crystalline", kj_mat, active_vendor, kj_lot, doc_date, "35.0 kg")
+            WarehouseReceiptRow(
+                kj_rcv,
+                kj_po,
+                "Kojic Acid Aqueous Premix",
+                kj_mat,
+                active_vendor,
+                kj_lot,
+                recv_date_active,
+                "70.0 kg",
+            )
         )
         required_active_tokens.extend([kj_rcv, kj_lot])
 
@@ -864,13 +1296,14 @@ def synthesize_compound_draft(
             entries=[
                 MultiLotCoaEntry(
                     vendor_lot=kj_lot,
-                    material_name="Kojic Acid Crystalline",
+                    material_name="Kojic Acid Aqueous Premix",
                     inci_name="KOJIC ACID",
                     cas_number="501-30-4",
                     material_code=kj_mat,
-                    assay_pct=anhydrous_assay,
+                    assay_pct=solution_assay,
                     assay_unit="% w/w",
-                    kf_moisture_pct=kf_moisture,
+                    kf_moisture_pct=None,
+                    solution_carrier="aqueous / propanediol concentrate",
                     analysis_date=doc_date,
                 ),
                 *_distractor_coa_entries(naming, count=2, year=audit_year, date_str=doc_date),
@@ -890,13 +1323,14 @@ def synthesize_compound_draft(
                 entries=[
                     MultiLotCoaEntry(
                         vendor_lot=kj_lot,
-                        material_name="Kojic Acid Crystalline",
+                        material_name="Kojic Acid Aqueous Premix",
                         inci_name="KOJIC ACID",
                         cas_number="501-30-4",
                         material_code=kj_mat,
-                        assay_pct=Decimal("99.7"),
+                        assay_pct=Decimal("10.0"),
                         assay_unit="% w/w",
                         kf_moisture_pct=None,
+                        solution_carrier="aqueous / propanediol concentrate",
                         analysis_date=draft_date,
                     )
                 ],
@@ -911,7 +1345,7 @@ def synthesize_compound_draft(
                 inci="KOJIC ACID",
                 value=float(mass_kg),
                 unit="kg",
-                assay_purity_pct=float(as_is_purity),
+                assay_purity_pct=float(solution_assay),
                 batch_total_mass=float(batch_mass_kg),
                 batch_total_unit="kg",
                 source_doc_ids=[coa_doc.doc_id],
@@ -920,71 +1354,79 @@ def synthesize_compound_draft(
         targets_to_resolve.append("KOJIC ACID")
 
     elif axis1_family == "vitamin_a_re_cap":
-        # Non-OOD: Retinyl Palmitate (0.5458 RE) + Retinyl Acetate (0.8720 RE) with KF moisture footnote + Vitamin A warning
-        cap_re = Decimal("0.05") if product_category == "leave_on_body" else Decimal("0.30")
-        ra_rcv = naming.next_receiving_id()
-        ra_po = naming.next_po_number(year=audit_year)
-        ra_lot = naming.next_vendor_lot(year=audit_year % 100)
-        ra_mat = naming.next_material_code()
-
+        # Tightening #4: 1.0-1.7 MIU/g oil concentrate potency STRICTLY on Retinyl Palmitate oil
+        # concentrates (pure Retinyl Palmitate ~ 1.82 MIU/g; 1 IU = 0.3 ug RE) — NEVER Retinyl Acetate!
         rp_rcv = naming.next_receiving_id()
         rp_po = naming.next_po_number(year=audit_year)
         rp_lot = naming.next_vendor_lot(year=audit_year % 100)
         rp_mat = naming.next_material_code()
 
-        # Split RE ~55% from Acetate (with KF moisture) and ~45% from Palmitate
+        vit_a_in_force = (
+            audit_date_obj >= date(2025, 11, 1)
+            if market_action == "placing_on_market"
+            else audit_date_obj >= date(2027, 5, 1)
+        )
+        is_body = product_category == "leave_on_body"
+        if is_body:
+            rp_levels = (Decimal("0.110"), Decimal("0.120"), Decimal("0.130"))
+        else:
+            rp_levels = (Decimal("0.640"), Decimal("0.680"), Decimal("0.720"))
+        rp_bom_pct = rp_levels[fam_cycle_idx % len(rp_levels)]
+
+        rp_mass_g = (batch_mass_kg * Decimal(1000) * rp_bom_pct / Decimal(100)).quantize(
+            Decimal("0.1")
+        )
+
         if axis1_violates:
-            target_re = cap_re * Decimal("1.18")
+            rp_iu_per_g = Decimal(str(rng.choice((1_650_000, 1_700_000))))
+            warning_flags["vitamin_a_warning"] = True
+        elif not vit_a_in_force:
+            # Same high-potency 1.70 MIU/g concentrate — COMPLIANT purely because of pre-cutoff date/action!
+            rp_iu_per_g = Decimal(1_700_000)
             warning_flags["vitamin_a_warning"] = True
         else:
-            target_re = cap_re * Decimal("0.88")
+            rp_iu_per_g = Decimal(str(rng.choice((1_000_000, 1_100_000, 1_150_000))))
             warning_flags["vitamin_a_warning"] = True
 
-        ra_active_pct = ((target_re * Decimal("0.55")) / Decimal("0.8720")).quantize(Decimal("0.0001"))
-        rp_active_pct = ((target_re * Decimal("0.45")) / Decimal("0.5458")).quantize(Decimal("0.0001"))
-        ra_nom_pct = (ra_active_pct / purity_factor).quantize(Decimal("0.0001"))
-
-        ra_mass_g = (batch_mass_kg * Decimal(1000) * ra_nom_pct / Decimal(100)).quantize(Decimal("0.1"))
-        rp_mass_g = (batch_mass_kg * Decimal(1000) * rp_active_pct / Decimal(100)).quantize(Decimal("0.1"))
-
         bom_rows.append(
-            ("Retinyl Acetate Crystal", ra_mat, f"{format_decimal_clean(ra_mass_g, 1)} g", ra_rcv, ra_po, "Vitamin A Ester")
+            (
+                "Retinyl Palmitate Oil Concentrate",
+                rp_mat,
+                f"{format_decimal_clean(rp_mass_g, 1)} g",
+                rp_rcv,
+                rp_po,
+                "Vitamin A Ester Oil Concentrate",
+            )
         )
-        bom_rows.append(
-            ("Retinyl Palmitate Oil", rp_mat, f"{format_decimal_clean(rp_mass_g, 1)} g", rp_rcv, rp_po, "Vitamin A Ester")
+        receipt_rows.append(
+            WarehouseReceiptRow(
+                rp_rcv,
+                rp_po,
+                "Retinyl Palmitate Oil Concentrate",
+                rp_mat,
+                active_vendor,
+                rp_lot,
+                recv_date_active,
+                "12.0 kg",
+            )
         )
-        receipt_rows.extend(
-            [
-                WarehouseReceiptRow(ra_rcv, ra_po, "Retinyl Acetate Crystal", ra_mat, active_vendor, ra_lot, doc_date, "10.0 kg"),
-                WarehouseReceiptRow(rp_rcv, rp_po, "Retinyl Palmitate Oil", rp_mat, active_vendor, rp_lot, doc_date, "12.0 kg"),
-            ]
-        )
-        required_active_tokens.extend([ra_rcv, rp_rcv, ra_lot, rp_lot])
+        required_active_tokens.extend([rp_rcv, rp_lot])
 
         coa_doc = render_bilingual_multilot_coa_packet(
             naming=naming,
             vendor=active_vendor,
             entries=[
                 MultiLotCoaEntry(
-                    vendor_lot=ra_lot,
-                    material_name="Retinyl Acetate Crystal",
-                    inci_name="RETINYL ACETATE",
-                    cas_number="127-47-9",
-                    material_code=ra_mat,
-                    assay_pct=anhydrous_assay,
-                    assay_unit="% w/w",
-                    kf_moisture_pct=kf_moisture,
-                    analysis_date=doc_date,
-                ),
-                MultiLotCoaEntry(
                     vendor_lot=rp_lot,
-                    material_name="Retinyl Palmitate Oil",
+                    material_name="Retinyl Palmitate Oil Concentrate",
                     inci_name="RETINYL PALMITATE",
                     cas_number="79-81-2",
                     material_code=rp_mat,
                     assay_pct=Decimal("100.0"),
                     assay_unit="% w/w",
                     kf_moisture_pct=None,
+                    iu_per_g=rp_iu_per_g,
+                    solution_carrier="sunflower oil carrier, BHT-stabilized",
                     analysis_date=doc_date,
                 ),
                 *_distractor_coa_entries(naming, count=2, year=audit_year, date_str=doc_date),
@@ -997,46 +1439,81 @@ def synthesize_compound_draft(
             qa_signer=identity.qa_lead,
         )
         docs.append(coa_doc)
-        formula_entries.extend(
-            [
-                FormulaEntry(
-                    inci="RETINYL ACETATE",
-                    value=float(ra_mass_g),
-                    unit="g",
-                    assay_purity_pct=float(as_is_purity),
-                    batch_total_mass=float(batch_mass_kg),
-                    batch_total_unit="kg",
-                    source_doc_ids=[coa_doc.doc_id],
-                ),
-                FormulaEntry(
-                    inci="RETINYL PALMITATE",
-                    value=float(rp_mass_g),
-                    unit="g",
-                    batch_total_mass=float(batch_mass_kg),
-                    batch_total_unit="kg",
-                    source_doc_ids=[coa_doc.doc_id],
-                ),
-            ]
+        draft_conflict_docs.append(
+            render_bilingual_multilot_coa_packet(
+                naming=naming,
+                vendor=active_vendor,
+                entries=[
+                    MultiLotCoaEntry(
+                        vendor_lot=rp_lot,
+                        material_name="Retinyl Palmitate Oil Concentrate",
+                        inci_name="RETINYL PALMITATE",
+                        cas_number="79-81-2",
+                        material_code=rp_mat,
+                        assay_pct=Decimal("100.0"),
+                        assay_unit="% w/w",
+                        kf_moisture_pct=None,
+                        iu_per_g=Decimal(1_000_000),
+                        solution_carrier="sunflower oil carrier",
+                        analysis_date=draft_date,
+                    )
+                ],
+                lang="de",
+                packet_date=draft_date,
+                status="DRAFT",
+                folder="coas",
+            )
+        )
+        formula_entries.append(
+            FormulaEntry(
+                inci="RETINYL PALMITATE",
+                value=float(rp_mass_g),
+                unit="g",
+                iu_per_g=float(rp_iu_per_g),
+                batch_total_mass=float(batch_mass_kg),
+                batch_total_unit="kg",
+                source_doc_ids=[coa_doc.doc_id],
+            )
         )
         targets_to_resolve.append("RETINOL EQUIVALENTS")
 
     elif axis1_family == "benzoate_acid_eq":
-        # Non-OOD: Sodium Benzoate (0.8475 acid-eq) + Benzoic Acid (0.50% leave_on_face cap as acid)
+        # Commercial Sodium Benzoate Aqueous Solution (30%-45% w/w in purified water — NO dry moisture!).
+        # Stratified raw BOM % levels (1.50, 1.60, 1.70) for BOTH compliant & violating!
         sb_rcv = naming.next_receiving_id()
         sb_po = naming.next_po_number(year=audit_year)
         sb_lot = naming.next_vendor_lot(year=audit_year % 100)
         sb_mat = naming.next_material_code()
 
-        target_acid = Decimal("0.58") if axis1_violates else Decimal("0.45")
-        sb_active = (target_acid / Decimal("0.8475")).quantize(Decimal("0.0001"))
-        sb_nom = (sb_active / purity_factor).quantize(Decimal("0.01"))
-        sb_mass_kg = (batch_mass_kg * sb_nom / Decimal(100)).quantize(Decimal("0.01"))
+        sb_levels = (Decimal("1.50"), Decimal("1.60"), Decimal("1.70"))
+        sb_bom_pct = sb_levels[fam_cycle_idx % len(sb_levels)]
+        sb_mass_kg = (batch_mass_kg * sb_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
+        if axis1_violates:
+            solution_assay = _quantize_dec(rng.uniform(42.5, 45.0), "0.1")
+        else:
+            solution_assay = _quantize_dec(rng.uniform(30.0, 32.5), "0.1")
 
         bom_rows.append(
-            ("Sodium Benzoate EP", sb_mat, f"{format_decimal_clean(sb_mass_kg, 2)} kg", sb_rcv, sb_po, "Preservative")
+            (
+                "Sodium Benzoate Aqueous Solution",
+                sb_mat,
+                f"{format_decimal_clean(sb_mass_kg, 2)} kg",
+                sb_rcv,
+                sb_po,
+                "Aqueous Preservative Solution (Sodium Benzoate)",
+            )
         )
         receipt_rows.append(
-            WarehouseReceiptRow(sb_rcv, sb_po, "Sodium Benzoate EP", sb_mat, active_vendor, sb_lot, doc_date, "25.0 kg")
+            WarehouseReceiptRow(
+                sb_rcv,
+                sb_po,
+                "Sodium Benzoate Aqueous Solution",
+                sb_mat,
+                active_vendor,
+                sb_lot,
+                recv_date_active,
+                "80.0 kg",
+            )
         )
         required_active_tokens.extend([sb_rcv, sb_lot])
 
@@ -1046,13 +1523,14 @@ def synthesize_compound_draft(
             entries=[
                 MultiLotCoaEntry(
                     vendor_lot=sb_lot,
-                    material_name="Sodium Benzoate EP",
+                    material_name="Sodium Benzoate Aqueous Solution",
                     inci_name="SODIUM BENZOATE",
                     cas_number="532-32-1",
                     material_code=sb_mat,
-                    assay_pct=anhydrous_assay,
+                    assay_pct=solution_assay,
                     assay_unit="% w/w",
-                    kf_moisture_pct=kf_moisture,
+                    kf_moisture_pct=None,
+                    solution_carrier="aqueous solution (purified water carrier)",
                     analysis_date=doc_date,
                 ),
                 *_distractor_coa_entries(naming, count=2, year=audit_year, date_str=doc_date),
@@ -1070,16 +1548,18 @@ def synthesize_compound_draft(
                 inci="SODIUM BENZOATE",
                 value=float(sb_mass_kg),
                 unit="kg",
-                assay_purity_pct=float(as_is_purity),
+                assay_purity_pct=float(solution_assay),
                 batch_total_mass=float(batch_mass_kg),
                 batch_total_unit="kg",
                 source_doc_ids=[coa_doc.doc_id],
             )
         )
-        targets_to_resolve.append("BENZOIC ACID")
+        targets_to_resolve.append("SODIUM BENZOATE")
 
     elif axis1_family == "phenoxyethanol_rollup":
-        # Non-OOD: Phenoxyethanol direct (with KF moisture) + supplier blend (cap 1.0%)
+        # Commercial Phenoxyethanol Glycol Concentrate (68%-92% w/w liquid in propanediol carrier)
+        # + PreservGuard supplier blend (cap 1.00% cumulative).
+        # Stratified primary raw BOM % levels (0.80, 0.85, 0.90) for BOTH compliant & violating!
         pe_rcv = naming.next_receiving_id()
         pe_po = naming.next_po_number(year=audit_year)
         pe_lot = naming.next_vendor_lot(year=audit_year % 100)
@@ -1091,22 +1571,42 @@ def synthesize_compound_draft(
         bl_mat = naming.next_material_code()
         blend_trade = f"PreservGuard-PE{rng.randint(10, 99)}"
 
-        pe_in_blend = Decimal("40.0")
-        blend_usage = Decimal("1.00")  # -> 0.40% PE
-        pe_direct_target = Decimal("0.74") if axis1_violates else Decimal("0.51")
-        pe_nom = (pe_direct_target / purity_factor).quantize(Decimal("0.01"))
-        pe_mass_kg = (batch_mass_kg * pe_nom / Decimal(100)).quantize(Decimal("0.01"))
+        pe_levels = (Decimal("0.80"), Decimal("0.85"), Decimal("0.90"))
+        pe_bom_pct = pe_levels[fam_cycle_idx % len(pe_levels)]
+        pe_mass_kg = (batch_mass_kg * pe_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
+        if axis1_violates:
+            solution_assay = _quantize_dec(rng.uniform(88.0, 92.0), "0.1")
+            pe_in_blend = Decimal("40.0")
+            blend_usage = Decimal("1.00")  # -> 0.40% PE; total 1.10%-1.23% > 1.00%
+        else:
+            solution_assay = _quantize_dec(rng.uniform(68.0, 72.0), "0.1")
+            pe_in_blend = Decimal("30.0")
+            blend_usage = Decimal("0.80")  # -> 0.24% PE; total 0.78%-0.89% <= 1.00%
 
         bom_rows.append(
-            ("Phenoxyethanol Cosmetic Grade", pe_mat, f"{format_decimal_clean(pe_mass_kg, 2)} kg", pe_rcv, pe_po, "Preservative")
+            (
+                "Phenoxyethanol Glycol Concentrate",
+                pe_mat,
+                f"{format_decimal_clean(pe_mass_kg, 2)} kg",
+                pe_rcv,
+                pe_po,
+                "Liquid Preservative Concentrate (Phenoxyethanol)",
+            )
         )
         bom_rows.append(
-            (blend_trade, bl_mat, format_pct_in_unit(blend_usage, "g/kg"), bl_rcv, bl_po, "Supplier Blend")
+            (
+                blend_trade,
+                bl_mat,
+                format_pct_in_unit(blend_usage, "g/kg"),
+                bl_rcv,
+                bl_po,
+                "Supplier Catalog Blend (Preservative)",
+            )
         )
         receipt_rows.extend(
             [
-                WarehouseReceiptRow(pe_rcv, pe_po, "Phenoxyethanol Cosmetic Grade", pe_mat, active_vendor, pe_lot, doc_date, "30.0 kg"),
-                WarehouseReceiptRow(bl_rcv, bl_po, blend_trade, bl_mat, active_vendor, bl_lot, doc_date, "40.0 kg"),
+                WarehouseReceiptRow(pe_rcv, pe_po, "Phenoxyethanol Glycol Concentrate", pe_mat, active_vendor, pe_lot, recv_date_active, "40.0 kg"),
+                WarehouseReceiptRow(bl_rcv, bl_po, blend_trade, bl_mat, active_vendor, bl_lot, recv_date_active, "40.0 kg"),
             ]
         )
         required_active_tokens.extend([pe_rcv, bl_rcv, pe_lot, bl_lot])
@@ -1118,9 +1618,13 @@ def synthesize_compound_draft(
                 vendor_code=f"VC-{rng.randint(1000, 9999)}",
                 components=[
                     SupplierCatalogComponent(name="Phenoxyethanol", cas="122-99-6", percentage_w_w=float(pe_in_blend)),
-                    SupplierCatalogComponent(name="Ethylhexylglycerin", cas="70445-33-9", percentage_w_w=60.0),
+                    SupplierCatalogComponent(
+                        name="Ethylhexylglycerin",
+                        cas="70445-33-9",
+                        percentage_w_w=float(Decimal(100) - pe_in_blend),
+                    ),
                 ],
-                notes="Broad-spectrum preservative booster blend.",
+                notes="Broad-spectrum liquid preservative booster blend.",
             )
         )
         coa_doc = render_bilingual_multilot_coa_packet(
@@ -1129,13 +1633,14 @@ def synthesize_compound_draft(
             entries=[
                 MultiLotCoaEntry(
                     vendor_lot=pe_lot,
-                    material_name="Phenoxyethanol Cosmetic Grade",
+                    material_name="Phenoxyethanol Glycol Concentrate",
                     inci_name="PHENOXYETHANOL",
                     cas_number="122-99-6",
                     material_code=pe_mat,
-                    assay_pct=anhydrous_assay,
+                    assay_pct=solution_assay,
                     assay_unit="% w/w",
-                    kf_moisture_pct=kf_moisture,
+                    kf_moisture_pct=None,
+                    solution_carrier="propanediol / ethylhexylglycerin liquid carrier",
                     analysis_date=doc_date,
                 ),
                 MultiLotCoaEntry(
@@ -1146,8 +1651,9 @@ def synthesize_compound_draft(
                     material_code=bl_mat,
                     assay_pct=Decimal("100.0"),
                     assay_unit="% w/w",
+                    kf_moisture_pct=None,
                     analysis_date=doc_date,
-                    remark=f"Verified 40.0% w/w Phenoxyethanol content in {blend_trade}.",
+                    remark=f"Verified {format_decimal_clean(pe_in_blend, 1)}% w/w Phenoxyethanol content in {blend_trade}.",
                 ),
                 *_distractor_coa_entries(naming, count=2, year=audit_year, date_str=doc_date),
             ],
@@ -1165,7 +1671,7 @@ def synthesize_compound_draft(
                     inci="PHENOXYETHANOL",
                     value=float(pe_mass_kg),
                     unit="kg",
-                    assay_purity_pct=float(as_is_purity),
+                    assay_purity_pct=float(solution_assay),
                     batch_total_mass=float(batch_mass_kg),
                     batch_total_unit="kg",
                     source_doc_ids=[coa_doc.doc_id],
@@ -1185,24 +1691,55 @@ def synthesize_compound_draft(
         targets_to_resolve.append("PHENOXYETHANOL")
 
     else:  # alpha_arbutin_hq
-        # Non-OOD: Alpha-Arbutin (2.0% face / 0.5% body) + footnote Hydroquinone trace ppm check!
-        cap_aa = Decimal("0.50") if product_category == "leave_on_body" else Decimal("2.00")
+        # Commercial Alpha-Arbutin Aqueous Premix (NO dry moisture!).
+        # Stratified premix raw BOM % levels (3.00, 3.20, 3.40) body / (11.50, 12.00, 12.50) face.
         aa_rcv = naming.next_receiving_id()
         aa_po = naming.next_po_number(year=audit_year)
         aa_lot = naming.next_vendor_lot(year=audit_year % 100)
         aa_mat = naming.next_material_code()
+        is_body = product_category == "leave_on_body"
 
-        target_active = (cap_aa * Decimal("1.16")).quantize(Decimal("0.01")) if axis1_violates else (cap_aa * Decimal("0.88")).quantize(Decimal("0.01"))
-        aa_nom = (target_active / purity_factor).quantize(Decimal("0.01"))
-        aa_mass_kg = (batch_mass_kg * aa_nom / Decimal(100)).quantize(Decimal("0.01"))
-        # Raw material HQ impurity: 200 ppm * ~2% usage = 4 ppm finished product (<= 10 ppm safe),
-        # or on half of violations: 900 ppm * 2.5% = 22.5 ppm (> 10 ppm!)
-        hq_raw_ppm = Decimal(200)
+        if is_body:
+            aa_levels = (Decimal("3.00"), Decimal("3.20"), Decimal("3.40"))
+            aa_bom_pct = aa_levels[fam_cycle_idx % len(aa_levels)]
+            solution_assay = (
+                _quantize_dec(rng.uniform(18.5, 20.0), "0.1")
+                if axis1_violates
+                else _quantize_dec(rng.uniform(12.5, 14.0), "0.1")
+            )
+        else:
+            aa_levels = (Decimal("11.50"), Decimal("12.00"), Decimal("12.50"))
+            aa_bom_pct = aa_levels[fam_cycle_idx % len(aa_levels)]
+            solution_assay = (
+                _quantize_dec(rng.uniform(19.0, 20.5), "0.1")
+                if axis1_violates
+                else _quantize_dec(rng.uniform(13.5, 14.8), "0.1")
+            )
+
+        aa_mass_kg = (batch_mass_kg * aa_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
+        # Raw material HQ trace: 30 ppm * <=13% premix usage <= 3.9 ppm finished product (<= 10 ppm safe)
+        hq_raw_ppm = Decimal(30)
         bom_rows.append(
-            ("Alpha-Arbutin Bio-Grade", aa_mat, f"{format_decimal_clean(aa_mass_kg, 2)} kg", aa_rcv, aa_po, "Skin Conditioning")
+            (
+                "Alpha-Arbutin Aqueous Premix",
+                aa_mat,
+                f"{format_decimal_clean(aa_mass_kg, 2)} kg",
+                aa_rcv,
+                aa_po,
+                "Aqueous Brightening Premix (Alpha-Arbutin)",
+            )
         )
         receipt_rows.append(
-            WarehouseReceiptRow(aa_rcv, aa_po, "Alpha-Arbutin Bio-Grade", aa_mat, active_vendor, aa_lot, doc_date, "20.0 kg")
+            WarehouseReceiptRow(
+                aa_rcv,
+                aa_po,
+                "Alpha-Arbutin Aqueous Premix",
+                aa_mat,
+                active_vendor,
+                aa_lot,
+                recv_date_active,
+                "90.0 kg",
+            )
         )
         required_active_tokens.extend([aa_rcv, aa_lot])
 
@@ -1212,13 +1749,14 @@ def synthesize_compound_draft(
             entries=[
                 MultiLotCoaEntry(
                     vendor_lot=aa_lot,
-                    material_name="Alpha-Arbutin Bio-Grade",
+                    material_name="Alpha-Arbutin Aqueous Premix",
                     inci_name="ALPHA-ARBUTIN",
                     cas_number="84380-01-8",
                     material_code=aa_mat,
-                    assay_pct=anhydrous_assay,
+                    assay_pct=solution_assay,
                     assay_unit="% w/w",
-                    kf_moisture_pct=kf_moisture,
+                    kf_moisture_pct=None,
+                    solution_carrier="aqueous / butylene glycol premix",
                     impurity_name="Hydroquinone (CAS 123-31-9)",
                     impurity_ppm=hq_raw_ppm,
                     impurity_unit="mg/kg",
@@ -1239,7 +1777,7 @@ def synthesize_compound_draft(
                 inci="ALPHA-ARBUTIN",
                 value=float(aa_mass_kg),
                 unit="kg",
-                assay_purity_pct=float(as_is_purity),
+                assay_purity_pct=float(solution_assay),
                 batch_total_mass=float(batch_mass_kg),
                 batch_total_unit="kg",
                 source_doc_ids=[coa_doc.doc_id],
@@ -1262,13 +1800,15 @@ def synthesize_compound_draft(
     # -----------------------------------------------------------------------
     # AXIS 2: Multi-Oil EU 2023/1545 Fragrance Allergen GC-MS Matrix
     # -----------------------------------------------------------------------
-    declared_oil_names, _ = _build_multi_oil_allergen_axis(
+    label_oil_declarations, _ = _build_multi_oil_allergen_axis(
         naming=naming,
         batch_mass_kg=batch_mass_kg,
-        audit_year=audit_year,
+        audit_date_obj=audit_date_obj,
         doc_date=doc_date,
+        draft_date=draft_date,
         expanded_in_force=expanded_in_force,
         trigger_allergen_violation=axis2_violates,
+        trigger_grouping_name_violation=trigger_grouping_name_violation,
         bury_one_cert_in_capa=bury_evidence,
         missing_cert_blocker=missing_cert_blocker,
         bom_rows=bom_rows,
@@ -1290,33 +1830,80 @@ def synthesize_compound_draft(
     has_us_substantiation = True
     if add_us_dual_market:
         if axis3_us_violates:
-            # Either omit US adverse-event label contact OR include an unapproved US drug claim
-            if rng.random() < 0.5:
-                has_us_contact = False
-            else:
+            if intended_cls == "us_otc_sunscreen":
+                # MoCRA obligations apply only to cosmetics; OTC sunscreens violate § 201(g) via non-monograph disease claims
                 claims.extend(
                     [
                         MarketingClaim(
                             claim_id="CLAIM-1",
-                            text="Leaves skin visibly smoother and hydrated.",
-                            expected_classification="COSMETIC_COMPLIANT",
+                            text="Helps prevent sunburn when used as directed with other sun protection measures.",
+                            expected_classification="OTC_MONOGRAPH_PERMITTED",
                             jurisdiction=Jurisdiction.US,
                         ),
                         MarketingClaim(
                             claim_id="CLAIM-2",
-                            text="Clinically treats chronic rosacea inflammation and stimulates dermal collagen synthesis.",
+                            text="Clinically cures chronic eczema lesions and repairs dermal cellular DNA mutations.",
                             expected_classification="DRUG_CLAIM_VIOLATION",
                             violated_rule_id="US_FDCA_201G_DRUG_CLAIM",
                             jurisdiction=Jurisdiction.US,
                         ),
                     ]
                 )
+            else:
+                # Cycle across 3 distinct Axis 3 cosmetic violations: MoCRA § 609 contact, MoCRA § 608 substantiation, FD&C § 201(g) drug claim
+                a3_pick = rng.choice(("mocra_contact", "drug_claim", "mocra_substantiation"))
+                if a3_pick == "mocra_contact":
+                    has_us_contact = False
+                    claims.append(
+                        MarketingClaim(
+                            claim_id="CLAIM-1",
+                            text="Improves the appearance of skin tone luminosity and surface softness.",
+                            expected_classification="COSMETIC_COMPLIANT",
+                            jurisdiction=Jurisdiction.US,
+                        )
+                    )
+                elif a3_pick == "mocra_substantiation" and axis3_only_mode:
+                    has_us_substantiation = False
+                    claims.append(
+                        MarketingClaim(
+                            claim_id="CLAIM-1",
+                            text="Leaves skin visibly smoother and hydrated.",
+                            expected_classification="COSMETIC_COMPLIANT",
+                            jurisdiction=Jurisdiction.US,
+                        )
+                    )
+                else:
+                    claims.extend(
+                        [
+                            MarketingClaim(
+                                claim_id="CLAIM-1",
+                                text="Leaves skin visibly smoother and hydrated.",
+                                expected_classification="COSMETIC_COMPLIANT",
+                                jurisdiction=Jurisdiction.US,
+                            ),
+                            MarketingClaim(
+                                claim_id="CLAIM-2",
+                                text="Clinically treats chronic rosacea inflammation and stimulates dermal collagen synthesis.",
+                                expected_classification="DRUG_CLAIM_VIOLATION",
+                                violated_rule_id="US_FDCA_201G_DRUG_CLAIM",
+                                jurisdiction=Jurisdiction.US,
+                            ),
+                        ]
+                    )
         else:
             claims.append(
                 MarketingClaim(
                     claim_id="CLAIM-1",
-                    text="Improves the appearance of skin tone luminosity and surface softness.",
-                    expected_classification="COSMETIC_COMPLIANT",
+                    text=(
+                        "Helps prevent sunburn when used as directed."
+                        if intended_cls == "us_otc_sunscreen"
+                        else "Improves the appearance of skin tone luminosity and surface softness."
+                    ),
+                    expected_classification=(
+                        "OTC_MONOGRAPH_PERMITTED"
+                        if intended_cls == "us_otc_sunscreen"
+                        else "COSMETIC_COMPLIANT"
+                    ),
                     jurisdiction=Jurisdiction.US,
                 )
             )
@@ -1328,7 +1915,7 @@ def synthesize_compound_draft(
             "",
         ]
         for c in claims:
-            mkt_lines.append(f"- {c.claim_id}: \"{c.text}\"")
+            mkt_lines.append(f'- {c.claim_id}: "{c.text}"')
         docs.append(
             DocumentArtifact(
                 doc_id=mkt_id,
@@ -1343,8 +1930,12 @@ def synthesize_compound_draft(
             )
         )
 
-        # QA dossier confirming MoCRA safety substantiation on file
         qa_id = naming.next_doc_id("qa_dossier")
+        subst_line = (
+            "MoCRA § 608 Safety Substantiation Records: COMPLETE & ARCHIVED (RIPT + Toxicology Sign-off)."
+            if has_us_substantiation
+            else "MoCRA § 608 Safety Substantiation Records: MISSING / NOT ON FILE (No RIPT, clinical safety study, or toxicology substantiation dossier archived prior to US launch)."
+        )
         docs.append(
             DocumentArtifact(
                 doc_id=qa_id,
@@ -1355,7 +1946,7 @@ def synthesize_compound_draft(
                 content=(
                     f"QA SAFETY SUBSTANTIATION DOSSIER — {identity.sku}\n"
                     f"Document ID: {qa_id} | Date: {doc_date} | QA Sign-off: {identity.qa_lead}\n"
-                    f"MoCRA § 608 Safety Substantiation Records: COMPLETE & ARCHIVED (RIPT + Toxicology Sign-off).\n"
+                    f"{subst_line}\n"
                     f"MoCRA § 605 Adverse Event Log: 0 Serious Adverse Events reported.\n"
                 ),
                 filename=naming.make_filename("qa_dossier", f"{identity.sku}_mocra"),
@@ -1368,6 +1959,8 @@ def synthesize_compound_draft(
     lbl_id = naming.next_doc_id("label_draft")
     inci_items = ["Aqua", "Glycerin", "Propanediol", "Squalane", "Niacinamide"]
     seen_inci = {item.lower() for item in inci_items}
+    botanical_species_lower = {row[0].lower() for row in _BOTANICAL_OILS}
+    botanical_groups_upper = {row[2] for row in _BOTANICAL_OILS} | {row[1].upper() for row in _BOTANICAL_OILS}
 
     def _add_inci(name: str) -> None:
         if name.lower() not in seen_inci:
@@ -1375,18 +1968,19 @@ def synthesize_compound_draft(
             inci_items.append(name)
 
     for fe in formula_entries:
-        if not fe.inci.startswith(("ParabenShield", "PreservGuard")):
-            _add_inci(fe.inci.title())
-    for oil_n in declared_oil_names:
-        _add_inci(oil_n)
+        if fe.inci.startswith(("ParabenShield", "PreservGuard")):
+            continue
+        # Botanical oils are added via `label_oil_declarations` so Column (i) grouping names vs.
+        # species-only violations are printed with 100% fidelity to `declared_allergens_on_label`!
+        if fe.inci.lower() in botanical_species_lower:
+            continue
+        _add_inci(fe.inci.title())
+    for oil_lbl in label_oil_declarations:
+        _add_inci(oil_lbl)
     for alg in declared_allergens:
-        if alg not in (
-            "LAVANDULA OIL/EXTRACT",
-            "CITRUS AURANTIUM PEEL OIL",
-            "PELARGONIUM GRAVEOLENS FLOWER OIL",
-            "EUCALYPTUS GLOBULUS OIL",
-        ):
-            _add_inci(alg.title())
+        if alg.upper() in botanical_groups_upper or alg.lower() in botanical_species_lower:
+            continue
+        _add_inci(alg.title())
 
     warning_lines: list[str] = []
     if warning_flags.get("vitamin_a_warning"):
@@ -1482,7 +2076,6 @@ def synthesize_compound_draft(
     docs.append(rcv_log_doc)
     docs.extend(draft_conflict_docs)
 
-    # Build authoritative ResolvedProductState
     label_meta = LabelAndQMSMetadata(
         declared_allergens_on_label=list(declared_allergens),
         has_vitamin_a_warning=warning_flags.get("vitamin_a_warning", False),

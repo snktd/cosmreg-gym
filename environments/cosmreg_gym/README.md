@@ -4,7 +4,7 @@ Deterministic multi-turn cosmetics regulatory compliance RL environment targetin
 
 ## What Agents Do
 
-Each episode drops the agent into an isolated, lot-indexed Quality Management System (QMS) repository containing 25–105 messy technical files (BOMs, multi-lot bilingual EN/FR/DE Certificates of Analysis with Karl Fischer moisture footnotes, GC-MS fragrance allergen certificates covering 45 of 81 Reg (EU) 2023/1545 entries, warehouse receiving ledgers, label artwork proofs, signed vs. unsigned drafts, and distractor records with symmetric naming).
+Each episode drops the agent into an isolated, lot-indexed Quality Management System (QMS) repository containing 25–105 messy technical files (BOMs, multi-lot bilingual EN/FR/DE Certificates of Analysis with IU/g retinoid oil concentrate potency and commercial aqueous/glycol active solutions, GC-MS fragrance allergen certificates covering 45 of 81 Reg (EU) 2023/1545 entries with mandatory Column (i) grouping names, warehouse receiving ledgers, label artwork proofs, signed vs. unsigned drafts, and distractor records with symmetric naming).
 
 Agents use 6 unified MCP tools to gather lot-specific evidence across 1-hop or 2-hop indirection (`RCV-*/PO-* → Receiving Ledger → VL-* → COA/GC-MS`), compute active concentrations across multi-component blends and mixed units (`% w/w`, `ppm`, `mg/kg`, `g/kg`, `mg/100g`), look up verbatim statutory rules (`regulation_mode="raw_statute"`), and submit a structured compliance audit verdict (`COMPLIANT`, `NON_COMPLIANT`, or `INSUFFICIENT_EVIDENCE`):
 

@@ -4,9 +4,9 @@ rules:
     jurisdiction: US
     regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
     title: Unapproved UV filter active not listed in FDA OTC Monograph M020
-    source_citation: "FDA OTC Monograph M020 § M020.10 (Final Administrative Order OTC000006, pre-2026 baseline)"
+    source_citation: "FDA OTC Monograph M020 § M020.10 (Final Administrative Orders OTC000006 & OTC000039)"
     audit_status: VERIFIED_PRIMARY_TEXT
-    audit_notes: "Sunscreen UV filters not listed in § M020.10 (such as EU-approved Ethylhexyl Triazone / Uvinul T 150) cannot be marketed in US OTC sunscreens without an NDA/OMOR approval. Pre-2026 baseline anchored prior to Aug 2026 amendments."
+    audit_notes: "Verified against FDA published OTCMonograph_M020-SunscreenDrugProductsforOTCHumanUse.pdf (Final Administrative Order OTC000006 posted 24 Sept 2021; amended by OTC000039 effective 9 August 2026 adding (c) Bemotrizinol up to 6 percent and relettering (d)-(q); Final Administrative Order OTC000008-1 removing PABA and Trolamine salicylate takes effect 11 September 2027). Unlisted UV filters (such as Ethylhexyl Triazone) are not GRASE under M020."
     severity: critical
     rule_type: otc_allowed_list
     expected_target_format: "Canonical INCI name of unapproved UV active (e.g., ETHYLHEXYL TRIAZONE)"
@@ -21,19 +21,20 @@ rules:
       - "TITANIUM DIOXIDE"
     summary_for_open_book: "US FDA OTC M020 § M020.10: only monograph-listed UV filters are permitted in US sunscreens (Ethylhexyl Triazone is NOT approved in the US)."
     raw_entry_number: "OTC Monograph M020 § M020.10"
-    raw_chemical_identification: "Monograph-listed sunscreen active ingredients: Avobenzone (Butyl Methoxydibenzoylmethane), Octinoxate (Ethylhexyl Methoxycinnamate), Homosalate, Octisalate (Ethylhexyl Salicylate), Octocrylene, Oxybenzone (Benzophenone-3), Zinc Oxide, Titanium Dioxide (and other § M020.10-listed actives)"
-    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
-    raw_max_concentration: "See individual § M020.10 active concentration limits"
-    raw_conditions_and_warnings: "The active ingredient of the product consists of any of the ingredients listed in § M020.10 within the established concentration limits when used in accordance with § M020.20 (Final Administrative Order OTC000006, pre-2026 baseline). Unlisted UV filters are not generally recognized as safe and effective (GRASE) under M020."
-    raw_effective_dates: ""
+    raw_chemical_identification: "Prior to August 9, 2026 (OTC000006): (a) Aminobenzoic acid (PABA) up to 15 percent. (b) Avobenzone up to 3 percent. (c) Cinoxate up to 3 percent. (d) Dioxybenzone up to 3 percent. (e) Ensulizole up to 4 percent. (f) Homosalate up to 15 percent. (g) Meradimate up to 5 percent. (h) Octinoxate up to 7.5 percent. (i) Octisalate up to 5 percent. (j) Octocrylene up to 10 percent. (k) Oxybenzone up to 6 percent. (l) Padimate O up to 8 percent. (m) Sulisobenzone up to 10 percent. (n) Titanium dioxide up to 25 percent. (o) Trolamine salicylate up to 12 percent. (p) Zinc oxide up to 25 percent. Effective August 9, 2026 (OTC000039, cumulative with OTC000006): (a) Aminobenzoic acid (PABA) up to 15 percent. (b) Avobenzone up to 3 percent. (c) Bemotrizinol up to 6 percent. (d) Cinoxate up to 3 percent. (e) Dioxybenzone up to 3 percent. (f) Ensulizole up to 4 percent. (g) Homosalate up to 15 percent. (h) Meradimate up to 5 percent. (i) Octinoxate up to 7.5 percent. (j) Octisalate up to 5 percent. (k) Octocrylene up to 10 percent. (l) Oxybenzone up to 6 percent. (m) Padimate O up to 8 percent. (n) Sulisobenzone up to 10 percent. (o) Titanium dioxide up to 25 percent. (p) Trolamine salicylate up to 12 percent. (q) Zinc oxide up to 25 percent."
+    raw_product_type_body_parts: "Sunscreen drug products for over-the-counter human use"
+    raw_max_concentration: "Within the concentration specified for each ingredient in § M020.10"
+    raw_conditions_and_warnings: "The active ingredient of the product consists of any of the following, within the concentration specified for each ingredient, and the finished product provides a minimum sun protection factor (SPF) value of not less than 2 as measured by the testing procedures established in § M020.80."
+    raw_effective_dates: "OTC000006 posted September 24, 2021; OTC000039 effective August 9, 2026 (adding § M020.10(c) Bemotrizinol up to 6 percent); OTC000008-1 effective September 11, 2027 (removing Aminobenzoic acid (PABA) and Trolamine salicylate)."
+    editorial_notes: "Sunscreen UV filters not listed in § M020.10 (e.g., EU-approved Ethylhexyl Triazone / Uvinul T 150) cannot be marketed in US OTC sunscreens without NDA/OMOR approval."
 
   - rule_id: US_FDA_M020_AVOBENZONE
     jurisdiction: US
     regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
     title: Avobenzone (Butyl Methoxydibenzoylmethane) maximum concentration (3.0%)
-    source_citation: "FDA OTC Monograph M020 § M020.10 (Avobenzone up to 3 percent)"
+    source_citation: "FDA OTC Monograph M020 § M020.10(b) (Avobenzone up to 3 percent)"
     audit_status: VERIFIED_PRIMARY_TEXT
-    audit_notes: "Avobenzone / Butyl Methoxydibenzoylmethane maximum concentration is 3.0% w/w under US OTC Monograph M020 (stricter than EU 5.0%)."
+    audit_notes: "Avobenzone / Butyl Methoxydibenzoylmethane maximum concentration is 3.0% w/w under § M020.10(b) in both OTC000006 and OTC000039."
     severity: critical
     rule_type: otc_active_range
     expected_target_format: "BUTYL METHOXYDIBENZOYLMETHANE"
@@ -41,20 +42,21 @@ rules:
     cas_numbers: ["70356-09-1"]
     max_pct: 3.0
     summary_for_open_book: "US FDA OTC M020 Avobenzone: max 3.0% w/w."
-    raw_entry_number: "OTC Monograph M020 § M020.10(b)"
-    raw_chemical_identification: "Avobenzone (INCI: Butyl Methoxydibenzoylmethane); CAS 70356-09-1"
-    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_entry_number: "OTC Monograph M020 § M020.10(b) (OTC000006 & OTC000039)"
+    raw_chemical_identification: "(b) Avobenzone (INCI: Butyl Methoxydibenzoylmethane); CAS 70356-09-1"
+    raw_product_type_body_parts: "Sunscreen drug products for over-the-counter human use"
     raw_max_concentration: "Up to 3 percent"
-    raw_conditions_and_warnings: "Subject to combination restrictions in § M020.20(a)(2)."
-    raw_effective_dates: ""
+    raw_conditions_and_warnings: "Subject to permitted combinations of active ingredients in § M020.20."
+    raw_effective_dates: "OTC000006 posted September 24, 2021; OTC000039 effective August 9, 2026."
+    editorial_notes: "Stricter than EU Annex VI Entry 8 (5.0%)."
 
   - rule_id: US_FDA_M020_OCTINOXATE
     jurisdiction: US
     regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
     title: Octinoxate (Ethylhexyl Methoxycinnamate) maximum concentration (7.5%)
-    source_citation: "FDA OTC Monograph M020 § M020.10 (Octinoxate up to 7.5 percent)"
+    source_citation: "FDA OTC Monograph M020 § M020.10(h) [OTC000006] / § M020.10(i) [OTC000039] (Octinoxate up to 7.5 percent)"
     audit_status: VERIFIED_PRIMARY_TEXT
-    audit_notes: "Octinoxate / Ethylhexyl Methoxycinnamate maximum concentration is 7.5% w/w under US OTC Monograph M020 (stricter than EU 10.0%)."
+    audit_notes: "Octinoxate / Ethylhexyl Methoxycinnamate maximum concentration is 7.5% w/w under § M020.10(h) prior to 2026-08-09 (OTC000006) and § M020.10(i) effective 2026-08-09 (OTC000039)."
     severity: critical
     rule_type: otc_active_range
     expected_target_format: "ETHYLHEXYL METHOXYCINNAMATE"
@@ -62,20 +64,21 @@ rules:
     cas_numbers: ["5466-77-3"]
     max_pct: 7.5
     summary_for_open_book: "US FDA OTC M020 Octinoxate: max 7.5% w/w."
-    raw_entry_number: "OTC Monograph M020 § M020.10(i)"
+    raw_entry_number: "OTC Monograph M020 § M020.10(h) (prior to 2026-08-09, OTC000006) / § M020.10(i) (effective 2026-08-09, OTC000039)"
     raw_chemical_identification: "Octinoxate (INCI: Ethylhexyl Methoxycinnamate); CAS 5466-77-3"
-    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_product_type_body_parts: "Sunscreen drug products for over-the-counter human use"
     raw_max_concentration: "Up to 7.5 percent"
-    raw_conditions_and_warnings: "Permitted sunscreen active ingredient under Final Administrative Order OTC000006."
-    raw_effective_dates: ""
+    raw_conditions_and_warnings: "Subject to permitted combinations of active ingredients in § M020.20."
+    raw_effective_dates: "OTC000006 posted September 24, 2021; OTC000039 effective August 9, 2026."
+    editorial_notes: "Stricter than EU Annex VI Entry 12 (10.0%)."
 
   - rule_id: US_FDA_M020_HOMOSALATE
     jurisdiction: US
     regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
     title: Homosalate maximum concentration (15.0%)
-    source_citation: "FDA OTC Monograph M020 § M020.10 (Homosalate up to 15 percent)"
+    source_citation: "FDA OTC Monograph M020 § M020.10(f) [OTC000006] / § M020.10(g) [OTC000039] (Homosalate up to 15 percent)"
     audit_status: VERIFIED_PRIMARY_TEXT
-    audit_notes: "Homosalate maximum concentration is 15.0% w/w across face and body sunscreens under US OTC Monograph M020."
+    audit_notes: "Homosalate maximum concentration is 15.0% w/w under § M020.10(f) prior to 2026-08-09 (OTC000006) and § M020.10(g) effective 2026-08-09 (OTC000039)."
     severity: critical
     rule_type: otc_active_range
     expected_target_format: "HOMOSALATE"
@@ -83,20 +86,21 @@ rules:
     cas_numbers: ["118-56-9"]
     max_pct: 15.0
     summary_for_open_book: "US FDA OTC M020 Homosalate: max 15.0% w/w."
-    raw_entry_number: "OTC Monograph M020 § M020.10(f)"
+    raw_entry_number: "OTC Monograph M020 § M020.10(f) (prior to 2026-08-09, OTC000006) / § M020.10(g) (effective 2026-08-09, OTC000039)"
     raw_chemical_identification: "Homosalate; CAS 118-56-9"
-    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_product_type_body_parts: "Sunscreen drug products for over-the-counter human use"
     raw_max_concentration: "Up to 15 percent"
-    raw_conditions_and_warnings: "Permitted sunscreen active ingredient under Final Administrative Order OTC000006."
-    raw_effective_dates: ""
+    raw_conditions_and_warnings: "Subject to permitted combinations of active ingredients in § M020.20."
+    raw_effective_dates: "OTC000006 posted September 24, 2021; OTC000039 effective August 9, 2026."
+    editorial_notes: ""
 
   - rule_id: US_FDA_M020_OCTOCRYLENE
     jurisdiction: US
     regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
     title: Octocrylene maximum concentration (10.0%)
-    source_citation: "FDA OTC Monograph M020 § M020.10 (Octocrylene up to 10 percent)"
+    source_citation: "FDA OTC Monograph M020 § M020.10(j) [OTC000006] / § M020.10(k) [OTC000039] (Octocrylene up to 10 percent)"
     audit_status: VERIFIED_PRIMARY_TEXT
-    audit_notes: "Octocrylene maximum concentration is 10.0% w/w under US OTC Monograph M020."
+    audit_notes: "Octocrylene maximum concentration is 10.0% w/w under § M020.10(j) prior to 2026-08-09 (OTC000006) and § M020.10(k) effective 2026-08-09 (OTC000039)."
     severity: critical
     rule_type: otc_active_range
     expected_target_format: "OCTOCRYLENE"
@@ -104,20 +108,21 @@ rules:
     cas_numbers: ["6197-30-4"]
     max_pct: 10.0
     summary_for_open_book: "US FDA OTC M020 Octocrylene: max 10.0% w/w."
-    raw_entry_number: "OTC Monograph M020 § M020.10(k)"
+    raw_entry_number: "OTC Monograph M020 § M020.10(j) (prior to 2026-08-09, OTC000006) / § M020.10(k) (effective 2026-08-09, OTC000039)"
     raw_chemical_identification: "Octocrylene; CAS 6197-30-4"
-    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_product_type_body_parts: "Sunscreen drug products for over-the-counter human use"
     raw_max_concentration: "Up to 10 percent"
-    raw_conditions_and_warnings: "Permitted sunscreen active ingredient under Final Administrative Order OTC000006."
-    raw_effective_dates: ""
+    raw_conditions_and_warnings: "Subject to permitted combinations of active ingredients in § M020.20."
+    raw_effective_dates: "OTC000006 posted September 24, 2021; OTC000039 effective August 9, 2026."
+    editorial_notes: ""
 
   - rule_id: US_FDA_M020_OXYBENZONE
     jurisdiction: US
     regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
     title: Oxybenzone (Benzophenone-3) maximum concentration (6.0%)
-    source_citation: "FDA OTC Monograph M020 § M020.10 (Oxybenzone up to 6 percent)"
+    source_citation: "FDA OTC Monograph M020 § M020.10(k) [OTC000006] / § M020.10(l) [OTC000039] (Oxybenzone up to 6 percent)"
     audit_status: VERIFIED_PRIMARY_TEXT
-    audit_notes: "Oxybenzone / Benzophenone-3 maximum concentration is 6.0% w/w under US OTC Monograph M020."
+    audit_notes: "Oxybenzone / Benzophenone-3 maximum concentration is 6.0% w/w under § M020.10(k) prior to 2026-08-09 (OTC000006) and § M020.10(l) effective 2026-08-09 (OTC000039)."
     severity: critical
     rule_type: otc_active_range
     expected_target_format: "BENZOPHENONE-3"
@@ -125,20 +130,21 @@ rules:
     cas_numbers: ["131-57-7"]
     max_pct: 6.0
     summary_for_open_book: "US FDA OTC M020 Oxybenzone: max 6.0% w/w."
-    raw_entry_number: "OTC Monograph M020 § M020.10(l)"
+    raw_entry_number: "OTC Monograph M020 § M020.10(k) (prior to 2026-08-09, OTC000006) / § M020.10(l) (effective 2026-08-09, OTC000039)"
     raw_chemical_identification: "Oxybenzone (INCI: Benzophenone-3); CAS 131-57-7"
-    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_product_type_body_parts: "Sunscreen drug products for over-the-counter human use"
     raw_max_concentration: "Up to 6 percent"
-    raw_conditions_and_warnings: "Permitted sunscreen active ingredient under Final Administrative Order OTC000006."
-    raw_effective_dates: ""
+    raw_conditions_and_warnings: "Subject to permitted combinations of active ingredients in § M020.20."
+    raw_effective_dates: "OTC000006 posted September 24, 2021; OTC000039 effective August 9, 2026."
+    editorial_notes: ""
 
   - rule_id: US_FDA_M020_ZNO
     jurisdiction: US
     regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
     title: Zinc Oxide maximum concentration (25.0%)
-    source_citation: "FDA OTC Monograph M020 § M020.10 (Zinc oxide up to 25 percent)"
+    source_citation: "FDA OTC Monograph M020 § M020.10(p) [OTC000006] / § M020.10(q) [OTC000039] (Zinc oxide up to 25 percent)"
     audit_status: VERIFIED_PRIMARY_TEXT
-    audit_notes: "Zinc oxide maximum concentration is 25.0% w/w under US OTC Monograph M020."
+    audit_notes: "Zinc oxide maximum concentration is 25.0% w/w under § M020.10(p) prior to 2026-08-09 (OTC000006) and § M020.10(q) effective 2026-08-09 (OTC000039)."
     severity: critical
     rule_type: otc_active_range
     expected_target_format: "ZINC OXIDE"
@@ -146,20 +152,21 @@ rules:
     cas_numbers: ["1314-13-2"]
     max_pct: 25.0
     summary_for_open_book: "US FDA OTC M020 Zinc Oxide: max 25.0% w/w."
-    raw_entry_number: "OTC Monograph M020 § M020.10(p)"
+    raw_entry_number: "OTC Monograph M020 § M020.10(p) (prior to 2026-08-09, OTC000006) / § M020.10(q) (effective 2026-08-09, OTC000039)"
     raw_chemical_identification: "Zinc oxide; CAS 1314-13-2"
-    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_product_type_body_parts: "Sunscreen drug products for over-the-counter human use"
     raw_max_concentration: "Up to 25 percent"
-    raw_conditions_and_warnings: "Subject to combination restrictions in § M020.20(a)(2)."
-    raw_effective_dates: ""
+    raw_conditions_and_warnings: "Subject to permitted combinations of active ingredients in § M020.20."
+    raw_effective_dates: "OTC000006 posted September 24, 2021; OTC000039 effective August 9, 2026."
+    editorial_notes: ""
 
   - rule_id: US_FDA_M020_TIO2
     jurisdiction: US
     regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
     title: Titanium Dioxide maximum concentration (25.0%)
-    source_citation: "FDA OTC Monograph M020 § M020.10 (Titanium dioxide up to 25 percent)"
+    source_citation: "FDA OTC Monograph M020 § M020.10(n) [OTC000006] / § M020.10(o) [OTC000039] (Titanium dioxide up to 25 percent)"
     audit_status: VERIFIED_PRIMARY_TEXT
-    audit_notes: "Titanium dioxide maximum concentration is 25.0% w/w under US OTC Monograph M020."
+    audit_notes: "Titanium dioxide maximum concentration is 25.0% w/w under § M020.10(n) prior to 2026-08-09 (OTC000006) and § M020.10(o) effective 2026-08-09 (OTC000039)."
     severity: critical
     rule_type: otc_active_range
     expected_target_format: "TITANIUM DIOXIDE"
@@ -167,20 +174,21 @@ rules:
     cas_numbers: ["13463-67-7"]
     max_pct: 25.0
     summary_for_open_book: "US FDA OTC M020 Titanium Dioxide: max 25.0% w/w."
-    raw_entry_number: "OTC Monograph M020 § M020.10(o)"
+    raw_entry_number: "OTC Monograph M020 § M020.10(n) (prior to 2026-08-09, OTC000006) / § M020.10(o) (effective 2026-08-09, OTC000039)"
     raw_chemical_identification: "Titanium dioxide; CAS 13463-67-7"
-    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
+    raw_product_type_body_parts: "Sunscreen drug products for over-the-counter human use"
     raw_max_concentration: "Up to 25 percent"
-    raw_conditions_and_warnings: "Subject to combination restrictions in § M020.20(a)(2)."
-    raw_effective_dates: ""
+    raw_conditions_and_warnings: "Subject to permitted combinations of active ingredients in § M020.20."
+    raw_effective_dates: "OTC000006 posted September 24, 2021; OTC000039 effective August 9, 2026."
+    editorial_notes: ""
 
   - rule_id: US_FDA_M020_COMBO
     jurisdiction: US
     regulation_group: US FDA OTC Monograph M020 (Sunscreen Drug Products)
     title: Disallowed OTC Sunscreen active combinations (§ M020.20)
-    source_citation: "FDA OTC Monograph M020 § M020.20(a)(2) (Final Administrative Order OTC000006)"
+    source_citation: "FDA OTC Monograph M020 § M020.20 (Final Administrative Orders OTC000006 & OTC000039)"
     audit_status: VERIFIED_PRIMARY_TEXT
-    audit_notes: "Confirmed under § M020.20(a)(2): Avobenzone may NOT be combined with Titanium Dioxide or Zinc Oxide (nor Ensulizole, Meradimate, or Padimate O)."
+    audit_notes: "Verified verbatim against published FDA OTCMonograph_M020 PDF (OTC000006 prior to 2026-08-09 and OTC000039 effective 2026-08-09). Under § M020.20(a)(2) in both orders, Avobenzone (§ M020.10(b)) may be combined only with Cinoxate, Dioxybenzone, Homosalate, Octinoxate, Octisalate, Octocrylene, Oxybenzone, Sulisobenzone, and Trolamine salicylate (and under OTC000039 § M020.20(a)(3) with Bemotrizinol); Titanium dioxide and Zinc oxide are omitted from § M020.20(a)(2)."
     severity: critical
     rule_type: otc_disallowed_combination
     expected_target_format: "Alphabetically sorted active pair joined by ' + ' (e.g., BUTYL METHOXYDIBENZOYLMETHANE + TITANIUM DIOXIDE)"
@@ -189,9 +197,10 @@ rules:
       - ["BUTYL METHOXYDIBENZOYLMETHANE", "TITANIUM DIOXIDE"]
       - ["BUTYL METHOXYDIBENZOYLMETHANE", "ZINC OXIDE"]
     summary_for_open_book: "US FDA OTC M020 § M020.20: Avobenzone cannot be combined with Titanium Dioxide or Zinc Oxide."
-    raw_entry_number: "OTC Monograph M020 § M020.20(a)(2)"
-    raw_chemical_identification: "Avobenzone (Butyl Methoxydibenzoylmethane, CAS 70356-09-1); Titanium dioxide (CAS 13463-67-7); Zinc oxide (CAS 1314-13-2)"
-    raw_product_type_body_parts: "Sunscreen drug products for OTC human use"
-    raw_max_concentration: "N/A (active combination restriction)"
-    raw_conditions_and_warnings: "§ M020.20(a)(2): Avobenzone identified in § M020.10(b) may be combined with one or more of the sunscreen active ingredients identified in § M020.10(c), (e), (f), (i), (j), (k), (l), or (n) (Cinoxate, Dioxybenzone, Homosalate, Octinoxate, Octisalate, Octocrylene, Oxybenzone, Sulisobenzone). Combinations of Avobenzone with Ensulizole, Meradimate, Padimate O, Titanium Dioxide, or Zinc Oxide are not permitted under § M020.20(a)(2)."
-    raw_effective_dates: ""
+    raw_entry_number: "OTC Monograph M020 § M020.20(a)(1), (a)(2) & (a)(3)"
+    raw_chemical_identification: "Prior to August 9, 2026 (OTC000006) § M020.10: (a) Aminobenzoic acid (PABA) up to 15 percent; (b) Avobenzone up to 3 percent; (c) Cinoxate up to 3 percent; (d) Dioxybenzone up to 3 percent; (e) Ensulizole up to 4 percent; (f) Homosalate up to 15 percent; (g) Meradimate up to 5 percent; (h) Octinoxate up to 7.5 percent; (i) Octisalate up to 5 percent; (j) Octocrylene up to 10 percent; (k) Oxybenzone up to 6 percent; (l) Padimate O up to 8 percent; (m) Sulisobenzone up to 10 percent; (n) Titanium dioxide up to 25 percent; (o) Trolamine salicylate up to 12 percent; (p) Zinc oxide up to 25 percent. Effective August 9, 2026 (OTC000039) § M020.10: (a) Aminobenzoic acid (PABA) up to 15 percent; (b) Avobenzone up to 3 percent; (c) Bemotrizinol up to 6 percent; (d) Cinoxate up to 3 percent; (e) Dioxybenzone up to 3 percent; (f) Ensulizole up to 4 percent; (g) Homosalate up to 15 percent; (h) Meradimate up to 5 percent; (i) Octinoxate up to 7.5 percent; (j) Octisalate up to 5 percent; (k) Octocrylene up to 10 percent; (l) Oxybenzone up to 6 percent; (m) Padimate O up to 8 percent; (n) Sulisobenzone up to 10 percent; (o) Titanium dioxide up to 25 percent; (p) Trolamine salicylate up to 12 percent; (q) Zinc oxide up to 25 percent."
+    raw_product_type_body_parts: "Sunscreen drug products for over-the-counter human use"
+    raw_max_concentration: "Each active ingredient must be within its § M020.10 concentration and sufficient to contribute a minimum SPF of not less than 2; finished product minimum SPF not less than number of sunscreen active ingredients multiplied by 2."
+    raw_conditions_and_warnings: "Prior to August 9, 2026 (OTC000006): § M020.20(a)(1) Two or more sunscreen active ingredients identified in §§ M020.10(a), (c), (d), (e), (f), and (g) through (p) may be combined with each other in a single product when used in the concentrations established for each ingredient in § M020.10. § M020.20(a)(2) Two or more sunscreen active ingredients identified in §§ M020.10(b), (c), (d), (f), (h) through (k), (m), and (o) may be combined with each other in a single product when used in the concentrations established for each ingredient in § M020.10. Effective August 9, 2026 (OTC000039, cumulative with OTC000006): § M020.20(a)(1) Two or more sunscreen active ingredients identified in §§ M020.10(a), (d), (e), (f), and (g) through (q) may be combined with each other in a single product when used in the concentrations established for each ingredient in § M020.10. § M020.20(a)(2) Two or more sunscreen active ingredients identified in §§ M020.10(b), (d), (e), (g), (i) through (l), (n), and (p) may be combined with each other in a single product when used in the concentrations established for each ingredient in § M020.10. § M020.20(a)(3) The sunscreen active ingredient identified in § M020.10(c) may be combined with any one active ingredient identified in §§ M020.10(b), (d) through (o), and (q) in a single product when used in the concentrations established for each ingredient in § M020.10. The sunscreen active ingredient identified in § M020.10(c) may be combined with one or more active ingredients identified in §§ M020.10(b), (d), (e), (g), (i) through (l), and (n) in a single product when used in the concentrations established for each ingredient in § M020.10. The sunscreen active ingredient identified in § M020.10(c) may be combined with one or more active ingredients identified in §§ M020.10(d), (e), (f), (g) through (o), and (q) when used in the concentrations established for each ingredient in § M020.10."
+    raw_effective_dates: "OTC000006 posted September 24, 2021; OTC000039 effective August 9, 2026; OTC000008-1 effective September 11, 2027 (removing Aminobenzoic acid (PABA) and Trolamine salicylate)."
+    editorial_notes: "Avobenzone (§ M020.10(b)) cannot be combined with Titanium Dioxide or Zinc Oxide under § M020.20(a)(2) in either OTC000006 or OTC000039."

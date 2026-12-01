@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
-from cosmreg.canonical import canonicalize_target
+from cosmreg.canonical import canonicalize_label_allergen_declaration, canonicalize_target
 from cosmreg.rules.loader import RuleStore, load_rule_store
 from cosmreg.schemas import (
     BlendSubComponent,
@@ -28,6 +28,7 @@ from cosmreg.units import (
     convert_benzoate_to_acid_equivalent,
     convert_paraben_to_acid_equivalent,
     convert_to_retinol_equivalent,
+    iu_per_g_to_retinol_equivalent_pct,
     to_decimal,
     to_percent_w_w,
     to_ppm,
@@ -107,6 +108,9 @@ class RuleEngine:
         ingredient_docs: dict[str, set[str]],
         uv_actives: set[str],
         acne_actives: set[str],
+        iu_backed_pct: dict[str, Decimal],
+        re_from_iu_acc: list[Decimal],
+        re_iu_docs: set[str],
     ) -> None:
         for comp in components:
             contrib = compute_blend_contribution_pct(parent_pct, comp.value, comp.unit)
@@ -123,11 +127,20 @@ class RuleEngine:
                     ingredient_docs=ingredient_docs,
                     uv_actives=uv_actives,
                     acne_actives=acne_actives,
+                    iu_backed_pct=iu_backed_pct,
+                    re_from_iu_acc=re_from_iu_acc,
+                    re_iu_docs=re_iu_docs,
                 )
             else:
                 canon = canonicalize_target(comp.inci)
                 ingredient_pct[canon] += contrib
                 ingredient_docs[canon].update(source_doc_ids)
+                if comp.iu_per_g is not None:
+                    iu_backed_pct[canon] += contrib
+                    re_from_iu_acc[0] += iu_per_g_to_retinol_equivalent_pct(
+                        contrib, comp.iu_per_g
+                    )
+                    re_iu_docs.update(source_doc_ids)
                 if is_uv_active:
                     uv_actives.add(canon)
                 if is_otc_acne_active:
@@ -141,6 +154,9 @@ class RuleEngine:
         impurity_docs: dict[str, set[str]] = defaultdict(set)
         uv_actives: set[str] = set()
         acne_actives: set[str] = set()
+        iu_backed_pct: dict[str, Decimal] = defaultdict(lambda: Decimal(0))
+        re_from_iu_acc: list[Decimal] = [Decimal(0)]
+        re_iu_docs: set[str] = set()
 
         # 1. Resolve formula entries & expand nested blends with exact Decimal arithmetic
         for entry in state.formula:
@@ -156,11 +172,20 @@ class RuleEngine:
                     ingredient_docs=ingredient_docs,
                     uv_actives=uv_actives,
                     acne_actives=acne_actives,
+                    iu_backed_pct=iu_backed_pct,
+                    re_from_iu_acc=re_from_iu_acc,
+                    re_iu_docs=re_iu_docs,
                 )
             else:
                 canon = canonicalize_target(entry.inci)
                 ingredient_pct[canon] += base_pct
                 ingredient_docs[canon].update(entry.source_doc_ids)
+                if entry.iu_per_g is not None:
+                    iu_backed_pct[canon] += base_pct
+                    re_from_iu_acc[0] += iu_per_g_to_retinol_equivalent_pct(
+                        base_pct, entry.iu_per_g
+                    )
+                    re_iu_docs.update(entry.source_doc_ids)
                 if entry.is_uv_active:
                     uv_actives.add(canon)
                 if entry.is_otc_acne_active:
@@ -192,14 +217,16 @@ class RuleEngine:
             impurity_docs[canon].update(imp.source_doc_ids)
 
         # 3. Compute Retinol Equivalents & Paraben Acid Equivalents
-        re_total = Decimal(0)
+        re_total = re_from_iu_acc[0]
         raw_retinoid_sum = Decimal(0)
-        re_docs: set[str] = set()
+        re_docs: set[str] = set(re_iu_docs)
         for retinoid in ("RETINOL", "RETINYL ACETATE", "RETINYL PALMITATE"):
-            if ingredient_pct.get(retinoid, Decimal(0)) > 0:
-                pct = ingredient_pct[retinoid]
-                raw_retinoid_sum += pct
-                re_total += convert_to_retinol_equivalent(retinoid, pct)
+            total_pct = ingredient_pct.get(retinoid, Decimal(0))
+            if total_pct > 0:
+                raw_retinoid_sum += total_pct
+                non_iu_pct = total_pct - iu_backed_pct.get(retinoid, Decimal(0))
+                if non_iu_pct > 0:
+                    re_total += convert_to_retinol_equivalent(retinoid, non_iu_pct)
                 re_docs.update(ingredient_docs[retinoid])
 
         paraben_acid_eq = Decimal(0)
@@ -560,7 +587,8 @@ class RuleEngine:
             if threshold is None:
                 return out
             declared = {
-                canonicalize_target(a) for a in state.label_and_qms.declared_allergens_on_label
+                canonicalize_label_allergen_declaration(a)
+                for a in state.label_and_qms.declared_allergens_on_label
             }
             expanded_set = {canonicalize_target(t) for t in rule.expanded_target_inci}
             expanded_in_force = True

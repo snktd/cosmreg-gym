@@ -386,3 +386,30 @@ def canonicalize_target(
             return " + ".join(canonical_parts)
 
     return _clean_single_token(raw, alias_map)
+
+
+_SLASH_SPACING_RE = re.compile(r"\s*/\s*")
+
+
+def canonicalize_label_allergen_declaration(raw: str) -> str:
+    """Normalize an INCI allergen declaration printed on a product label (EU Annex III Column i).
+
+    Unlike :func:`canonicalize_target` (which rolls up BOM/GC-MS source identities such as
+    ``Lavandula Angustifolia Oil`` or ``Alpha-Pinene`` into their parent Annex III group),
+    this function strictly preserves the declared label string while normalizing case,
+    repeated whitespace, punctuation, and slash spacing (e.g., ``Lavandula Oil/ Extract``
+    and ``Lavandula Oil / Extract`` both normalize to ``LAVANDULA OIL/EXTRACT``).
+
+    Species-only botanical names (``Lavandula Angustifolia Oil``, ``Eucalyptus Globulus Leaf Oil``,
+    ``Citrus Aurantium Dulcis Peel Oil``, ``Cananga Odorata Flower Oil``,
+    ``Eugenia Caryophyllus Bud Oil``) and isomer-only names (``Alpha-Pinene``, ``Alpha-Terpineol``)
+    are intentionally NOT aliased onto mandated Annex III grouping names so missing mandatory
+    grouping names fail EU 2023/1545 compliance checks accurately.
+    """
+    if not raw or not raw.strip():
+        return ""
+    stripped = _CAS_PAREN_RE.sub("", raw).strip()
+    if not stripped:
+        stripped = raw.strip()
+    cleaned = _WHITESPACE_RE.sub(" ", stripped).strip(" .,:;").upper()
+    return _SLASH_SPACING_RE.sub("/", cleaned)

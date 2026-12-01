@@ -141,6 +141,10 @@ def compute_blend_contribution_ppm(
     return blend_fraction * component_ppm
 
 
+# Standard Vitamin A international unit potency: 1 IU = 0.3 µg Retinol Equivalents (RE)
+RETINOL_UG_PER_IU: Decimal = Decimal("0.3")
+
+
 def convert_to_retinol_equivalent(
     inci_name: str,
     pct_w_w: Decimal | float | str,
@@ -150,6 +154,23 @@ def convert_to_retinol_equivalent(
     if canonical not in RETINOL_EQUIVALENT_FACTORS:
         raise ValueError(f"Ingredient {inci_name!r} is not a regulated Vitamin A ester/retinol")
     return to_decimal(pct_w_w) * RETINOL_EQUIVALENT_FACTORS[canonical]
+
+
+def iu_per_g_to_retinol_equivalent_pct(
+    bom_pct_w_w: Decimal | float | str,
+    iu_per_g: Decimal | float | str,
+) -> Decimal:
+    """Compute finished-product % w/w Retinol Equivalents (RE) from an IU/g oil concentrate.
+
+    Uses the exact international equivalence ``1 IU = 0.3 µg RE`` (so ``1,000,000 IU/g`` =
+    ``30.0% w/w RE`` and ``1,700,000 IU/g`` = ``51.0% w/w RE`` in the concentrate).
+    """
+    bom_d = to_decimal(bom_pct_w_w)
+    iu_d = to_decimal(iu_per_g)
+    if iu_d <= 0:
+        raise ValueError(f"iu_per_g must be positive, got {iu_per_g!r}")
+    re_mass_fraction = iu_d * RETINOL_UG_PER_IU * Decimal("0.000001")
+    return bom_d * re_mass_fraction
 
 
 def convert_paraben_to_acid_equivalent(

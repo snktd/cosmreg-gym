@@ -27,6 +27,7 @@ from cosmreg.env import (
     build_gate2_env,
 )
 from cosmreg.providers import (
+    DEFAULT_MAX_OUTPUT_TOKENS,
     LLMProviderClient,
     ProviderError,
     ProviderName,
@@ -408,6 +409,7 @@ class MultiTurnHarness:
         base_delay_seconds: float = 1.0,
         temperature: float | None = 0.0,
         reasoning_effort: ReasoningEffort | None = None,
+        max_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
         http_client: httpx.Client | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -417,6 +419,7 @@ class MultiTurnHarness:
         self.base_url = base_url
         self.temperature = temperature
         self.reasoning_effort = reasoning_effort
+        self.max_tokens = max(1, int(max_tokens))
         self._http_transport = LLMProviderClient(
             provider=provider,
             model=model,
@@ -427,6 +430,7 @@ class MultiTurnHarness:
             base_delay_seconds=base_delay_seconds,
             temperature=temperature,
             reasoning_effort=reasoning_effort,
+            max_tokens=self.max_tokens,
             http_client=http_client,
             sleep_fn=sleep_fn,
         )
@@ -442,14 +446,21 @@ class MultiTurnHarness:
         assert scenario is not None
 
         start = time.perf_counter()
+        turn_metadata: list[dict[str, Any]] = []
         if self.provider == "mock":
             step_info, usage = _run_mock_agent(self.model, env, scenario)
         elif self.provider == "openai":
-            step_info, usage = self._run_openai_loop(env, obs.system_prompt, obs.user_prompt)
+            step_info, usage, turn_metadata = self._run_openai_loop(
+                env, obs.system_prompt, obs.user_prompt
+            )
         elif self.provider == "anthropic":
-            step_info, usage = self._run_anthropic_loop(env, obs.system_prompt, obs.user_prompt)
+            step_info, usage, turn_metadata = self._run_anthropic_loop(
+                env, obs.system_prompt, obs.user_prompt
+            )
         elif self.provider == "gemini":
-            step_info, usage = self._run_gemini_loop(env, obs.system_prompt, obs.user_prompt)
+            step_info, usage, turn_metadata = self._run_gemini_loop(
+                env, obs.system_prompt, obs.user_prompt
+            )
         else:
             raise ValueError(f"Unsupported provider: {self.provider!r}")
 
@@ -469,6 +480,7 @@ class MultiTurnHarness:
             "trajectory_metrics": (
                 traj_metrics.model_dump(mode="json") if traj_metrics is not None else None
             ),
+            "turn_metadata": turn_metadata,
             "tool_history": [
                 rec.model_dump(mode="json")
                 for rec in (env._current_obs.tool_history if env._current_obs else [])
@@ -482,7 +494,7 @@ class MultiTurnHarness:
         env: CosmRegEnv,
         system_prompt: str,
         user_prompt: str,
-    ) -> tuple[dict[str, Any], dict[str, int]]:
+    ) -> tuple[dict[str, Any], dict[str, int], list[dict[str, Any]]]:
         key = self.api_key or os.environ.get("OPENAI_API_KEY")
         if not key:
             raise ProviderError("OPENAI_API_KEY environment variable is required for provider='openai'")
@@ -511,12 +523,16 @@ class MultiTurnHarness:
             {"role": "user", "content": user_prompt},
         ]
         usage_tot = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+        turn_metadata: list[dict[str, Any]] = []
         step_info: dict[str, Any] = {}
 
         done = False
+        turn_idx = 0
         while not done:
+            turn_idx += 1
             payload: dict[str, Any] = {
                 "model": self.model,
+                "max_completion_tokens": self.max_tokens,
                 "messages": messages,
                 "tools": tools_payload,
                 "tool_choice": "auto",
@@ -532,16 +548,34 @@ class MultiTurnHarness:
             usage_tot["output_tokens"] += int(u.get("completion_tokens", 0))
             usage_tot["total_tokens"] += int(u.get("total_tokens", 0))
 
-            assistant_msg = data["choices"][0]["message"]
+            choice = (data.get("choices") or [{}])[0]
+            stop_reason = choice.get("finish_reason")
+            output_truncated = stop_reason == "length"
+            assistant_msg = choice.get("message") or {}
             messages.append(assistant_msg)
             raw_calls = assistant_msg.get("tool_calls") or []
 
             if not raw_calls:
                 text = (assistant_msg.get("content") or "").strip()
-                if text.startswith("{") and '"overall_verdict"' in text:
+                is_direct_json = text.startswith("{") and '"overall_verdict"' in text
+                turn_metadata.append(
+                    {
+                        "turn": turn_idx,
+                        "stop_reason": stop_reason,
+                        "output_truncated": output_truncated,
+                        "text_only": not is_direct_json and not output_truncated,
+                        "tool_calls_count": 0,
+                    }
+                )
+                if is_direct_json:
                     _, _, done, _, step_info = env.step(text)
                     break
-                _, _, done, _, step_info = env.step_tool_calls([])
+                _, _, done, _, step_info = env.step_tool_calls(
+                    [],
+                    stop_reason=stop_reason,
+                    output_truncated=output_truncated,
+                    text_only_turn=not output_truncated,
+                )
                 if not done:
                     messages.append(
                         {
@@ -569,7 +603,20 @@ class MultiTurnHarness:
                     {"id": tc.get("id"), "name": fn.get("name", ""), "arguments": args_obj}
                 )
 
-            _, _, done, _, step_info = env.step_tool_calls(parsed_calls)
+            turn_metadata.append(
+                {
+                    "turn": turn_idx,
+                    "stop_reason": stop_reason,
+                    "output_truncated": output_truncated,
+                    "text_only": False,
+                    "tool_calls_count": len(parsed_calls),
+                }
+            )
+            _, _, done, _, step_info = env.step_tool_calls(
+                parsed_calls,
+                stop_reason=stop_reason,
+                output_truncated=output_truncated,
+            )
             if not done:
                 for res in step_info.get("tool_results", []):
                     messages.append(
@@ -580,7 +627,7 @@ class MultiTurnHarness:
                         }
                     )
 
-        return step_info, usage_tot
+        return step_info, usage_tot, turn_metadata
 
     def _run_openai_responses_loop(
         self,
@@ -589,7 +636,7 @@ class MultiTurnHarness:
         headers: dict[str, str],
         system_prompt: str,
         user_prompt: str,
-    ) -> tuple[dict[str, Any], dict[str, int]]:
+    ) -> tuple[dict[str, Any], dict[str, int], list[dict[str, Any]]]:
         """Multi-turn tool loop using OpenAI /v1/responses (required for reasoning models with tools)."""
         url = f"{base}/responses"
         tools_payload = [
@@ -604,12 +651,16 @@ class MultiTurnHarness:
         next_input: list[dict[str, Any]] = [{"role": "user", "content": user_prompt}]
         previous_response_id: str | None = None
         usage_tot = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+        turn_metadata: list[dict[str, Any]] = []
         step_info: dict[str, Any] = {}
 
         done = False
+        turn_idx = 0
         while not done:
+            turn_idx += 1
             payload: dict[str, Any] = {
                 "model": self.model,
+                "max_output_tokens": self.max_tokens,
                 "instructions": system_prompt,
                 "input": next_input,
                 "tools": tools_payload,
@@ -632,6 +683,11 @@ class MultiTurnHarness:
             usage_tot["output_tokens"] += out_tok
             usage_tot["total_tokens"] += tot_tok
 
+            inc_details = data.get("incomplete_details") or {}
+            inc_reason = inc_details.get("reason") if isinstance(inc_details, dict) else None
+            stop_reason = inc_reason or data.get("status")
+            output_truncated = inc_reason == "max_output_tokens"
+
             output_items = data.get("output") or []
             fn_calls = [item for item in output_items if item.get("type") == "function_call"]
 
@@ -643,10 +699,25 @@ class MultiTurnHarness:
                             if c.get("type") in ("output_text", "text") and "text" in c:
                                 text_parts.append(str(c["text"]))
                 text = "".join(text_parts).strip()
-                if text.startswith("{") and '"overall_verdict"' in text:
+                is_direct_json = text.startswith("{") and '"overall_verdict"' in text
+                turn_metadata.append(
+                    {
+                        "turn": turn_idx,
+                        "stop_reason": stop_reason,
+                        "output_truncated": output_truncated,
+                        "text_only": not is_direct_json and not output_truncated,
+                        "tool_calls_count": 0,
+                    }
+                )
+                if is_direct_json:
                     _, _, done, _, step_info = env.step(text)
                     break
-                _, _, done, _, step_info = env.step_tool_calls([])
+                _, _, done, _, step_info = env.step_tool_calls(
+                    [],
+                    stop_reason=stop_reason,
+                    output_truncated=output_truncated,
+                    text_only_turn=not output_truncated,
+                )
                 if not done:
                     next_input = [
                         {
@@ -677,7 +748,20 @@ class MultiTurnHarness:
                     }
                 )
 
-            _, _, done, _, step_info = env.step_tool_calls(parsed_calls)
+            turn_metadata.append(
+                {
+                    "turn": turn_idx,
+                    "stop_reason": stop_reason,
+                    "output_truncated": output_truncated,
+                    "text_only": False,
+                    "tool_calls_count": len(parsed_calls),
+                }
+            )
+            _, _, done, _, step_info = env.step_tool_calls(
+                parsed_calls,
+                stop_reason=stop_reason,
+                output_truncated=output_truncated,
+            )
             if not done:
                 next_input = [
                     {
@@ -688,7 +772,7 @@ class MultiTurnHarness:
                     for res in step_info.get("tool_results", [])
                 ]
 
-        return step_info, usage_tot
+        return step_info, usage_tot, turn_metadata
 
     # --- Anthropic multi-turn tool loop (preserves thinking blocks) --------
 
@@ -697,7 +781,7 @@ class MultiTurnHarness:
         env: CosmRegEnv,
         system_prompt: str,
         user_prompt: str,
-    ) -> tuple[dict[str, Any], dict[str, int]]:
+    ) -> tuple[dict[str, Any], dict[str, int], list[dict[str, Any]]]:
         key = self.api_key or os.environ.get("ANTHROPIC_API_KEY")
         if not key:
             raise ProviderError(
@@ -720,13 +804,16 @@ class MultiTurnHarness:
         ]
         messages: list[dict[str, Any]] = [{"role": "user", "content": user_prompt}]
         usage_tot = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+        turn_metadata: list[dict[str, Any]] = []
         step_info: dict[str, Any] = {}
 
         done = False
+        turn_idx = 0
         while not done:
+            turn_idx += 1
             payload: dict[str, Any] = {
                 "model": self.model,
-                "max_tokens": 16000 if self.reasoning_effort else 4096,
+                "max_tokens": self.max_tokens,
                 "system": system_prompt,
                 "tools": tools_payload,
                 "messages": messages,
@@ -749,6 +836,9 @@ class MultiTurnHarness:
             usage_tot["output_tokens"] += out_tok
             usage_tot["total_tokens"] += in_tok + out_tok
 
+            stop_reason = data.get("stop_reason")
+            output_truncated = stop_reason == "max_tokens"
+
             blocks = data.get("content") or []
             # Preserve exact assistant content blocks (including thinking blocks!) across turns
             messages.append({"role": "assistant", "content": blocks})
@@ -756,10 +846,25 @@ class MultiTurnHarness:
             tool_uses = [b for b in blocks if b.get("type") == "tool_use"]
             if not tool_uses:
                 text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
-                if text.startswith("{") and '"overall_verdict"' in text:
+                is_direct_json = text.startswith("{") and '"overall_verdict"' in text
+                turn_metadata.append(
+                    {
+                        "turn": turn_idx,
+                        "stop_reason": stop_reason,
+                        "output_truncated": output_truncated,
+                        "text_only": not is_direct_json and not output_truncated,
+                        "tool_calls_count": 0,
+                    }
+                )
+                if is_direct_json:
                     _, _, done, _, step_info = env.step(text)
                     break
-                _, _, done, _, step_info = env.step_tool_calls([])
+                _, _, done, _, step_info = env.step_tool_calls(
+                    [],
+                    stop_reason=stop_reason,
+                    output_truncated=output_truncated,
+                    text_only_turn=not output_truncated,
+                )
                 if not done:
                     messages.append(
                         {
@@ -780,7 +885,20 @@ class MultiTurnHarness:
                 }
                 for b in tool_uses
             ]
-            _, _, done, _, step_info = env.step_tool_calls(parsed_calls)
+            turn_metadata.append(
+                {
+                    "turn": turn_idx,
+                    "stop_reason": stop_reason,
+                    "output_truncated": output_truncated,
+                    "text_only": False,
+                    "tool_calls_count": len(parsed_calls),
+                }
+            )
+            _, _, done, _, step_info = env.step_tool_calls(
+                parsed_calls,
+                stop_reason=stop_reason,
+                output_truncated=output_truncated,
+            )
             if not done:
                 tool_result_blocks = [
                     {
@@ -792,7 +910,7 @@ class MultiTurnHarness:
                 ]
                 messages.append({"role": "user", "content": tool_result_blocks})
 
-        return step_info, usage_tot
+        return step_info, usage_tot, turn_metadata
 
     # --- Gemini multi-turn tool loop (normalizes schemas & keeps thoughtSignature) ---
 
@@ -801,7 +919,7 @@ class MultiTurnHarness:
         env: CosmRegEnv,
         system_prompt: str,
         user_prompt: str,
-    ) -> tuple[dict[str, Any], dict[str, int]]:
+    ) -> tuple[dict[str, Any], dict[str, int], list[dict[str, Any]]]:
         key = self.api_key or os.environ.get("GEMINI_API_KEY")
         if not key:
             raise ProviderError("GEMINI_API_KEY environment variable is required for provider='gemini'")
@@ -823,11 +941,14 @@ class MultiTurnHarness:
             {"role": "user", "parts": [{"text": user_prompt}]}
         ]
         usage_tot = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+        turn_metadata: list[dict[str, Any]] = []
         step_info: dict[str, Any] = {}
 
         done = False
+        turn_idx = 0
         while not done:
-            gen_config: dict[str, Any] = {}
+            turn_idx += 1
+            gen_config: dict[str, Any] = {"maxOutputTokens": self.max_tokens}
             if self.reasoning_effort is not None:
                 gen_config["thinkingConfig"] = {"thinkingLevel": self.reasoning_effort.upper()}
             elif self.temperature is not None:
@@ -837,9 +958,8 @@ class MultiTurnHarness:
                 "systemInstruction": {"parts": [{"text": system_prompt}]},
                 "contents": contents,
                 "tools": [{"functionDeclarations": declarations}],
+                "generationConfig": gen_config,
             }
-            if gen_config:
-                payload["generationConfig"] = gen_config
 
             data, _, _ = self._http_transport._post_with_retries(
                 url, headers=headers, json_body=payload
@@ -853,6 +973,8 @@ class MultiTurnHarness:
             usage_tot["total_tokens"] += tot_tok
 
             candidates = data.get("candidates") or []
+            stop_reason = candidates[0].get("finishReason") if candidates else None
+            output_truncated = stop_reason == "MAX_TOKENS"
             parts = candidates[0]["content"]["parts"] if candidates else []
             # Preserve exact model parts (including thoughtSignature!) across turns
             contents.append({"role": "model", "parts": parts})
@@ -864,10 +986,25 @@ class MultiTurnHarness:
                     for p in parts
                     if not p.get("thought", False) and "text" in p
                 ).strip()
-                if text.startswith("{") and '"overall_verdict"' in text:
+                is_direct_json = text.startswith("{") and '"overall_verdict"' in text
+                turn_metadata.append(
+                    {
+                        "turn": turn_idx,
+                        "stop_reason": stop_reason,
+                        "output_truncated": output_truncated,
+                        "text_only": not is_direct_json and not output_truncated,
+                        "tool_calls_count": 0,
+                    }
+                )
+                if is_direct_json:
                     _, _, done, _, step_info = env.step(text)
                     break
-                _, _, done, _, step_info = env.step_tool_calls([])
+                _, _, done, _, step_info = env.step_tool_calls(
+                    [],
+                    stop_reason=stop_reason,
+                    output_truncated=output_truncated,
+                    text_only_turn=not output_truncated,
+                )
                 if not done:
                     contents.append(
                         {
@@ -892,7 +1029,20 @@ class MultiTurnHarness:
                 }
                 for idx, fc in enumerate(fn_calls, start=1)
             ]
-            _, _, done, _, step_info = env.step_tool_calls(parsed_calls)
+            turn_metadata.append(
+                {
+                    "turn": turn_idx,
+                    "stop_reason": stop_reason,
+                    "output_truncated": output_truncated,
+                    "text_only": False,
+                    "tool_calls_count": len(parsed_calls),
+                }
+            )
+            _, _, done, _, step_info = env.step_tool_calls(
+                parsed_calls,
+                stop_reason=stop_reason,
+                output_truncated=output_truncated,
+            )
             if not done:
                 resp_parts = [
                     {
@@ -905,7 +1055,7 @@ class MultiTurnHarness:
                 ]
                 contents.append({"role": "user", "parts": resp_parts})
 
-        return step_info, usage_tot
+        return step_info, usage_tot, turn_metadata
 
 
 # ---------------------------------------------------------------------------
@@ -973,6 +1123,12 @@ def _compute_gate2_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
     )
     total_invalid_tools = sum(
         (r["trajectory_metrics"] or {}).get("invalid_tool_calls", 0) for r in records
+    )
+    total_text_only_turns = sum(
+        int((r["trajectory_metrics"] or {}).get("text_only_turns", 0)) for r in records
+    )
+    total_output_truncated_turns = sum(
+        int((r["trajectory_metrics"] or {}).get("output_truncated_turns", 0)) for r in records
     )
     total_schema_retries = sum(
         int((r["trajectory_metrics"] or {}).get("schema_retries", 0)) for r in records
@@ -1054,6 +1210,8 @@ def _compute_gate2_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
         "mean_turns": round(mean_turns, 2),
         "mean_tool_calls": round(mean_tool_calls, 2),
         "total_invalid_tool_calls": total_invalid_tools,
+        "total_text_only_turns": total_text_only_turns,
+        "total_output_truncated_turns": total_output_truncated_turns,
         "mean_latency_ms": round(mean_latency, 2),
         "total_tokens": total_tokens,
         "group_breakdown": group_breakdown,
@@ -1210,6 +1368,7 @@ def evaluate_gate2_model(
     regulation_mode: RegulationMode = "raw_statute",
     max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
     reasoning_effort: ReasoningEffort | None = None,
+    max_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
     concurrency: int = 1,
     out_dir: Path | None = None,
     http_client: httpx.Client | None = None,
@@ -1338,6 +1497,7 @@ def evaluate_gate2_model(
             api_key=api_key,
             base_url=base_url,
             reasoning_effort=reasoning_effort,
+            max_tokens=max_tokens,
             http_client=http_client,
         )
         return harness.run_episode(env, scenario.scenario_id)
@@ -1362,10 +1522,22 @@ def evaluate_gate2_model(
         "provider": provider,
         "model": model,
         "reasoning_effort": reasoning_effort,
+        "max_tokens": max_tokens,
         "regulation_mode": regulation_mode,
         "max_schema_retries": max_schema_retries,
         "max_turns": eff_max_turns,
         "max_tool_calls": eff_max_calls,
+        "eval_config": {
+            "provider": provider,
+            "model": model,
+            "reasoning_effort": reasoning_effort,
+            "max_tokens": max_tokens,
+            "temperature": 0.0,
+            "regulation_mode": regulation_mode,
+            "max_schema_retries": max_schema_retries,
+            "max_turns": eff_max_turns,
+            "max_tool_calls": eff_max_calls,
+        },
         "metrics": _compute_gate2_metrics(records),
         "scenarios": records,
     }

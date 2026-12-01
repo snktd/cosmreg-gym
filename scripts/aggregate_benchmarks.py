@@ -361,6 +361,9 @@ def build_summary(
 
         total_tokens = 0
         total_invalid_calls = 0
+        total_text_only_turns = 0
+        total_output_truncated_turns = 0
+        has_v021_turn_fields = False
         total_schema_retries = 0
         valid_json_count = 0
         compliance_failure_count = 0
@@ -398,6 +401,10 @@ def build_summary(
 
             total_tokens += int((s.get("usage") or {}).get("total_tokens", 0))
             total_invalid_calls += int(tm.get("invalid_tool_calls", 0))
+            if "text_only_turns" in tm or "output_truncated_turns" in tm:
+                has_v021_turn_fields = True
+            total_text_only_turns += int(tm.get("text_only_turns", 0))
+            total_output_truncated_turns += int(tm.get("output_truncated_turns", 0))
             total_schema_retries += schema_retries
 
             math_acc = (
@@ -493,6 +500,14 @@ def build_summary(
                 "mean_turns": mean_turns,
                 "mean_tool_calls": mean_tool_calls,
                 "total_invalid_tool_calls": total_invalid_calls,
+                **(
+                    {
+                        "total_text_only_turns": total_text_only_turns,
+                        "total_output_truncated_turns": total_output_truncated_turns,
+                    }
+                    if (use_v02 and has_v021_turn_fields)
+                    else {}
+                ),
                 "mean_latency_s": mean_latency_s,
                 "total_tokens": total_tokens,
                 "top_failure_tags": top_failure_tags,
@@ -534,9 +549,12 @@ def build_summary(
 
     if use_v02:
         sample_model = models_entries[0]
+        is_v021 = any(
+            "total_output_truncated_turns" in m["metrics"] for m in models_entries
+        )
         return {
             "benchmark": "CosmReg-Gym",
-            "release_version": "0.2.0",
+            "release_version": "0.2.1" if is_v021 else "0.2.0",
             "suite": suite_name,
             "regulation_mode": sample_model.get("regulation_mode", "raw_statute"),
             "max_schema_retries": sample_model.get("max_schema_retries", 1),
@@ -610,13 +628,15 @@ def _fmt_tags(tags: list[dict[str, Any]]) -> str:
 
 def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
     """Render `leaderboard.md` deterministically from `summary` (v0.1 frozen or v0.2 split-metric)."""
-    is_v02 = str(summary.get("release_version", "")).startswith("0.2")
+    rel_ver = str(summary.get("release_version", ""))
+    is_v02 = rel_ver.startswith("0.2")
     if is_v02:
         total_ep = summary["suite_composition"]["total_episodes"]
         reg_mode = summary.get("regulation_mode", "raw_statute")
         retries = summary.get("max_schema_retries", 1)
+        ver_label = "v0.2.1" if rel_ver == "0.2.1" else "v0.2"
         lines: list[str] = [
-            f"# CosmReg-Gym v0.2 — Benchmark Leaderboard ({summary['snapshot_date']})",
+            f"# CosmReg-Gym {ver_label} — Benchmark Leaderboard ({summary['snapshot_date']})",
             "",
             f"- **Suite:** `{summary['suite']}` ({total_ep} episodes) | **Regulation Mode:** `{reg_mode}` | **Max Schema Retries:** `{retries}` (`-0.10` penalty/retry)",
             f"- **Budgets:** `--max-turns {summary['suite_composition']['max_turns']}`, `--max-tool-calls {summary['suite_composition']['max_tool_calls']}`, deterministic verifier reward in `[-1.0, +1.0]`.",
@@ -628,31 +648,61 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
             if m["tier"] not in tiers_present:
                 tiers_present.append(m["tier"])
 
+        has_v021_cols = any(
+            "total_output_truncated_turns" in m["metrics"] for m in summary["models"]
+        )
         for tier in tiers_present:
             lines.append(f"## {tier}")
             lines.append("")
-            lines.append(
-                "| Provider | Model | Overall Pass Rate | Valid-JSON Rate | Audit Pass Rate (Given Valid JSON) | Schema Retries | Compliance Failure Rate | Mean Reward | Mean Turns | Mean Calls | Latency (s/case) | Total Tokens | Top Failure Tags |"
-            )
-            lines.append("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+            if has_v021_cols:
+                lines.append(
+                    "| Provider | Model | Overall Pass Rate | Valid-JSON Rate | Audit Pass Rate (Given Valid JSON) | Schema Retries | Compliance Failure Rate | Mean Reward | Mean Turns | Mean Calls | Invalid Tools | Text-Only Turns | Truncated Turns | Latency (s/case) | Total Tokens | Top Failure Tags |"
+                )
+                lines.append(
+                    "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
+                )
+            else:
+                lines.append(
+                    "| Provider | Model | Overall Pass Rate | Valid-JSON Rate | Audit Pass Rate (Given Valid JSON) | Schema Retries | Compliance Failure Rate | Mean Reward | Mean Turns | Mean Calls | Latency (s/case) | Total Tokens | Top Failure Tags |"
+                )
+                lines.append("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
             for m in summary["models"]:
                 if m["tier"] != tier:
                     continue
                 met = m["metrics"]
-                lines.append(
-                    f"| `{m['provider']}` | `{m['display_model']}` "
-                    f"| {_fmt_pct_count(met['passed_count'], met['total_scenarios'], bold=True)} "
-                    f"| {_fmt_opt_pct(met.get('valid_json_rate'))} "
-                    f"| {_fmt_opt_pct(met.get('audit_pass_rate_given_valid_json'))} "
-                    f"| {met.get('total_schema_retries', 0)} "
-                    f"| {_fmt_opt_pct(met.get('compliance_failure_rate'))} "
-                    f"| {_fmt_reward(met['mean_reward'])} "
-                    f"| {met['mean_turns']:.1f} "
-                    f"| {met['mean_tool_calls']:.1f} "
-                    f"| {met['mean_latency_s']:.1f}s "
-                    f"| {_fmt_tokens(met['total_tokens'], m['provider'])} "
-                    f"| {_fmt_tags(met['top_failure_tags'])} |"
-                )
+                if has_v021_cols:
+                    lines.append(
+                        f"| `{m['provider']}` | `{m['display_model']}` "
+                        f"| {_fmt_pct_count(met['passed_count'], met['total_scenarios'], bold=True)} "
+                        f"| {_fmt_opt_pct(met.get('valid_json_rate'))} "
+                        f"| {_fmt_opt_pct(met.get('audit_pass_rate_given_valid_json'))} "
+                        f"| {met.get('total_schema_retries', 0)} "
+                        f"| {_fmt_opt_pct(met.get('compliance_failure_rate'))} "
+                        f"| {_fmt_reward(met['mean_reward'])} "
+                        f"| {met['mean_turns']:.1f} "
+                        f"| {met['mean_tool_calls']:.1f} "
+                        f"| {met.get('total_invalid_tool_calls', 0)} "
+                        f"| {met.get('total_text_only_turns', 0)} "
+                        f"| {met.get('total_output_truncated_turns', 0)} "
+                        f"| {met['mean_latency_s']:.1f}s "
+                        f"| {_fmt_tokens(met['total_tokens'], m['provider'])} "
+                        f"| {_fmt_tags(met['top_failure_tags'])} |"
+                    )
+                else:
+                    lines.append(
+                        f"| `{m['provider']}` | `{m['display_model']}` "
+                        f"| {_fmt_pct_count(met['passed_count'], met['total_scenarios'], bold=True)} "
+                        f"| {_fmt_opt_pct(met.get('valid_json_rate'))} "
+                        f"| {_fmt_opt_pct(met.get('audit_pass_rate_given_valid_json'))} "
+                        f"| {met.get('total_schema_retries', 0)} "
+                        f"| {_fmt_opt_pct(met.get('compliance_failure_rate'))} "
+                        f"| {_fmt_reward(met['mean_reward'])} "
+                        f"| {met['mean_turns']:.1f} "
+                        f"| {met['mean_tool_calls']:.1f} "
+                        f"| {met['mean_latency_s']:.1f}s "
+                        f"| {_fmt_tokens(met['total_tokens'], m['provider'])} "
+                        f"| {_fmt_tags(met['top_failure_tags'])} |"
+                    )
             lines.append("")
         return "\n".join(lines)
 

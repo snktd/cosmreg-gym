@@ -78,6 +78,8 @@ class MultiLotCoaEntry:
     assay_pct: Decimal
     assay_unit: MassUnit = "% w/w"
     kf_moisture_pct: Decimal | None = None
+    iu_per_g: Decimal | None = None
+    solution_carrier: str | None = None
     impurity_name: str | None = None
     impurity_ppm: Decimal | None = None
     impurity_unit: MassUnit = "ppm"
@@ -361,9 +363,57 @@ def render_bilingual_multilot_coa_packet(
                 ]
             )
 
-        assay_disp = format_pct_in_unit(item.assay_pct, item.assay_unit)
+        if item.iu_per_g is not None:
+            iu_int = int(item.iu_per_g)
+            assay_disp = f"{iu_int:,} IU/g"
+        else:
+            assay_disp = format_pct_in_unit(item.assay_pct, item.assay_unit)
         marker = ""
-        if item.kf_moisture_pct is not None:
+        if item.iu_per_g is not None:
+            marker = f"[{fn_idx}]"
+            iu_int = int(item.iu_per_g)
+            carrier_lbl = item.solution_carrier or "sunflower oil carrier"
+            if lang == "fr":
+                footnotes.append(
+                    f"[{fn_idx}] Lot {item.vendor_lot} uniquement : Activité biologique "
+                    f"(HPLC / Ph. Eur.) mesurée sur le concentré huileux ({carrier_lbl}) : "
+                    f"{iu_int:,} IU/g (UI/g) tel que fourni."
+                )
+            elif lang == "de":
+                footnotes.append(
+                    f"[{fn_idx}] Nur gültig für Charge {item.vendor_lot}: Biologische Aktivität "
+                    f"(HPLC / Ph. Eur.) des Ölkonzentrats ({carrier_lbl}): "
+                    f"{iu_int:,} IU/g (IE/g) wie geliefert."
+                )
+            else:
+                footnotes.append(
+                    f"[{fn_idx}] Applies exclusively to Vendor Lot {item.vendor_lot}: "
+                    f"Potency (HPLC / USP) of supplied oil concentrate ({carrier_lbl}): "
+                    f"{iu_int:,} IU/g as supplied."
+                )
+            fn_idx += 1
+        elif item.solution_carrier is not None:
+            marker = f"[{fn_idx}]"
+            if lang == "fr":
+                footnotes.append(
+                    f"[{fn_idx}] Lot {item.vendor_lot} uniquement : Solution commerciale "
+                    f"({item.solution_carrier}). La teneur HPLC indique la concentration en "
+                    f"substance active (% p/p) dans le liquide tel que fourni."
+                )
+            elif lang == "de":
+                footnotes.append(
+                    f"[{fn_idx}] Nur gültig für Charge {item.vendor_lot}: Handelslösung "
+                    f"({item.solution_carrier}). Der HPLC-Wert gibt den Wirkstoffgehalt (% w/w) "
+                    f"in der gelieferten Lösung an."
+                )
+            else:
+                footnotes.append(
+                    f"[{fn_idx}] Applies exclusively to Vendor Lot {item.vendor_lot}: "
+                    f"Commercial active solution ({item.solution_carrier}). HPLC assay reports "
+                    f"active substance concentration (% w/w) in the supplied liquid concentrate."
+                )
+            fn_idx += 1
+        elif item.kf_moisture_pct is not None:
             marker = f"[{fn_idx}]"
             kf_str = format_decimal_clean(item.kf_moisture_pct, 2)
             if lang == "fr":

@@ -291,7 +291,7 @@ def export_all_stage3_datasets(
     )
 
     manifest: dict[str, Any] = {
-        "cosmreg_version": "0.2.0",
+        "cosmreg_version": "0.2.1",
         "regulation_mode": "raw_statute",
         "sft_train": _export_sft_curriculum(
             out_dir, engine=engine, spec=sft_spec, forbidden_skus=forbidden

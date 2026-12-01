@@ -72,6 +72,7 @@ class FailureTag(str, Enum):
     MALFORMED_TOOL_CALL = "malformed_tool_call"
     MAX_TURNS_EXCEEDED = "max_turns_exceeded"
     MAX_TOOL_CALLS_EXCEEDED = "max_tool_calls_exceeded"
+    OUTPUT_TRUNCATED = "output_truncated"
 
 
 ReportedUnit = Literal["percent_w_w", "ppm", "percent_re", "percent_acid_eq"]
@@ -180,6 +181,8 @@ class StatutoryRule(BaseModel):
     raw_max_concentration: str = ""
     raw_conditions_and_warnings: str = ""
     raw_effective_dates: str = ""
+    # Internal editorial / benchmark commentary — strictly excluded from `regulation_mode="raw_statute"`
+    editorial_notes: str = ""
 
 
 RegulationMode = Literal["raw_statute", "open_book_summary"]
@@ -234,6 +237,7 @@ class BlendSubComponent(BaseModel):
     value: float
     unit: str
     assay_purity_pct: float = 100.0
+    iu_per_g: float | None = None
     sub_components: list[BlendSubComponent] = Field(default_factory=list)
 
 
@@ -253,6 +257,7 @@ class FormulaEntry(BaseModel):
     is_uv_active: bool = False
     is_otc_acne_active: bool = False
     assay_purity_pct: float = 100.0
+    iu_per_g: float | None = None
     specific_gravity: float | None = None
     product_specific_gravity: float | None = None
     batch_total_mass: float | None = None
@@ -521,6 +526,8 @@ class TrajectoryMetrics(BaseModel):
     max_turns: int = 1
     total_tool_calls: int = 0
     invalid_tool_calls: int = 0
+    text_only_turns: int = 0
+    output_truncated_turns: int = 0
     schema_retries: int = 0
     docs_read: list[str] = Field(default_factory=list)
     catalog_queries: int = 0
