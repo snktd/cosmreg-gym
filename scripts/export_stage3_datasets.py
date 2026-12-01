@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Stage 3 (Phase 3.1) CPU-only curriculum dataset exporter for CosmReg-Gym v0.2.0.
+"""Stage 3 (Phase 3.1) CPU-only curriculum dataset exporter for CosmReg-Gym v0.2.2.
 
 Exports strictly disjoint, verified RL and SFT datasets into gitignored `data_rl/stage3/`:
-- 500 strictly causal +1.0 SFT warm-start trajectories (train split ONLY):
+- 500 strictly causal +1.0 SFT warm-start trajectories (train split ONLY) with explicit
+  worked Decimal arithmetic reasoning on every assistant turn:
     150 small_rl (train 0..149) + 150 lot_indexed_hard (train 150..299) + 200 messy_compound (train 300..499)
     in both OpenAI tool-calling JSONL and ChatML JSONL formats.
 - RL rollout prompt sets:
     - rl_train_1000.jsonl: 250 small_rl (0..249) + 350 lot_indexed_hard (250..599) + 400 messy_compound (600..999)
     - rl_val_60.jsonl:     30 lot_indexed_hard (val 0..29) + 30 messy_compound (val 30..59)
     - rl_val_30_messy.jsonl: 30 messy_compound (val 0..29, seeds 100000..100029)
-    - rl_ood_test_30.jsonl:  30 messy_compound (ood_test 0..29, seeds 200000..200029 — matches benchmarks/v0.2/)
+    - rl_ood_test_30.jsonl:  30 frozen v0.2.2 messy_compound (ood_test 0..29, seeds 200000..200029 — matching benchmarks/v0.2.2/)
 
 Usage:
     uv run python scripts/export_stage3_datasets.py --out-dir data_rl/stage3
@@ -290,8 +291,11 @@ def export_all_stage3_datasets(
         forbidden_skus=forbidden,
     )
 
+    ood_meta["provenance"] = (
+        "Freezes v0.2.2 ood_test seeds 200000..200029 (matching benchmarks/v0.2.2/)"
+    )
     manifest: dict[str, Any] = {
-        "cosmreg_version": "0.2.1",
+        "cosmreg_version": "0.2.2",
         "regulation_mode": "raw_statute",
         "sft_train": _export_sft_curriculum(
             out_dir, engine=engine, spec=sft_spec, forbidden_skus=forbidden
@@ -319,11 +323,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     manifest = export_all_stage3_datasets(args.out_dir)
     print(f"Exported Stage 3 datasets -> {args.out_dir}/manifest.json")
-    print(f"  SFT train:     {manifest['sft_train']['count']} causal +1.0 trajectories ({manifest['sft_train']['difficulty_counts']})")
+    print(f"  SFT train:     {manifest['sft_train']['count']} causal +1.0 reasoned trajectories ({manifest['sft_train']['difficulty_counts']})")
     print(f"  RL train:      {manifest['rl_train']['count']} prompts ({manifest['rl_train']['difficulty_counts']})")
     print(f"  RL val (60):   {manifest['rl_val_60']['count']} prompts ({manifest['rl_val_60']['difficulty_counts']})")
     print(f"  RL val messy:  {manifest['rl_val_30_messy']['count']} prompts")
-    print(f"  RL ood_test:   {manifest['rl_ood_test_30']['count']} frozen messy_compound prompts (seeds 200000..200029)")
+    print(f"  RL ood_test:   {manifest['rl_ood_test_30']['count']} frozen v0.2.2 messy_compound prompts (seeds 200000..200029)")
     return 0
 
 

@@ -27,7 +27,7 @@ name = "Qwen/Qwen3.5-9B"
 [data]
 # Platform mounts `volume` read-only at /volume; relative path resolves to /volume/datasets/cosmreg_sft_500.
 name = "datasets/cosmreg_sft_500"
-seq_len = 16384
+seq_len = 32768
 batch_size = 32
 micro_batch_size = 1
 

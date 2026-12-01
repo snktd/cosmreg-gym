@@ -549,12 +549,12 @@ def build_summary(
 
     if use_v02:
         sample_model = models_entries[0]
-        is_v021 = any(
+        is_v022 = any(
             "total_output_truncated_turns" in m["metrics"] for m in models_entries
         )
         return {
             "benchmark": "CosmReg-Gym",
-            "release_version": "0.2.1" if is_v021 else "0.2.0",
+            "release_version": "0.2.2" if is_v022 else "0.2.0",
             "suite": suite_name,
             "regulation_mode": sample_model.get("regulation_mode", "raw_statute"),
             "max_schema_retries": sample_model.get("max_schema_retries", 1),
@@ -634,14 +634,28 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
         total_ep = summary["suite_composition"]["total_episodes"]
         reg_mode = summary.get("regulation_mode", "raw_statute")
         retries = summary.get("max_schema_retries", 1)
-        ver_label = "v0.2.1" if rel_ver == "0.2.1" else "v0.2"
-        lines: list[str] = [
-            f"# CosmReg-Gym {ver_label} — Benchmark Leaderboard ({summary['snapshot_date']})",
-            "",
-            f"- **Suite:** `{summary['suite']}` ({total_ep} episodes) | **Regulation Mode:** `{reg_mode}` | **Max Schema Retries:** `{retries}` (`-0.10` penalty/retry)",
-            f"- **Budgets:** `--max-turns {summary['suite_composition']['max_turns']}`, `--max-tool-calls {summary['suite_composition']['max_tool_calls']}`, deterministic verifier reward in `[-1.0, +1.0]`.",
-            "",
-        ]
+        ver_label = f"v{rel_ver}" if rel_ver in ("0.2.1", "0.2.2") else "v0.2.0"
+        title = (
+            f"# CosmReg-Gym v0.2.0 — Superseded Historical Leaderboard ({summary['snapshot_date']})"
+            if rel_ver == "0.2.0"
+            else f"# CosmReg-Gym {ver_label} — Benchmark Leaderboard ({summary['snapshot_date']})"
+        )
+        lines: list[str] = [title, ""]
+        if rel_ver == "0.2.0":
+            lines.extend(
+                [
+                    "> [!WARNING]",
+                    "> **Superseded (`v0.2.0` Historical / Invalidated Answer Key):** Retained untouched for git reproducibility only. External auditing found that **25/30** frozen `v0.2.0` EU labels printed species-only botanical names without mandated Reg (EU) 2023/1545 Annex III Column (i) grouping names (under strict Column (i) grading, frozen `v0.2.0` scores drop to `gpt-6.2-sol` **7/30**, `gemini-4-hydrogen` **5/30**, and `oracle_tool_agent` **5/30**), and the `v0.2.0` generator had a raw-BOM threshold shortcut. Both defects—plus the `v0.2.1` COA assay range shortcut—are eliminated in **`v0.2.2`**.",
+                    "",
+                ]
+            )
+        lines.extend(
+            [
+                f"- **Suite:** `{summary['suite']}` ({total_ep} episodes) | **Regulation Mode:** `{reg_mode}` | **Max Schema Retries:** `{retries}` (`-0.10` penalty/retry)",
+                f"- **Budgets:** `--max-turns {summary['suite_composition']['max_turns']}`, `--max-tool-calls {summary['suite_composition']['max_tool_calls']}`, deterministic verifier reward in `[-1.0, +1.0]`.",
+                "",
+            ]
+        )
 
         tiers_present: list[str] = []
         for m in summary["models"]:

@@ -4,17 +4,28 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
+from cosmreg.canonical import canonicalize_label_allergen_declaration, canonicalize_target
 from cosmreg.env import CosmRegEnv, ToolCallRecord
 from cosmreg.generator.config import GeneratorDifficulty, SplitName, get_difficulty_preset
 from cosmreg.generator.engine import CosmRegScenarioGenerator
 from cosmreg.generator.splits import EpisodePlan, SplitManager
 from cosmreg.harness import _build_oracle_audit
 from cosmreg.rules.engine import RuleEngine
-from cosmreg.schemas import Scenario, VerificationResult
+from cosmreg.schemas import ComplianceAuditOutput, Scenario, VerificationResult
+from cosmreg.units import (
+    BENZOATE_ACID_EQUIVALENT_FACTORS,
+    PARABEN_ACID_EQUIVALENT_FACTORS,
+    RETINOL_EQUIVALENT_FACTORS,
+    iu_per_g_to_retinol_equivalent_pct,
+    to_decimal,
+    to_percent_w_w,
+)
 
 SFTFormat = Literal["openai", "chatml"]
 
@@ -76,6 +87,7 @@ class CollectedTrajectory:
     tool_definitions: list[dict[str, Any]]
     tool_history: list[ToolCallRecord]
     verification: VerificationResult
+    turn_thoughts: dict[int, str] = field(default_factory=dict)
 
 
 def verify_trajectory_causality(
@@ -435,6 +447,7 @@ def collect_oracle_trajectory(
                 read_texts.append(f"{res.get('title', '')}\n{res.get('content', '')}")
 
     # Final turn: submit authoritative verified audit
+    oracle_audit: ComplianceAuditOutput | None = None
     if not done:
         oracle_audit = _build_oracle_audit(scenario, env.rule_engine)
         obs, _, done, _, step_info = env.step_tool_calls(
@@ -463,6 +476,15 @@ def collect_oracle_trajectory(
             f"tags={verification.failure_tags}, diagnostics={verification.diagnostics}"
         )
 
+    if oracle_audit is None:
+        oracle_audit = _build_oracle_audit(scenario, env.rule_engine)
+    turn_thoughts = _build_trajectory_turn_thoughts(
+        scenario=scenario,
+        rule_engine=env.rule_engine,
+        oracle_audit=oracle_audit,
+        tool_history=list(obs.tool_history),
+    )
+
     return CollectedTrajectory(
         scenario=scenario,
         plan=plan,
@@ -471,7 +493,370 @@ def collect_oracle_trajectory(
         tool_definitions=tool_defs,
         tool_history=list(obs.tool_history),
         verification=verification,
+        turn_thoughts=turn_thoughts,
     )
+
+
+def _fmt_dec(val: Decimal, places: int = 6) -> str:
+    q = Decimal(10) ** -places
+    text = format(val.quantize(q), "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
+
+
+def _build_discovery_turn_reasoning(turn_num: int, recs: list[ToolCallRecord]) -> str:
+    """Build strictly causal step-by-step reasoning from ONLY the tool calls in this turn."""
+    by_tool: dict[str, list[dict[str, Any]]] = {}
+    for rec in recs:
+        by_tool.setdefault(rec.tool_name, []).append(rec.arguments or {})
+
+    parts: list[str] = []
+    if "list_qms_documents" in by_tool:
+        scopes = [
+            f"sku={a['sku']}" if a.get("sku") else f"folder={a.get('folder', 'all')}"
+            for a in by_tool["list_qms_documents"]
+        ]
+        parts.append(
+            f"List QMS documents ({', '.join(scopes)}) to identify the active signed Master Formula, "
+            "label artwork, and compliance records before drawing conclusions."
+        )
+    if "read_document" in by_tool:
+        doc_ids = [str(a.get("doc_id", "")) for a in by_tool["read_document"] if a.get("doc_id")]
+        if turn_num <= 2:
+            parts.append(
+                f"Read the discovered SKU documents ({', '.join(doc_ids)}) to inspect the active Master Formula, "
+                "batch size, warehouse/lot references, EU/US labels, and filter out any unsigned DRAFT conflicts."
+            )
+        else:
+            parts.append(
+                f"Read the newly located lot-indexed / receiving / COA / GC-MS packets ({', '.join(doc_ids)}) "
+                "to extract verified active-lot assays, potencies, and allergen profiles."
+            )
+    if "search_qms_text" in by_tool:
+        queries = [str(a.get("query", "")) for a in by_tool["search_qms_text"] if a.get("query")]
+        if any(q.startswith("VL-") for q in queries):
+            parts.append(
+                f"Follow Hop 2 from the Receiving Ledger by searching QMS text for Supplier Vendor Lots "
+                f"({', '.join(queries)}) to locate the matching active signed COA and GC-MS certificates."
+            )
+        else:
+            parts.append(
+                f"Follow traceability references observed in the active documents by searching QMS text for "
+                f"({', '.join(queries)}) to resolve receiving ledgers, active-lot certificates, or change records."
+            )
+    if "search_supplier_catalog" in by_tool:
+        blends = [str(a.get("query", "")) for a in by_tool["search_supplier_catalog"] if a.get("query")]
+        parts.append(
+            f"Query the supplier catalog for trade-name blend(s) ({', '.join(blends)}) to expand component percentages."
+        )
+    if "lookup_regulation" in by_tool:
+        reg_items = [
+            f"{a.get('jurisdiction', '')}:{a.get('query', '')}" for a in by_tool["lookup_regulation"]
+        ]
+        parts.append(
+            f"Retrieve verbatim statutory text via lookup_regulation ({', '.join(reg_items)}) "
+            "to verify exact limits, stoichiometric bases, and transition effective dates."
+        )
+    return f"Step {turn_num}: " + " ".join(parts)
+
+
+def _build_submit_audit_reasoning(
+    scenario: Scenario,
+    rule_engine: RuleEngine,
+    oracle_audit: ComplianceAuditOutput,
+) -> str:
+    """Build explicit worked Decimal arithmetic & legal verification before submit_audit."""
+    state = scenario.resolved_state
+    gt = rule_engine.evaluate(state)
+    markets_str = ", ".join(m.value for m in state.markets)
+    lines: list[str] = [
+        (
+            f"Final Compliance Verification ({scenario.scenario_id} | {scenario.sku or scenario.title} | "
+            f"markets=[{markets_str}] | category={state.product_category} | "
+            f"audit_date={state.audit_date or 'unspecified'} | market_action={state.market_action}):"
+        ),
+        "",
+        "1. Worked Concentration & Stoichiometric Arithmetic:",
+    ]
+
+    allergen_sources: dict[str, list[tuple[str, Decimal]]] = {}
+    botanical_oils_seen: list[str] = []
+    botanical_oil_entries: list[tuple[str, Decimal]] = []
+
+    for fe in state.formula:
+        inci_up = fe.inci.upper()
+        # Compute nominal BOM % w/w from mass/batch or direct unit
+        if fe.batch_total_mass is not None and fe.batch_total_unit:
+            val_dec = to_decimal(fe.value)
+            batch_dec = to_decimal(fe.batch_total_mass)
+            u_norm = fe.unit.strip().lower()
+            bu_norm = fe.batch_total_unit.strip().lower()
+            val_g = val_dec * Decimal(1000) if u_norm == "kg" else val_dec
+            batch_g = batch_dec * Decimal(1000) if bu_norm == "kg" else batch_dec
+            bom_pct = (val_g / batch_g) * Decimal(100)
+            bom_expr = f"({fe.value} {fe.unit} / {fe.batch_total_mass} {fe.batch_total_unit}) * 100 = {_fmt_dec(bom_pct, 6)}% w/w"
+        elif fe.unit.strip().lower() in ("% v/v", "%v/v") and fe.specific_gravity is not None:
+            bom_pct = to_decimal(fe.value) * to_decimal(fe.specific_gravity)
+            bom_expr = f"{fe.value}% v/v * SG {fe.specific_gravity} = {_fmt_dec(bom_pct, 6)}% w/w"
+        else:
+            bom_pct = to_percent_w_w(fe.value, fe.unit)
+            bom_expr = f"{fe.value} {fe.unit} = {_fmt_dec(bom_pct, 6)}% w/w"
+
+        if fe.iu_per_g is not None:
+            iu_dec = to_decimal(fe.iu_per_g)
+            re_pct = iu_per_g_to_retinol_equivalent_pct(bom_pct, iu_dec)
+            lines.append(
+                f"   - {fe.inci}: BOM {bom_expr}; potency {int(iu_dec):,} IU/g -> "
+                f"{_fmt_dec(bom_pct, 6)}% * {int(iu_dec)} * 0.0000003 (1 IU = 0.3 ug RE) = {_fmt_dec(re_pct, 6)}% RE."
+            )
+            continue
+
+        if fe.is_blend and fe.blend_components:
+            has_allergen_rows = any(
+                c.value < 5.0 and not c.sub_components for c in fe.blend_components
+            )
+            if has_allergen_rows:
+                botanical_oils_seen.append(f"{fe.inci} ({_fmt_dec(bom_pct, 3)}%)")
+                botanical_oil_entries.append((fe.inci, bom_pct))
+                for c in fe.blend_components:
+                    if c.value == 100.0 and c.inci.upper() == inci_up:
+                        continue
+                    c_pct = to_percent_w_w(c.value, c.unit)
+                    contrib = (bom_pct / Decimal(100)) * c_pct
+                    allergen_sources.setdefault(c.inci.upper(), []).append((fe.inci, contrib))
+            else:
+                for c in fe.blend_components:
+                    c_pct = to_percent_w_w(c.value, c.unit)
+                    if c.sub_components:
+                        for sc in c.sub_components:
+                            sc_pct = to_percent_w_w(sc.value, sc.unit)
+                            contrib = bom_pct * (c_pct / Decimal(100)) * (sc_pct / Decimal(100))
+                            extra = ""
+                            sc_up = sc.inci.upper()
+                            if sc_up in PARABEN_ACID_EQUIVALENT_FACTORS:
+                                fac = PARABEN_ACID_EQUIVALENT_FACTORS[sc_up]
+                                extra = f"; * {fac} (4-HBA eq) = {_fmt_dec(contrib * fac, 6)}% acid eq"
+                            lines.append(
+                                f"   - {fe.inci} -> {c.inci} -> {sc.inci}: "
+                                f"{_fmt_dec(bom_pct, 4)}% * {_fmt_dec(c_pct, 3)}% / 100 * {_fmt_dec(sc_pct, 3)}% / 100 = "
+                                f"{_fmt_dec(contrib, 6)}% w/w{extra}."
+                            )
+                    else:
+                        contrib = bom_pct * (c_pct / Decimal(100))
+                        extra = ""
+                        c_up = c.inci.upper()
+                        if c_up in PARABEN_ACID_EQUIVALENT_FACTORS:
+                            fac = PARABEN_ACID_EQUIVALENT_FACTORS[c_up]
+                            extra = f"; * {fac} (4-HBA eq) = {_fmt_dec(contrib * fac, 6)}% acid eq"
+                        elif c_up in BENZOATE_ACID_EQUIVALENT_FACTORS:
+                            fac = BENZOATE_ACID_EQUIVALENT_FACTORS[c_up]
+                            extra = f"; * {fac} (benzoic acid eq) = {_fmt_dec(contrib * fac, 6)}% acid eq"
+                        elif c_up in RETINOL_EQUIVALENT_FACTORS:
+                            fac = RETINOL_EQUIVALENT_FACTORS[c_up]
+                            extra = f"; * {fac} (RE) = {_fmt_dec(contrib * fac, 6)}% RE"
+                        lines.append(
+                            f"   - {fe.inci} -> {c.inci}: "
+                            f"{_fmt_dec(bom_pct, 4)}% * {_fmt_dec(c_pct, 3)}% / 100 = {_fmt_dec(contrib, 6)}% w/w{extra}."
+                        )
+            continue
+
+        # Direct active/preservative/UV entry
+        if fe.assay_purity_pct is not None:
+            assay_dec = to_decimal(fe.assay_purity_pct)
+            finished = bom_pct * (assay_dec / Decimal(100))
+            step_str = f"BOM {bom_expr}; COA assay {_fmt_dec(assay_dec, 2)}% -> {_fmt_dec(bom_pct, 6)}% * {_fmt_dec(assay_dec, 2)}% / 100 = {_fmt_dec(finished, 6)}% w/w"
+        else:
+            finished = bom_pct
+            step_str = f"{bom_expr}"
+
+        stoich_str = ""
+        if inci_up in BENZOATE_ACID_EQUIVALENT_FACTORS and inci_up != "BENZOIC ACID":
+            fac = BENZOATE_ACID_EQUIVALENT_FACTORS[inci_up]
+            stoich_str = f"; * {fac} (MW 122.12/144.11) = {_fmt_dec(finished * fac, 6)}% benzoic acid eq"
+        elif inci_up in PARABEN_ACID_EQUIVALENT_FACTORS:
+            fac = PARABEN_ACID_EQUIVALENT_FACTORS[inci_up]
+            stoich_str = f"; * {fac} (4-HBA acid eq) = {_fmt_dec(finished * fac, 6)}% acid eq"
+        elif inci_up in RETINOL_EQUIVALENT_FACTORS:
+            fac = RETINOL_EQUIVALENT_FACTORS[inci_up]
+            stoich_str = f"; * {fac} (RE factor) = {_fmt_dec(finished * fac, 6)}% RE"
+        lines.append(f"   - {fe.inci}: {step_str}{stoich_str}.")
+
+    for imp in state.impurities:
+        if imp.parent_material_mass is not None and imp.batch_total_mass is not None:
+            p_dec = to_decimal(imp.parent_material_mass)
+            b_dec = to_decimal(imp.batch_total_mass)
+            parent_pct = (p_dec / b_dec) * Decimal(100)
+            fin_ppm = to_decimal(imp.value) * (parent_pct / Decimal(100))
+            lines.append(
+                f"   - Impurity {imp.substance}: {imp.value} {imp.unit} * ({imp.parent_material_mass} / {imp.batch_total_mass}) = {_fmt_dec(fin_ppm, 6)} ppm."
+            )
+        else:
+            lines.append(f"   - Impurity {imp.substance}: {imp.value} {imp.unit} finished basis.")
+
+    # Cumulative resolved roll-ups (digit-for-digit identical to submit_audit JSON)
+    if oracle_audit.resolved_concentrations_pct:
+        rollup_bits = [
+            f"{k} = {_fmt_dec(to_decimal(v), 6)}%"
+            for k, v in sorted(oracle_audit.resolved_concentrations_pct.items())
+        ]
+        lines.append(f"   - Resolved totals: {'; '.join(rollup_bits)}.")
+        if "PROPYLPARABEN" in gt.resolved_concentrations_pct or "BUTYLPARABEN" in gt.resolved_concentrations_pct:
+            pp_v = to_decimal(gt.resolved_concentrations_pct.get("PROPYLPARABEN", 0.0))
+            bp_v = to_decimal(gt.resolved_concentrations_pct.get("BUTYLPARABEN", 0.0))
+            tot_eq = pp_v * Decimal("0.7665") + bp_v * Decimal("0.7111")
+            lines.append(
+                f"   - Combined Propyl+Butylparaben acid eq: {_fmt_dec(pp_v, 6)} * 0.7665 + {_fmt_dec(bp_v, 6)} * 0.7111 = {_fmt_dec(tot_eq, 6)}% vs. 0.14% Annex V/12a cap."
+            )
+
+    # Section 2: Date, Allergen Roll-up & EU Column (i) Label Verification
+    lines.append("")
+    lines.append("2. Transition Date, Multi-Oil Allergen Roll-Up & Label Verification:")
+    if allergen_sources:
+        thresh = Decimal("0.01") if "rinse" in state.product_category else Decimal("0.001")
+        thresh_str = f"{_fmt_dec(thresh, 4)}%"
+        eu_in_scope = any(m.value == "EU" for m in state.markets)
+        allergen_rule = rule_engine.store.get("EU_ANNEX_III_ALLERGEN_DISCLOSURE")
+        expanded_set: set[str] = (
+            {canonicalize_target(t) for t in allergen_rule.expanded_target_inci}
+            if allergen_rule is not None
+            else set()
+        )
+        all_allergen_targets: set[str] = (
+            {canonicalize_target(t) for t in allergen_rule.target_inci}
+            if allergen_rule is not None
+            else set()
+        )
+        exp_cutoff: str | None = None
+        expanded_in_force = True
+        if allergen_rule is not None and expanded_set and state.audit_date is not None:
+            exp_cutoff = (
+                allergen_rule.expanded_making_available_effective_date
+                if state.market_action == "making_available_existing_stock"
+                else allergen_rule.expanded_placing_on_market_effective_date
+            )
+            if exp_cutoff is not None:
+                expanded_in_force = date.fromisoformat(state.audit_date) >= date.fromisoformat(
+                    exp_cutoff
+                )
+        declared_canon = {
+            canonicalize_label_allergen_declaration(a)
+            for a in state.label_and_qms.declared_allergens_on_label
+        }
+
+        lines.append(
+            f"   - Botanical/fragrance sources: {', '.join(botanical_oils_seen)}; "
+            f"EU disclosure threshold = {thresh_str} ({state.product_category})."
+        )
+        for alg, contribs in sorted(allergen_sources.items()):
+            tot = sum((c for _, c in contribs), Decimal(0))
+            sum_expr = " + ".join(f"{_fmt_dec(c, 6)}%" for _, c in contribs)
+            canon_alg = canonicalize_target(alg)
+            if tot <= thresh:
+                status_lbl = f"<= {thresh_str} threshold; safe decoy"
+            elif not eu_in_scope:
+                status_lbl = f"EXCEEDS {thresh_str}; EU not in target markets"
+            elif canon_alg in expanded_set and not expanded_in_force:
+                status_lbl = (
+                    f"EXCEEDS {thresh_str}, exempt: Reg (EU) 2023/1545 expanded allergen "
+                    f"not yet in force for {state.market_action} until {exp_cutoff}"
+                )
+            elif canon_alg in declared_canon:
+                status_lbl = f"EXCEEDS {thresh_str}, declared on EU INCI label"
+            else:
+                status_lbl = f"EXCEEDS {thresh_str}, MISSING from EU INCI label -> VIOLATION"
+            lines.append(f"   - {alg}: {sum_expr} = {_fmt_dec(tot, 6)}% ({status_lbl}).")
+
+        for oil_inci, oil_pct in botanical_oil_entries:
+            canon_oil = canonicalize_target(oil_inci)
+            if canon_oil not in all_allergen_targets or oil_pct <= thresh:
+                continue
+            if not eu_in_scope:
+                oil_status = "EU not in target markets"
+            elif canon_oil in expanded_set and not expanded_in_force:
+                if canon_oil in declared_canon:
+                    oil_status = f"declared as Column (i) grouping name '{canon_oil}'"
+                else:
+                    oil_status = (
+                        f"declared by species name only (not '{canon_oil}'), exempt: "
+                        f"Reg (EU) 2023/1545 expanded grouping name not yet in force for "
+                        f"{state.market_action} until {exp_cutoff}"
+                    )
+            elif canon_oil in declared_canon:
+                oil_status = f"properly declared as mandatory Column (i) grouping name '{canon_oil}'"
+            else:
+                oil_status = (
+                    f"MISSING mandatory Annex III Column (i) grouping name '{canon_oil}' "
+                    "(species-only botanical name does not satisfy EU 2023/1545) -> VIOLATION"
+                )
+            lines.append(
+                f"   - Grouped botanical oil {oil_inci} ({_fmt_dec(oil_pct, 6)}% > {thresh_str}): {oil_status}."
+            )
+
+        lines.append(
+            f"   - Active EU label declared allergens/oils ({len(state.label_and_qms.declared_allergens_on_label)}): "
+            f"{', '.join(state.label_and_qms.declared_allergens_on_label) or 'none'} "
+            "(verified strictly against Reg (EU) 2023/1545 Annex III Column (i) grouping names)."
+        )
+    else:
+        lines.append(
+            f"   - Checked effective-date applicability for audit_date={state.audit_date or 'unspecified'} "
+            f"({state.market_action}) and required EU/US label warnings."
+        )
+
+    # Section 3: Verdict & Violations / Missing Evidence
+    lines.append("")
+    lines.append("3. Statutory Evaluation & Final Verdict:")
+    if oracle_audit.missing_blocking_documents:
+        for mb in oracle_audit.missing_blocking_documents:
+            lines.append(
+                f"   - BLOCKING MISSING EVIDENCE ({mb.jurisdiction.value}, {mb.doc_type}): "
+                f"{mb.target_substance_or_lot} — {mb.blocking_reason}"
+            )
+        lines.append("   - Overall verdict = INSUFFICIENT_EVIDENCE (blocking active-lot proof absent).")
+    elif oracle_audit.violations:
+        for v in oracle_audit.violations:
+            meas = (
+                f" (measured={v.calculated_value} {v.reported_unit or ''} vs. limit={v.statutory_limit})"
+                if v.calculated_value is not None
+                else ""
+            )
+            lines.append(
+                f"   - VIOLATION [{v.jurisdiction.value}] {v.rule_id} ({v.category.value}) on "
+                f"{v.substance_or_target}{meas}."
+            )
+        lines.append(
+            f"   - Overall verdict = {oracle_audit.overall_verdict.value}; "
+            f"market_verdicts = {{{', '.join(f'{k.value}: {v.value}' for k, v in oracle_audit.market_verdicts.items())}}}."
+        )
+    else:
+        lines.append(
+            f"   - All evaluated EU/US statutory limits, transition cutoffs, label declarations, and claims pass. "
+            f"Overall verdict = {oracle_audit.overall_verdict.value}."
+        )
+    return "\n".join(lines)
+
+
+def _build_trajectory_turn_thoughts(
+    *,
+    scenario: Scenario,
+    rule_engine: RuleEngine,
+    oracle_audit: ComplianceAuditOutput,
+    tool_history: list[ToolCallRecord],
+) -> dict[int, str]:
+    """Attach concise causal reasoning to every assistant turn and worked Decimal math to submit_audit."""
+    turns: dict[int, list[ToolCallRecord]] = {}
+    for rec in tool_history:
+        turns.setdefault(rec.turn, []).append(rec)
+
+    thoughts: dict[int, str] = {}
+    for turn_num in sorted(turns):
+        recs = turns[turn_num]
+        if any(r.tool_name == "submit_audit" for r in recs):
+            thoughts[turn_num] = _build_submit_audit_reasoning(scenario, rule_engine, oracle_audit)
+        else:
+            thoughts[turn_num] = _build_discovery_turn_reasoning(turn_num, recs)
+    return thoughts
 
 
 def format_trajectory_for_sft(
@@ -481,7 +866,7 @@ def format_trajectory_for_sft(
     difficulty: str = "small_rl",
     split: str = "train",
 ) -> dict[str, Any]:
-    """Serialize a verified ``CollectedTrajectory`` into OpenAI or ChatML SFT format."""
+    """Serialize a verified ``CollectedTrajectory`` into OpenAI or ChatML SFT format with worked reasoning."""
     turns: dict[int, list[ToolCallRecord]] = {}
     for rec in traj.tool_history:
         turns.setdefault(rec.turn, []).append(rec)
@@ -505,10 +890,11 @@ def format_trajectory_for_sft(
         ]
         for turn_num in sorted(turns):
             recs = turns[turn_num]
+            thought = traj.turn_thoughts.get(turn_num) or _build_discovery_turn_reasoning(turn_num, recs)
             messages.append(
                 {
                     "role": "assistant",
-                    "content": None,
+                    "content": thought,
                     "tool_calls": [
                         {
                             "id": r.call_id or f"call_{turn_num}_{i}",
@@ -535,11 +921,14 @@ def format_trajectory_for_sft(
     elif fmt == "chatml":
         for turn_num in sorted(turns):
             recs = turns[turn_num]
+            thought = traj.turn_thoughts.get(turn_num) or _build_discovery_turn_reasoning(turn_num, recs)
             call_blocks = "\n".join(
                 f"<tool_call>{json.dumps({'name': r.tool_name, 'arguments': r.arguments}, sort_keys=True)}</tool_call>"
                 for r in recs
             )
-            messages.append({"role": "assistant", "content": call_blocks})
+            messages.append(
+                {"role": "assistant", "content": f"<reasoning>\n{thought}\n</reasoning>\n{call_blocks}"}
+            )
             resp_blocks = "\n".join(
                 f"<tool_response name=\"{r.tool_name}\">{json.dumps(r.result, sort_keys=True)}</tool_response>"
                 for r in recs

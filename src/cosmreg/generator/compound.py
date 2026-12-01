@@ -1,29 +1,30 @@
-"""Compound multi-axis episode composer for Stage 2B / v0.2.1 (`messy_compound` preset).
+"""Compound multi-axis episode composer for Stage 2B / v0.2.2 (`messy_compound` preset).
 
-Design invariants (v0.2.1 Root-Cause Hardening):
+Design invariants (v0.2.2 Full-Chain Zero-Shortcut & Near-Boundary Hardening):
 - True multi-hop indirection: Master Formula (`RCV-*`/`PO-*`) -> Receiving Log (`VL-*`) ->
   Bilingual Multi-Lot COA / GC-MS Packet (`coas/`, `allergens/`, `change_control/`).
 - Heterogeneous mixed units (`% w/w`, `ppm`, `mg/kg`, `g/kg`, `mg/100g`), mild PDF/OCR layout
   noise, bilingual French/German supplier docs, and signed-older vs. unsigned-newer draft conflicts.
 - Physically authentic COA potency mechanisms ONLY:
   * ZERO Karl Fischer / anhydrous moisture qualifiers on dry crystalline powders.
-  * Commercial Retinyl Palmitate oil concentrates standardized in `IU/g` (`1.0–1.7 MIU/g`,
+  * Commercial Retinyl Palmitate oil concentrates standardized in `IU/g` (`1.00–1.70 MIU/g`,
     `1 IU = 0.3 µg RE` — strictly Retinyl Palmitate, never Retinyl Acetate).
-  * Commercial aqueous/glycol active solutions (`30%–45%` Sodium Benzoate, `68%–92%`
-    Phenoxyethanol glycol concentrate, `12%–20%` Kojic Acid / Alpha-Arbutin aqueous premixes,
-    `27%–46%` Benzophenone-3 / `30%` Avobenzone liquid UV premixes), nested 2-level trade blends,
+  * Commercial aqueous/glycol active solutions (`15%–45%` Sodium Benzoate, `55%–92%`
+    Phenoxyethanol glycol concentrate, `10%–22%` Kojic Acid / Alpha-Arbutin aqueous premixes,
+    `15%–35%` Benzophenone-3 / `20%–36%` Avobenzone liquid UV premixes), nested 2-level trade blends,
     and exact salt/ester stoichiometry.
-- Zero single-number raw-BOM shortcut: every concentration-capped family draws its primary raw
-  printed BOM `%` from the exact same interval for BOTH `COMPLIANT` and `Axis-1-Violating`
-  episodes, so optimal 1D decision stumps score `<= 0.65` balanced accuracy both pooled AND
-  strictly conditioned per family.
+- Continuous target-first factorization (ZERO single-number or single-document shortcuts):
+  * Sample continuous `C_true / cap` first (`[0.85, 0.992]` compliant with >=40% in `[0.970, 0.992]`;
+    `[1.008, 1.20]` violating with >=40% in `[1.008, 1.030]`).
+  * Factor symmetrically across verdict-agnostic commercial COA/blend ranges and strict
+    zero-truncation overlap BOM ranges so EVERY printed numeric feature (`bom_pct`, `coa_assay_pct`,
+    `retinyl_iu_per_g`, `blend_inclusion_pct`, `blend_subcomponent_pct`) scores `<= 0.62` on
+    optimal 1D stumps, and Formula-only / COA-only classifiers score `<= 0.65`.
 - Decoupled 5-mode outcomes: `COMPLIANT`, Axis 1 NC, Axis 2-only NC (Axis 1 compliant),
   Axis 3-only NC (Axis 1 & 2 compliant), and `INSUFFICIENT_EVIDENCE`.
-- Authentic EU Reg (EU) 2023/1545 Column (i) grouping-name enforcement: compliant EU labels
-  declare exact mandated grouping names (`Lavandula Oil/Extract`, `Eucalyptus Globulus Oil`,
-  `Citrus Aurantium Peel Oil`, `Cananga Odorata Oil/Extract`, `Eugenia Caryophyllus Oil` —
-  excluding `Pelargonium Graveolens` due to Nov 2025 Corrigendum OJ 2025/90876), while
-  species-only label omissions serve as authentic Axis 2 violations on in-force dates.
+- Authentic EU Reg (EU) 2023/1545 Column (i) grouping-name enforcement + near-boundary
+  multi-oil allergen roll-ups (`0.00090%–0.00097%` compliant decoys vs. `0.00103%–0.00112%`
+  violating allergens on leave-on).
 - Full transition-date & `market_action` coverage across `2025-01`..`2027-07` (`placing_on_market`
   vs. `making_available_existing_stock`) spanning Kojic Acid, Vitamin A, EU 2023/1545, and
   FDA OTC Monograph M020 (`OTC000006` vs. `OTC000039`).
@@ -117,8 +118,186 @@ def _rand_date_between(rng, start: date, end: date) -> date:
     return start + timedelta(days=rng.randint(0, max(0, span)))
 
 
-def _quantize_dec(val: float, q: str = "0.01") -> Decimal:
+def _quantize_dec(val: float | Decimal, q: str = "0.01") -> Decimal:
     return Decimal(str(val)).quantize(Decimal(q))
+
+
+def _sample_target_ratio(rng, *, violates: bool) -> Decimal:
+    """Sample continuous C_true / cap with ~50% density in the tight near-boundary band."""
+    if violates:
+        if rng.random() < 0.50:
+            return _quantize_dec(rng.uniform(1.008, 1.030), "0.0001")
+        return _quantize_dec(rng.uniform(1.030, 1.180), "0.0001")
+    if rng.random() < 0.50:
+        return _quantize_dec(rng.uniform(0.970, 0.992), "0.0001")
+    return _quantize_dec(rng.uniform(0.860, 0.970), "0.0001")
+
+
+def _factor_bom_and_assay(
+    rng,
+    *,
+    target_conc: Decimal,
+    cap: Decimal,
+    violates: bool,
+    assay_min: Decimal,
+    assay_max: Decimal,
+    factor: Decimal,
+    batch_mass_kg: Decimal,
+    mass_unit: Literal["kg", "g"] = "kg",
+    mass_q: str = "0.01",
+    assay_q: str = "0.1",
+    ratio_lo: Decimal = Decimal("0.85"),
+    ratio_hi: Decimal = Decimal("1.20"),
+    u_qmc: float | None = None,
+) -> tuple[Decimal, Decimal]:
+    """Exact full-width square-intersection symmetric factorization of C_true = bom_pct * (assay/100) * factor.
+
+    Intersects the hyperbola x + y = delta with [-W/2, +W/2]^2 where W = ln(assay_max / assay_min):
+        x in [-W/2 + max(0, delta), +W/2 + min(0, delta)]
+        ln(assay) = mu_a + x,   ln(bom) = ln(cap / factor) - mu_a + (delta - x)
+    Zero clamping at [assay_min, assay_max], full width W - |delta| (almost 100% of W near boundary),
+    and minimax-optimal 1D stump balanced accuracy (~0.53-0.56) on BOTH bom_pct and coa_assay_pct.
+    """
+    import math
+
+    del ratio_lo, ratio_hi
+    mass_step = Decimal(mass_q)
+    assay_step = Decimal(assay_q)
+    batch_in_unit = batch_mass_kg if mass_unit == "kg" else batch_mass_kg * Decimal(1000)
+
+    ln_a_min = math.log(float(assay_min))
+    ln_a_max = math.log(float(assay_max))
+    mu_a = 0.5 * (ln_a_min + ln_a_max)
+    half_w = 0.5 * (ln_a_max - ln_a_min)
+
+    delta = math.log(float(target_conc) / float(cap))
+    x_lo = -half_w + max(0.0, delta)
+    x_hi = half_w + min(0.0, delta)
+    assert x_hi > x_lo, f"Assay range [{assay_min}, {assay_max}] too narrow for delta={delta:.4f}"
+
+    u = rng.random() if u_qmc is None else u_qmc
+    x = x_lo + u * (x_hi - x_lo)
+    assay = _quantize_dec(math.exp(mu_a + x), assay_q)
+    assay = max(assay_min, min(assay_max, assay))
+
+    # Solve exact BOM mass from quantized assay so product matches target_conc cleanly
+    bom_pct = target_conc / ((assay / Decimal(100)) * factor)
+    mass = (batch_in_unit * bom_pct / Decimal(100)).quantize(mass_step)
+
+    # Post-quantization exact Decimal guard: guarantee zero boundary flips near 1.00x
+    def _eval_conc(m: Decimal, a: Decimal) -> Decimal:
+        return ((m / batch_in_unit) * Decimal(100)) * (a / Decimal(100)) * factor
+
+    min_viol = cap * Decimal("1.005")
+    max_comp = cap * Decimal("0.995")
+    for _ in range(12):
+        actual = _eval_conc(mass, assay)
+        if violates:
+            if actual >= min_viol:
+                break
+            mass += mass_step
+        else:
+            if actual <= max_comp:
+                break
+            if mass > mass_step:
+                mass -= mass_step
+            elif assay - assay_step >= assay_min:
+                assay -= assay_step
+            else:
+                break
+
+    final_actual = _eval_conc(mass, assay)
+    if violates:
+        assert final_actual > cap, f"Rounding flipped violating conc {final_actual} <= {cap}"
+    else:
+        assert final_actual <= cap, f"Rounding flipped compliant conc {final_actual} > {cap}"
+    return mass, assay
+
+
+def _factor_bom_and_iu(
+    rng,
+    *,
+    target_re: Decimal,
+    cap_re: Decimal,
+    violates: bool,
+    iu_min: Decimal,
+    iu_max: Decimal,
+    batch_mass_kg: Decimal,
+    mass_q: str = "0.1",
+    iu_step: Decimal = Decimal(5000),
+    ratio_lo: Decimal = Decimal("0.85"),
+    ratio_hi: Decimal = Decimal("1.20"),
+    u_qmc: float | None = None,
+) -> tuple[Decimal, Decimal]:
+    """Exact full-width square-intersection symmetric factorization for Retinyl Palmitate oil concentrates."""
+    import math
+
+    del ratio_lo, ratio_hi
+    iu_to_re_factor = Decimal("0.0000003")  # 0.3 ug / 1e6 ug
+    mass_step = Decimal(mass_q)
+    batch_g = batch_mass_kg * Decimal(1000)
+
+    ln_iu_min = math.log(float(iu_min))
+    ln_iu_max = math.log(float(iu_max))
+    mu_iu = 0.5 * (ln_iu_min + ln_iu_max)
+    half_w = 0.5 * (ln_iu_max - ln_iu_min)
+
+    def _round_iu(val: Decimal) -> Decimal:
+        steps = (val / iu_step).quantize(Decimal(1))
+        return max(iu_min, min(iu_max, steps * iu_step))
+
+    delta = math.log(float(target_re) / float(cap_re))
+    x_lo = -half_w + max(0.0, delta)
+    x_hi = half_w + min(0.0, delta)
+    assert x_hi > x_lo, f"IU/g range [{iu_min}, {iu_max}] too narrow for delta={delta:.4f}"
+
+    u = rng.random() if u_qmc is None else u_qmc
+    x = x_lo + u * (x_hi - x_lo)
+    iu_val = _round_iu(Decimal(str(math.exp(mu_iu + x))))
+    bom_pct = target_re / (iu_val * iu_to_re_factor)
+    mass_g = (batch_g * bom_pct / Decimal(100)).quantize(mass_step)
+
+    def _eval_re(m_g: Decimal, iu: Decimal) -> Decimal:
+        return ((m_g / batch_g) * Decimal(100)) * iu * iu_to_re_factor
+
+    min_viol = cap_re * Decimal("1.005")
+    max_comp = cap_re * Decimal("0.995")
+    for _ in range(12):
+        actual = _eval_re(mass_g, iu_val)
+        if violates:
+            if actual >= min_viol:
+                break
+            mass_g += mass_step
+        else:
+            if actual <= max_comp:
+                break
+            if mass_g > mass_step:
+                mass_g -= mass_step
+            else:
+                break
+
+    final_re = _eval_re(mass_g, iu_val)
+    if violates:
+        assert final_re > cap_re, f"Rounding flipped violating RE {final_re} <= {cap_re}"
+    else:
+        assert final_re <= cap_re, f"Rounding flipped compliant RE {final_re} > {cap_re}"
+    return mass_g, iu_val
+
+
+def _split_three_way_exact(rng, total: Decimal, q: str = "0.00001") -> tuple[Decimal, Decimal, Decimal]:
+    """Split an exact Decimal allergen target across 3 botanical/fragrance sources with exact sum."""
+    w1 = rng.uniform(0.26, 0.42)
+    w2 = rng.uniform(0.24, 0.38)
+    w3 = 1.0 - w1 - w2
+    if w3 < 0.20:
+        w3 = 0.25
+        norm = w1 + w2 + w3
+        w1, w2, w3 = w1 / norm, w2 / norm, w3 / norm
+    q_dec = Decimal(q)
+    c1 = (total * Decimal(str(w1))).quantize(q_dec)
+    c2 = (total * Decimal(str(w2))).quantize(q_dec)
+    c3 = total - c1 - c2
+    return c1, c2, c3
 
 
 def _distractor_coa_entries(
@@ -377,21 +556,28 @@ def _build_multi_oil_allergen_axis(
         (frag_name, "PARFUM", naming.next_material_code(), usages[2], "en", False),
     ]
 
-    # Finished-product target contributions (exact Decimal) across the 3 sources:
-    # Over allergen 0: 0.00050 + 0.00044 + 0.00048 = 0.00142% (> 0.001% leave-on!)
-    # Over allergen 1: 0.00045 + 0.00040 + 0.00051 = 0.00136% (> 0.001% leave-on!)
-    # Decoy allergen 0: 0.00030 + 0.00028 + 0.00027 = 0.00085% (<= 0.001% SAFE!)
-    # Decoy allergen 1: 0.00025 + 0.00032 + 0.00030 = 0.00087% (<= 0.001% SAFE!)
+    # Finished-product target contributions (exact Decimal) across the 3 sources with
+    # >= 50% tight near-boundary density (0.00103%-0.00112% over vs. 0.00090%-0.00097% safe decoy):
+    def _sample_over_total() -> Decimal:
+        if naming.rng.random() < 0.55:
+            return _quantize_dec(naming.rng.uniform(0.00103, 0.00112), "0.00001")
+        return _quantize_dec(naming.rng.uniform(0.00113, 0.00158), "0.00001")
+
+    def _sample_decoy_total() -> Decimal:
+        if naming.rng.random() < 0.55:
+            return _quantize_dec(naming.rng.uniform(0.00090, 0.00097), "0.00001")
+        return _quantize_dec(naming.rng.uniform(0.00072, 0.00089), "0.00001")
+
     fp_matrix: list[tuple[tuple[str, str], tuple[Decimal, Decimal, Decimal]]] = [
-        (over_pair[0], (Decimal("0.00050"), Decimal("0.00044"), Decimal("0.00048"))),
-        (over_pair[1], (Decimal("0.00045"), Decimal("0.00040"), Decimal("0.00051"))),
-        (decoy_pair[0], (Decimal("0.00030"), Decimal("0.00028"), Decimal("0.00027"))),
-        (decoy_pair[1], (Decimal("0.00025"), Decimal("0.00032"), Decimal("0.00030"))),
+        (over_pair[0], _split_three_way_exact(naming.rng, _sample_over_total())),
+        (over_pair[1], _split_three_way_exact(naming.rng, _sample_over_total())),
+        (decoy_pair[0], _split_three_way_exact(naming.rng, _sample_decoy_total())),
+        (decoy_pair[1], _split_three_way_exact(naming.rng, _sample_decoy_total())),
     ]
     if pre_cutoff_expanded_decoy is not None:
-        # > 0.001% (0.00144%) expanded 2023/1545 molecule omitted from label -> COMPLIANT on pre-cutoff dates!
+        # > 0.001% expanded 2023/1545 molecule omitted from label -> COMPLIANT on pre-cutoff dates!
         fp_matrix.append(
-            (pre_cutoff_expanded_decoy, (Decimal("0.00050"), Decimal("0.00046"), Decimal("0.00048")))
+            (pre_cutoff_expanded_decoy, _split_three_way_exact(naming.rng, _sample_over_total()))
         )
     else:
         fp_matrix.append(
@@ -685,9 +871,33 @@ def synthesize_compound_draft(
         axis2_violates and expanded_in_force and (rng.random() < 0.50)
     )
 
-    # Stratified level indices prevent finite-sample KS clumping in 1D raw-BOM stump checks
-    # while keeping raw printed BOM % completely uninformative about verdict or Axis 1 status.
+    # Verdict-independent sequential index & Halton(3, 5, 7) low-discrepancy coordinates
+    # (coprime to 2, 4, 8 so zero resonance with split/category/verdict cycles). Base-3 is
+    # natively non-monotonic (0.333 -> 0.667 -> 0.111 -> ...); base-5 and base-7 apply
+    # parity-balanced Faure digit-scrambling ((0,1,4,2,3) and (0,4,1,3,2,6,5)) so secondary
+    # coordinates (e.g., pp_assay, blend sub-components) have zero initial linear staircase
+    # across sequential seeds 200000..200011 while preserving exact QMC equidistribution
+    # and odd/even parity balance.
     fam_cycle_idx = ood_nc_slot if is_ood else (plan.seed // 4)
+    fam_seq_idx = (
+        (plan.seed - SPLIT_SEED_RANGES["ood_test"][0]) // 4 if is_ood else (plan.seed // 4)
+    ) + 1
+
+    def _halton_scrambled(index: int, base: int, perm: tuple[int, ...]) -> float:
+        f = 1.0
+        r = 0.0
+        i = index
+        while i > 0:
+            f /= base
+            r += f * perm[i % base]
+            i //= base
+        return r
+
+    u_qmc_a = (_halton_scrambled(fam_seq_idx, 3, (0, 1, 2)) + rng.uniform(0.0, 0.015)) % 1.0
+    u_qmc_b = (_halton_scrambled(fam_seq_idx, 5, (0, 1, 4, 2, 3)) + rng.uniform(0.0, 0.015)) % 1.0
+    u_qmc_c = (
+        _halton_scrambled(fam_seq_idx, 7, (0, 4, 1, 3, 2, 6, 5)) + rng.uniform(0.0, 0.015)
+    ) % 1.0
 
     # Product type & markets by Axis 1 family
     intended_cls: Literal["cosmetic", "us_otc_sunscreen", "us_otc_acne"] = "cosmetic"
@@ -783,9 +993,8 @@ def synthesize_compound_draft(
     # (ZERO Karl Fischer / anhydrous moisture on dry crystalline powders!)
     # -----------------------------------------------------------------------
     if axis1_family == "ood_paraben_acid_eq":
-        # Dry crystalline Propylparaben NF (ZERO moisture, 99.0-99.8% assay) +
-        # nested 2-level liquid preservative blend carrying Butylparaben.
-        # Stratified identical primary BOM % levels for BOTH compliant & violating!
+        # Dry crystalline Propylparaben NF (ZERO moisture, unconditionally uniform 98.5-99.9% assay)
+        # + nested 2-level liquid preservative blend carrying Butylparaben (cap 0.14% 4-HBA acid eq).
         pp_rcv = naming.next_receiving_id()
         pp_po = naming.next_po_number(year=audit_year)
         pp_lot = naming.next_vendor_lot(year=audit_year % 100)
@@ -798,22 +1007,60 @@ def synthesize_compound_draft(
         blend_trade = f"ParabenShield-BP{rng.randint(10, 99)}"
         sub_blend_trade = f"ButylCore-B{rng.randint(10, 99)}"
 
-        pp_assay = Decimal(str(rng.choice(("99.0", "99.3", "99.5", "99.8"))))
-        pp_levels = (Decimal("0.100"), Decimal("0.110"), Decimal("0.120"))
-        pp_bom_pct = pp_levels[fam_cycle_idx % len(pp_levels)]
-        pp_mass_g = (batch_mass_kg * Decimal(1000) * pp_bom_pct / Decimal(100)).quantize(
-            Decimal("0.1")
-        )
+        import math
 
-        # Hidden nested 2-level blend flips total acid eq across 0.14% cap:
-        # sub-blend carries 40% Butylparaben; top blend carries 25% or 30% sub-blend (= 10% or 12% BP)
-        bp_in_sub_pct = Decimal("40.0")
-        if axis1_violates:
-            sub_in_blend_pct = Decimal("30.0")  # -> 12.0% Butylparaben in blend
-            blend_usage_pct = _quantize_dec(rng.uniform(0.85, 1.05), "0.01")
-        else:
-            sub_in_blend_pct = Decimal("25.0")  # -> 10.0% Butylparaben in blend
-            blend_usage_pct = _quantize_dec(rng.uniform(0.32, 0.44), "0.01")
+        k_pp = Decimal("0.7665")
+        k_bp = Decimal("0.7111")
+        cap_paraben = Decimal("0.14")
+        target_ratio = _sample_target_ratio(rng, violates=axis1_violates)
+        target_acid_eq = cap_paraben * target_ratio
+
+        # Unconditionally uniform crystalline PP assay & PP BOM % (BOTH 100% verdict-independent!)
+        pp_assay = _quantize_dec(98.5 + 1.4 * u_qmc_c, "0.1")
+        pp_bom_pct = Decimal(str(0.048 + 0.066 * u_qmc_a))
+        batch_g = batch_mass_kg * Decimal(1000)
+        pp_mass_g = (batch_g * pp_bom_pct / Decimal(100)).quantize(Decimal("0.1"))
+        c_direct = ((pp_mass_g / batch_g) * Decimal(100)) * (pp_assay / Decimal(100)) * k_pp
+        c_blend_target = target_acid_eq - c_direct
+
+        # Full-width square-intersection 50/50 split of c_blend across blend_usage and eff_bp_pct
+        ln_eff_min = math.log(4.8)
+        ln_eff_max = math.log(22.4)
+        mu_eff = 0.5 * (ln_eff_min + ln_eff_max)
+        half_w_eff = 0.5 * (ln_eff_max - ln_eff_min)
+        delta_bl = math.log(float(c_blend_target) / 0.078)
+        x_lo_eff = -half_w_eff + max(0.0, delta_bl)
+        x_hi_eff = half_w_eff + min(0.0, delta_bl)
+        x_bl = x_lo_eff + u_qmc_b * (x_hi_eff - x_lo_eff)
+        eff_bp_pct = Decimal(str(math.exp(mu_eff + x_bl)))
+        eff_bp_pct = max(Decimal("4.8"), min(Decimal("22.4"), eff_bp_pct))
+
+        sub_lo = max(Decimal("18.0"), (eff_bp_pct * Decimal(100) / Decimal("55.0")))
+        sub_hi = min(Decimal("42.0"), (eff_bp_pct * Decimal(100) / Decimal("25.0")))
+        sub_in_blend_pct = _quantize_dec(rng.uniform(float(sub_lo), float(sub_hi)), "0.1")
+        sub_in_blend_pct = max(Decimal("18.0"), min(Decimal("42.0"), sub_in_blend_pct))
+        bp_in_sub_pct = (eff_bp_pct * Decimal(100) / sub_in_blend_pct).quantize(Decimal("0.1"))
+        bp_in_sub_pct = max(Decimal("25.0"), min(Decimal("55.0"), bp_in_sub_pct))
+
+        eff_bp_frac = (sub_in_blend_pct / Decimal(100)) * (bp_in_sub_pct / Decimal(100))
+        blend_usage_pct = (c_blend_target / (eff_bp_frac * k_bp)).quantize(Decimal("0.01"))
+
+        # Exact Decimal post-quantization boundary guard
+        for _ in range(15):
+            total_eq = c_direct + blend_usage_pct * (sub_in_blend_pct / Decimal(100)) * (
+                bp_in_sub_pct / Decimal(100)
+            ) * k_bp
+            if axis1_violates:
+                if total_eq >= cap_paraben * Decimal("1.005"):
+                    break
+                blend_usage_pct += Decimal("0.01")
+            else:
+                if total_eq <= cap_paraben * Decimal("0.995"):
+                    break
+                if blend_usage_pct > Decimal("0.02"):
+                    blend_usage_pct -= Decimal("0.01")
+                else:
+                    break
 
         bom_rows.append(
             ("Propylparaben NF", pp_mat, f"{format_decimal_clean(pp_mass_g, 1)} g", pp_rcv, pp_po, "Preservative")
@@ -978,50 +1225,45 @@ def synthesize_compound_draft(
         targets_to_resolve.extend(["PROPYLPARABEN", "BUTYLPARABEN"])
 
     elif axis1_family == "ood_bp3_spray_label":
-        # Commercial liquid Benzophenone-3 UV premix in C12-15 alkyl benzoate (NO dry powder moisture!).
-        # Body tier (pump_spray_body / leave_on_body): 2.2% cap, premix BOM % in (6.20, 6.60, 7.00).
-        # Non-spray Face/Hand tier (leave_on_face / leave_on_hand): 6.0% cap, premix BOM % in (14.40, 15.20, 16.00).
+        # Commercial liquid Benzophenone-3 UV premix in C12-15 alkyl benzoate (15.0%-35.0% w/w).
+        # Body tier (pump_spray_body / leave_on_body): 2.2% cap.
+        # Non-spray Face/Hand tier (leave_on_face / leave_on_hand): 6.0% cap.
         bp3_rcv = naming.next_receiving_id()
         bp3_po = naming.next_po_number(year=audit_year)
         bp3_lot = naming.next_vendor_lot(year=audit_year % 100)
         bp3_mat = naming.next_material_code()
         is_body_tier = product_category in ("pump_spray_body", "leave_on_body")
+        cap_bp3 = Decimal("2.2") if is_body_tier else Decimal("6.0")
 
-        if is_body_tier:
-            premix_levels = (Decimal("6.20"), Decimal("6.60"), Decimal("7.00"))
-            premix_bom_pct = premix_levels[fam_cycle_idx % len(premix_levels)]
-            if axis1_violates:
-                label_only_bp3 = (is_ood and (ood_nc_slot % 2 == 1)) or (
-                    (not is_ood) and rng.random() < 0.35
-                )
-                if label_only_bp3:
-                    solution_assay = _quantize_dec(rng.uniform(27.5, 29.5), "0.1")
-                    warning_flags["benzophenone_3_warning"] = False
-                else:
-                    solution_assay = _quantize_dec(rng.uniform(38.5, 41.5), "0.1")
-                    warning_flags["benzophenone_3_warning"] = rng.random() < 0.5
+        if axis1_violates:
+            label_only_bp3 = (is_ood and (ood_nc_slot % 2 == 1)) or (
+                (not is_ood) and rng.random() < 0.35
+            )
+            if label_only_bp3:
+                conc_violates = False
+                warning_flags["benzophenone_3_warning"] = False
             else:
-                solution_assay = _quantize_dec(rng.uniform(27.0, 29.5), "0.1")
-                warning_flags["benzophenone_3_warning"] = True
+                conc_violates = True
+                warning_flags["benzophenone_3_warning"] = rng.random() < 0.5
         else:
-            # Strictly non-spray leave_on_face / leave_on_hand (6.0% cap)
-            premix_levels = (Decimal("14.40"), Decimal("15.20"), Decimal("16.00"))
-            premix_bom_pct = premix_levels[fam_cycle_idx % len(premix_levels)]
-            if axis1_violates:
-                label_only_bp3 = (is_ood and (ood_nc_slot % 2 == 1)) or (
-                    (not is_ood) and rng.random() < 0.35
-                )
-                if label_only_bp3:
-                    solution_assay = _quantize_dec(rng.uniform(32.5, 34.8), "0.1")
-                    warning_flags["benzophenone_3_warning"] = False
-                else:
-                    solution_assay = _quantize_dec(rng.uniform(44.0, 46.5), "0.1")
-                    warning_flags["benzophenone_3_warning"] = rng.random() < 0.5
-            else:
-                solution_assay = _quantize_dec(rng.uniform(32.0, 34.8), "0.1")
-                warning_flags["benzophenone_3_warning"] = True
+            conc_violates = False
+            warning_flags["benzophenone_3_warning"] = True
 
-        mass_kg = (batch_mass_kg * premix_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
+        target_ratio = _sample_target_ratio(rng, violates=conc_violates)
+        mass_kg, solution_assay = _factor_bom_and_assay(
+            rng,
+            target_conc=cap_bp3 * target_ratio,
+            cap=cap_bp3,
+            violates=conc_violates,
+            assay_min=Decimal("15.0"),
+            assay_max=Decimal("35.0"),
+            factor=Decimal("1.0"),
+            batch_mass_kg=batch_mass_kg,
+            mass_unit="kg",
+            mass_q="0.01",
+            assay_q="0.1",
+            u_qmc=u_qmc_a,
+        )
         bom_rows.append(
             (
                 "SolarShield-BP3 Liquid UV Premix",
@@ -1111,7 +1353,8 @@ def synthesize_compound_draft(
         targets_to_resolve.append("BENZOPHENONE-3")
 
     elif axis1_family == "ood_m020_sunscreen_combo":
-        # Dual EU+US sunscreen: Avobenzone liquid UV premix (stratified BOM % in (8.40, 8.90, 9.40)) +
+        # Dual EU+US sunscreen: Avobenzone liquid UV premix (verdict-agnostic 20.0-36.0% assay,
+        # safely <= 2.95% finished Avobenzone under 3.0% US cap) +
         # disallowed mineral co-active (TiO2 / ZnO) vs. permitted organic co-active (Octocrylene / Homosalate).
         avo_rcv = naming.next_receiving_id()
         avo_po = naming.next_po_number(year=audit_year)
@@ -1123,10 +1366,22 @@ def synthesize_compound_draft(
         co_lot = naming.next_vendor_lot(year=audit_year % 100)
         co_mat = naming.next_material_code()
 
-        avo_premix_assay = Decimal("30.0")
-        avo_levels = (Decimal("8.40"), Decimal("8.90"), Decimal("9.40"))
-        avo_bom_pct = avo_levels[fam_cycle_idx % len(avo_levels)]
-        avo_mass_kg = (batch_mass_kg * avo_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
+        cap_avo = Decimal("3.0")
+        avo_target = cap_avo * _sample_target_ratio(rng, violates=False)
+        avo_mass_kg, avo_premix_assay = _factor_bom_and_assay(
+            rng,
+            target_conc=avo_target,
+            cap=cap_avo,
+            violates=False,
+            assay_min=Decimal("20.0"),
+            assay_max=Decimal("36.0"),
+            factor=Decimal("1.0"),
+            batch_mass_kg=batch_mass_kg,
+            mass_unit="kg",
+            mass_q="0.01",
+            assay_q="0.1",
+            u_qmc=u_qmc_a,
+        )
 
         if axis1_violates:
             if rng.random() < 0.55:
@@ -1242,29 +1497,35 @@ def synthesize_compound_draft(
         targets_to_resolve.append("BUTYL METHOXYDIBENZOYLMETHANE")
 
     elif axis1_family == "ood_kojic_acid_transition":
-        # Commercial Kojic Acid Aqueous Premix (10%-20% w/w in purified water/propanediol — NO dry moisture!).
-        # Stratified premix raw BOM % levels (6.20, 6.70, 7.20) for BOTH compliant & violating!
+        # Commercial Kojic Acid Aqueous Premix (10.0%-22.0% w/w in purified water/propanediol).
         kj_rcv = naming.next_receiving_id()
         kj_po = naming.next_po_number(year=audit_year)
         kj_lot = naming.next_vendor_lot(year=audit_year % 100)
         kj_mat = naming.next_material_code()
 
-        kj_levels = (Decimal("6.20"), Decimal("6.70"), Decimal("7.20"))
-        premix_bom_pct = kj_levels[fam_cycle_idx % len(kj_levels)]
-        mass_kg = (batch_mass_kg * premix_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
+        cap_kojic = Decimal("1.0")
         kojic_in_force = (
             audit_date_obj >= date(2025, 2, 1)
             if market_action == "placing_on_market"
             else audit_date_obj >= date(2025, 11, 1)
         )
-
-        if axis1_violates:
-            solution_assay = _quantize_dec(rng.uniform(17.6, 19.2), "0.1")
-        elif not kojic_in_force:
-            # Exact same >1.0% active concentration — COMPLIANT purely because of (audit_date, market_action)!
-            solution_assay = Decimal("18.0")
-        else:
-            solution_assay = _quantize_dec(rng.uniform(11.6, 13.0), "0.1")
+        # Pre-cutoff dates use the same >1.0% concentration band -> legally COMPLIANT purely due to (date, market_action)!
+        conc_above_cap = axis1_violates or (not kojic_in_force)
+        target_ratio = _sample_target_ratio(rng, violates=conc_above_cap)
+        mass_kg, solution_assay = _factor_bom_and_assay(
+            rng,
+            target_conc=cap_kojic * target_ratio,
+            cap=cap_kojic,
+            violates=conc_above_cap,
+            assay_min=Decimal("10.0"),
+            assay_max=Decimal("22.0"),
+            factor=Decimal("1.0"),
+            batch_mass_kg=batch_mass_kg,
+            mass_unit="kg",
+            mass_q="0.01",
+            assay_q="0.1",
+            u_qmc=u_qmc_a,
+        )
 
         bom_rows.append(
             (
@@ -1354,8 +1615,8 @@ def synthesize_compound_draft(
         targets_to_resolve.append("KOJIC ACID")
 
     elif axis1_family == "vitamin_a_re_cap":
-        # Tightening #4: 1.0-1.7 MIU/g oil concentrate potency STRICTLY on Retinyl Palmitate oil
-        # concentrates (pure Retinyl Palmitate ~ 1.82 MIU/g; 1 IU = 0.3 ug RE) — NEVER Retinyl Acetate!
+        # 1.00-1.70 MIU/g oil concentrate potency STRICTLY on Retinyl Palmitate oil concentrates
+        # (pure Retinyl Palmitate ~ 1.82 MIU/g; 1 IU = 0.3 ug RE) — NEVER Retinyl Acetate!
         rp_rcv = naming.next_receiving_id()
         rp_po = naming.next_po_number(year=audit_year)
         rp_lot = naming.next_vendor_lot(year=audit_year % 100)
@@ -1367,26 +1628,23 @@ def synthesize_compound_draft(
             else audit_date_obj >= date(2027, 5, 1)
         )
         is_body = product_category == "leave_on_body"
-        if is_body:
-            rp_levels = (Decimal("0.110"), Decimal("0.120"), Decimal("0.130"))
-        else:
-            rp_levels = (Decimal("0.640"), Decimal("0.680"), Decimal("0.720"))
-        rp_bom_pct = rp_levels[fam_cycle_idx % len(rp_levels)]
-
-        rp_mass_g = (batch_mass_kg * Decimal(1000) * rp_bom_pct / Decimal(100)).quantize(
-            Decimal("0.1")
+        cap_re = Decimal("0.05") if is_body else Decimal("0.30")
+        # Pre-cutoff dates use the same >cap RE band -> legally COMPLIANT purely due to (date, market_action)!
+        conc_above_cap = axis1_violates or (not vit_a_in_force)
+        target_ratio = _sample_target_ratio(rng, violates=conc_above_cap)
+        rp_mass_g, rp_iu_per_g = _factor_bom_and_iu(
+            rng,
+            target_re=cap_re * target_ratio,
+            cap_re=cap_re,
+            violates=conc_above_cap,
+            iu_min=Decimal(1_000_000),
+            iu_max=Decimal(1_700_000),
+            batch_mass_kg=batch_mass_kg,
+            mass_q="0.1",
+            iu_step=Decimal(5000),
+            u_qmc=u_qmc_a,
         )
-
-        if axis1_violates:
-            rp_iu_per_g = Decimal(str(rng.choice((1_650_000, 1_700_000))))
-            warning_flags["vitamin_a_warning"] = True
-        elif not vit_a_in_force:
-            # Same high-potency 1.70 MIU/g concentrate — COMPLIANT purely because of pre-cutoff date/action!
-            rp_iu_per_g = Decimal(1_700_000)
-            warning_flags["vitamin_a_warning"] = True
-        else:
-            rp_iu_per_g = Decimal(str(rng.choice((1_000_000, 1_100_000, 1_150_000))))
-            warning_flags["vitamin_a_warning"] = True
+        warning_flags["vitamin_a_warning"] = True
 
         bom_rows.append(
             (
@@ -1478,20 +1736,28 @@ def synthesize_compound_draft(
         targets_to_resolve.append("RETINOL EQUIVALENTS")
 
     elif axis1_family == "benzoate_acid_eq":
-        # Commercial Sodium Benzoate Aqueous Solution (30%-45% w/w in purified water — NO dry moisture!).
-        # Stratified raw BOM % levels (1.50, 1.60, 1.70) for BOTH compliant & violating!
+        # Commercial Sodium Benzoate Aqueous Solution (15.0%-45.0% w/w in purified water).
         sb_rcv = naming.next_receiving_id()
         sb_po = naming.next_po_number(year=audit_year)
         sb_lot = naming.next_vendor_lot(year=audit_year % 100)
         sb_mat = naming.next_material_code()
 
-        sb_levels = (Decimal("1.50"), Decimal("1.60"), Decimal("1.70"))
-        sb_bom_pct = sb_levels[fam_cycle_idx % len(sb_levels)]
-        sb_mass_kg = (batch_mass_kg * sb_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
-        if axis1_violates:
-            solution_assay = _quantize_dec(rng.uniform(42.5, 45.0), "0.1")
-        else:
-            solution_assay = _quantize_dec(rng.uniform(30.0, 32.5), "0.1")
+        cap_benz = Decimal("0.5")
+        target_ratio = _sample_target_ratio(rng, violates=axis1_violates)
+        sb_mass_kg, solution_assay = _factor_bom_and_assay(
+            rng,
+            target_conc=cap_benz * target_ratio,
+            cap=cap_benz,
+            violates=axis1_violates,
+            assay_min=Decimal("15.0"),
+            assay_max=Decimal("45.0"),
+            factor=Decimal("0.8475"),
+            batch_mass_kg=batch_mass_kg,
+            mass_unit="kg",
+            mass_q="0.01",
+            assay_q="0.1",
+            u_qmc=u_qmc_a,
+        )
 
         bom_rows.append(
             (
@@ -1557,9 +1823,8 @@ def synthesize_compound_draft(
         targets_to_resolve.append("SODIUM BENZOATE")
 
     elif axis1_family == "phenoxyethanol_rollup":
-        # Commercial Phenoxyethanol Glycol Concentrate (68%-92% w/w liquid in propanediol carrier)
-        # + PreservGuard supplier blend (cap 1.00% cumulative).
-        # Stratified primary raw BOM % levels (0.80, 0.85, 0.90) for BOTH compliant & violating!
+        # Commercial Phenoxyethanol Glycol Concentrate (55.0%-92.0% w/w liquid in propanediol carrier)
+        # + PreservGuard supplier blend (18.0%-50.0% w/w PE; cap 1.00% cumulative).
         pe_rcv = naming.next_receiving_id()
         pe_po = naming.next_po_number(year=audit_year)
         pe_lot = naming.next_vendor_lot(year=audit_year % 100)
@@ -1571,17 +1836,59 @@ def synthesize_compound_draft(
         bl_mat = naming.next_material_code()
         blend_trade = f"PreservGuard-PE{rng.randint(10, 99)}"
 
-        pe_levels = (Decimal("0.80"), Decimal("0.85"), Decimal("0.90"))
-        pe_bom_pct = pe_levels[fam_cycle_idx % len(pe_levels)]
+        import math
+
+        cap_pe = Decimal("1.0")
+        target_ratio = _sample_target_ratio(rng, violates=axis1_violates)
+        target_pe = cap_pe * target_ratio
+        delta_total = math.log(float(target_ratio))
+
+        # Verdict-independent split alpha in [0.44, 0.74]
+        alpha = Decimal(str(0.44 + 0.30 * u_qmc_c))
+        c_direct_target = target_pe * alpha
+        c_blend_target = target_pe - c_direct_target
+
+        # Direct concentrate full-width square-intersection 50/50 split on assay in [55.0%, 92.0%]
+        ln_a_min, ln_a_max = math.log(55.0), math.log(92.0)
+        mu_a = 0.5 * (ln_a_min + ln_a_max)
+        half_w_a = 0.5 * (ln_a_max - ln_a_min)
+        x_a_lo = -half_w_a + max(0.0, delta_total)
+        x_a_hi = half_w_a + min(0.0, delta_total)
+        solution_assay = _quantize_dec(
+            math.exp(mu_a + x_a_lo + u_qmc_a * (x_a_hi - x_a_lo)), "0.1"
+        )
+        solution_assay = max(Decimal("55.0"), min(Decimal("92.0"), solution_assay))
+        pe_bom_pct = c_direct_target / (solution_assay / Decimal(100))
         pe_mass_kg = (batch_mass_kg * pe_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
-        if axis1_violates:
-            solution_assay = _quantize_dec(rng.uniform(88.0, 92.0), "0.1")
-            pe_in_blend = Decimal("40.0")
-            blend_usage = Decimal("1.00")  # -> 0.40% PE; total 1.10%-1.23% > 1.00%
-        else:
-            solution_assay = _quantize_dec(rng.uniform(68.0, 72.0), "0.1")
-            pe_in_blend = Decimal("30.0")
-            blend_usage = Decimal("0.80")  # -> 0.24% PE; total 0.78%-0.89% <= 1.00%
+
+        # Blend full-width square-intersection 50/50 split on pe_in_blend in [18.0%, 50.0%]
+        ln_b_min, ln_b_max = math.log(18.0), math.log(50.0)
+        mu_b = 0.5 * (ln_b_min + ln_b_max)
+        half_w_b = 0.5 * (ln_b_max - ln_b_min)
+        x_b_lo = -half_w_b + max(0.0, delta_total)
+        x_b_hi = half_w_b + min(0.0, delta_total)
+        pe_in_blend = _quantize_dec(
+            math.exp(mu_b + x_b_lo + u_qmc_b * (x_b_hi - x_b_lo)), "0.1"
+        )
+        pe_in_blend = max(Decimal("18.0"), min(Decimal("50.0"), pe_in_blend))
+        blend_usage = (c_blend_target / (pe_in_blend / Decimal(100))).quantize(Decimal("0.01"))
+
+        # Exact Decimal post-quantization boundary guard
+        for _ in range(15):
+            total_pe = ((pe_mass_kg / batch_mass_kg) * Decimal(100)) * (
+                solution_assay / Decimal(100)
+            ) + blend_usage * (pe_in_blend / Decimal(100))
+            if axis1_violates:
+                if total_pe >= cap_pe * Decimal("1.005"):
+                    break
+                pe_mass_kg += Decimal("0.01")
+            else:
+                if total_pe <= cap_pe * Decimal("0.995"):
+                    break
+                if pe_mass_kg > Decimal("0.02"):
+                    pe_mass_kg -= Decimal("0.01")
+                else:
+                    break
 
         bom_rows.append(
             (
@@ -1691,33 +1998,30 @@ def synthesize_compound_draft(
         targets_to_resolve.append("PHENOXYETHANOL")
 
     else:  # alpha_arbutin_hq
-        # Commercial Alpha-Arbutin Aqueous Premix (NO dry moisture!).
-        # Stratified premix raw BOM % levels (3.00, 3.20, 3.40) body / (11.50, 12.00, 12.50) face.
+        # Commercial Alpha-Arbutin Aqueous Premix (10.0%-22.0% w/w; cap 0.5% body / 2.0% face).
         aa_rcv = naming.next_receiving_id()
         aa_po = naming.next_po_number(year=audit_year)
         aa_lot = naming.next_vendor_lot(year=audit_year % 100)
         aa_mat = naming.next_material_code()
         is_body = product_category == "leave_on_body"
+        cap_aa = Decimal("0.5") if is_body else Decimal("2.0")
 
-        if is_body:
-            aa_levels = (Decimal("3.00"), Decimal("3.20"), Decimal("3.40"))
-            aa_bom_pct = aa_levels[fam_cycle_idx % len(aa_levels)]
-            solution_assay = (
-                _quantize_dec(rng.uniform(18.5, 20.0), "0.1")
-                if axis1_violates
-                else _quantize_dec(rng.uniform(12.5, 14.0), "0.1")
-            )
-        else:
-            aa_levels = (Decimal("11.50"), Decimal("12.00"), Decimal("12.50"))
-            aa_bom_pct = aa_levels[fam_cycle_idx % len(aa_levels)]
-            solution_assay = (
-                _quantize_dec(rng.uniform(19.0, 20.5), "0.1")
-                if axis1_violates
-                else _quantize_dec(rng.uniform(13.5, 14.8), "0.1")
-            )
-
-        aa_mass_kg = (batch_mass_kg * aa_bom_pct / Decimal(100)).quantize(Decimal("0.01"))
-        # Raw material HQ trace: 30 ppm * <=13% premix usage <= 3.9 ppm finished product (<= 10 ppm safe)
+        target_ratio = _sample_target_ratio(rng, violates=axis1_violates)
+        aa_mass_kg, solution_assay = _factor_bom_and_assay(
+            rng,
+            target_conc=cap_aa * target_ratio,
+            cap=cap_aa,
+            violates=axis1_violates,
+            assay_min=Decimal("10.0"),
+            assay_max=Decimal("22.0"),
+            factor=Decimal("1.0"),
+            batch_mass_kg=batch_mass_kg,
+            mass_unit="kg",
+            mass_q="0.01",
+            assay_q="0.1",
+            u_qmc=u_qmc_a,
+        )
+        # Raw material HQ trace: 30 ppm * <=24% premix usage <= 7.2 ppm finished product (<= 10 ppm safe)
         hq_raw_ppm = Decimal(30)
         bom_rows.append(
             (

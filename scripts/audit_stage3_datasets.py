@@ -218,6 +218,26 @@ def audit_stage3_directory(data_dir: Path) -> LeakageAuditReport:
                 f"SFT row {idx} ({row.get('scenario_id')}): causality violations: {c_errs[:2]}"
             )
 
+        # Verify 100% of SFT assistant turns contain non-empty reasoning & final submit_audit shows worked math
+        assistant_msgs = [m for m in row.get("messages", []) if m.get("role") == "assistant"]
+        if not assistant_msgs:
+            report.errors.append(f"SFT row {idx} ({row.get('scenario_id')}): no assistant messages")
+        for a_idx, amsg in enumerate(assistant_msgs, start=1):
+            content = amsg.get("content")
+            if not isinstance(content, str) or len(content.strip()) < 20:
+                report.errors.append(
+                    f"SFT row {idx} ({row.get('scenario_id')}) assistant turn {a_idx}: "
+                    "missing or empty reasoning text"
+                )
+            tcalls = amsg.get("tool_calls") or []
+            if any((tc.get("function") or {}).get("name") == "submit_audit" for tc in tcalls):
+                c_str = str(content or "")
+                if "=" not in c_str or "Worked Concentration" not in c_str:
+                    report.errors.append(
+                        f"SFT row {idx} ({row.get('scenario_id')}): submit_audit turn missing "
+                        "explicit worked arithmetic reasoning"
+                    )
+
     # 2. Audit RL train & val rows
     for label, rows, lo, hi, target_set in (
         ("rl_train", rl_train_rows, 0, 99_999, train_seeds),

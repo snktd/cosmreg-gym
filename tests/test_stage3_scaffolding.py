@@ -37,14 +37,15 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     for fname in expected_files:
         assert (cfg_dir / fname).is_file(), f"Missing Stage 3 file: {fname}"
 
-    # 1. SFT config: Hosted SFT via Volumes (no retired Shared LoRA)
+    # 1. SFT config: Hosted SFT via Volumes (no retired Shared LoRA) + 32k seq_len
     sft_cfg = tomllib.loads((cfg_dir / "sft_warmstart_qwen3_5_9b.toml").read_text(encoding="utf-8"))
     assert sft_cfg["mode"] == "sft"
     assert sft_cfg["volume"] == "cosmreg-stage3"
     assert sft_cfg["model"]["name"] == "Qwen/Qwen3.5-9B"
     assert sft_cfg["data"]["name"].startswith("datasets/")
+    assert sft_cfg["data"]["seq_len"] >= 32768
 
-    # 2. RL GRPO configs: strictly train split, raw_statute, max_schema_retries=1
+    # 2. RL GRPO configs: strictly train split, raw_statute, max_schema_retries=1, 48k seq_len, 8k max_tokens
     for rl_file, expected_model in (
         ("rl_grpo_qwen3_5_9b.toml", "Qwen/Qwen3.5-9B"),
         ("rl_grpo_qwen3_6_35b_a3b.toml", "Qwen/Qwen3.6-35B-A3B"),
@@ -54,6 +55,8 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
         assert rl_cfg["volume"] == "cosmreg-stage3"
         assert rl_cfg["model"]["name"] == expected_model
         assert 80 <= rl_cfg["max_steps"] <= 120
+        assert rl_cfg["seq_len"] == 49152
+        assert rl_cfg["orchestrator"]["sampling"]["max_tokens"] == 8192
         envs = rl_cfg["orchestrator"]["env"]
         assert len(envs) >= 1
         for env_entry in envs:
@@ -62,7 +65,7 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
             assert args["regulation_mode"] == "raw_statute"
             assert args["max_schema_retries"] == 1
 
-    # 3. Hosted eval TOML matches prime_cli/utils/eval_config.py TOML_VALID_FIELDS
+    # 3. Hosted eval TOML matches prime_cli/utils/eval_config.py TOML_VALID_FIELDS + 8k max_tokens
     valid_eval_fields = {
         "env_id", "name", "args", "env_args", "taskset", "harness", "env_dir_path",
         "endpoints_path", "extra_env_kwargs", "provider", "endpoint_id", "model",
@@ -76,15 +79,57 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     }
     eval_cfg = tomllib.loads((cfg_dir / "eval_hosted_val_ood.toml").read_text(encoding="utf-8"))
     assert set(eval_cfg.keys()).issubset(valid_eval_fields)
+    assert eval_cfg["max_tokens"] == 8192
     eval_splits = {e["env_args"]["split"] for e in eval_cfg["eval"]}
     assert eval_splits == {"val", "ood_test"}
 
-    # 4. Runbook documents $75 cap, prime train models, and Phase 3.3 Branch Rule
+    # 4. Runbook documents $75 cap, prime train models, Phase 3.3 Branch Rule, Pure GRPO default, & enable_thinking
     readme = (cfg_dir / "README.md").read_text(encoding="utf-8")
     assert "$75" in readme
     assert "prime --plain train models" in readme
     assert "70.0%" in readme
     assert "Pure GRPO" in readme
+    assert "enable_thinking" in readme
+    assert "benchmarks/v0.2.2/" in readme
+    assert "matching `benchmarks/v0.2/`" not in readme
+
+
+def test_sft_warmstart_worked_arithmetic_reasoning() -> None:
+    """Assert 100% of SFT warm-start assistant turns contain non-empty reasoning text and final
+    submit_audit turns explicitly show worked Decimal arithmetic (both OpenAI and ChatML formats).
+    """
+    from cosmreg.env import CosmRegEnv
+    from cosmreg.generator import CosmRegScenarioGenerator, SplitManager
+    from cosmreg.rl.export import collect_oracle_trajectory, format_trajectory_for_sft
+    from cosmreg.rules import RuleEngine
+
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine)
+
+    for diff in ("small_rl", "lot_indexed_hard", "messy_compound"):
+        env = CosmRegEnv.gate3(difficulty=diff, split="train", rule_engine=engine)
+        for idx in range(4):
+            seed = SplitManager.resolve_seed("train", idx + (100 if diff == "messy_compound" else 0))
+            sc, plan = gen.generate_with_plan(seed, difficulty=diff, split="train")
+            traj = collect_oracle_trajectory(env, sc, plan=plan)
+
+            openai_row = format_trajectory_for_sft(traj, fmt="openai", difficulty=diff, split="train")
+            assistant_msgs = [m for m in openai_row["messages"] if m["role"] == "assistant"]
+            assert len(assistant_msgs) >= 3
+            for amsg in assistant_msgs:
+                assert isinstance(amsg["content"], str) and len(amsg["content"].strip()) >= 25
+            final_msg = assistant_msgs[-1]
+            assert any(tc["function"]["name"] == "submit_audit" for tc in final_msg["tool_calls"])
+            assert "1. Worked Concentration & Stoichiometric Arithmetic:" in final_msg["content"]
+            assert "=" in final_msg["content"]
+            assert ("*" in final_msg["content"] or "/" in final_msg["content"] or "+" in final_msg["content"])
+
+            chatml_row = format_trajectory_for_sft(traj, fmt="chatml", difficulty=diff, split="train")
+            chatml_asst = [m for m in chatml_row["messages"] if m["role"] == "assistant"]
+            assert len(chatml_asst) == len(assistant_msgs)
+            for amsg in chatml_asst:
+                assert "<reasoning>" in amsg["content"] and "</reasoning>" in amsg["content"]
+            assert "1. Worked Concentration & Stoichiometric Arithmetic:" in chatml_asst[-1]["content"]
 
 
 def test_stage3_export_and_leakage_auditor_positive_and_negative(tmp_path: Path) -> None:
