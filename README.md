@@ -21,11 +21,34 @@
 |---|---|---|
 | **1. Static Compliance Eval** | 30 single-turn audits (all documents provided upfront) | Fast check of concentration math, blend rollups, and cosmetic-vs-drug claim rules |
 | **2. Multi-Turn Document Benchmark** | 25 hand-written multi-turn audits (15 standard + 10 hard 60–80 file lot-indexed cases) plus the frozen 30-case **`v0_1_public`** suite | Tests file search, batch matching, regulatory effective dates, dual-market rules, and knowing when evidence is missing |
-| **3. Procedural RL Environment** | Infinite seeded episodes across disjoint `train`, `val`, and unseen-rule `ood_test` splits (`small_rl`, `lot_indexed_hard`, `frontier_stress`) + native Prime Intellect `verifiers.v1` package | Reinforcement learning (GRPO/RLVR) and supervised tool-use fine-tuning (SFT) with 4 held-out law families reserved strictly for testing |
+| **3. Procedural RL Environment** | Infinite seeded episodes across disjoint `train`, `val`, and unseen-rule `ood_test` splits (`small_rl`, `lot_indexed_hard`, `frontier_stress`, `messy_compound`) + native Prime Intellect `verifiers.v1` package | Reinforcement learning (GRPO/RLVR) and supervised tool-use fine-tuning (SFT) with 4 held-out law families reserved strictly for testing |
 
 ---
 
-## Frozen Public Leaderboard (`v0_1_public`, November 2026)
+## v0.2 Benchmark Leaderboard (`messy_compound`, `raw_statute`, November 2026)
+
+CosmReg-Gym **v0.2** introduces three structural upgrades over v0.1:
+1. **Default `raw_statute` regulatory retrieval:** `lookup_regulation` now returns verbatim EU Annex / US CFR legal text (no pre-digested RE/paraben conversion tables or algebraic spoilers), with `--regulation-mode open_book_summary` preserved for v0.1 backward compatibility.
+2. **Split format vs. compliance diagnostics (`max_schema_retries=1`):** One Pydantic validation retry (`-0.10` penalty) separates **Valid-JSON Rate** from **Audit Pass Rate (Given Valid JSON)** and **Compliance Failure Rate**.
+3. **Hardened `messy_compound` preset (75–105 QMS files, 2–3 simultaneous compliance axes):** True 2-hop warehouse indirection (`Master Formula RCV-*/PO-* → Receiving Ledger → Vendor Lot VL-* → Multi-Lot COA/GC-MS Packet`), bilingual EN/FR/DE supplier packets with mixed units (`% w/w`, `ppm`, `mg/kg`, `g/kg`, `mg/100g`), Karl Fischer anhydrous-basis moisture footnotes (zero formula spoilers), signed-older vs. unsigned-newer `DRAFT` conflicts, and **45 of 81** Reg (EU) 2023/1545 fragrance allergens with `2026-08-01` / `2028-08-01` transition dates.
+
+All models below are evaluated identically on **30 unseen-rule `messy_compound` episodes** (`ood_test`, seeds `200000..200029`, `--regulation-mode raw_statute`, `--max-schema-retries 1`, `--max-turns 28`, `--max-tool-calls 55`). Full JSON aggregates and secret-redacted per-episode trajectories live in [`benchmarks/v0.2/leaderboard.md`](benchmarks/v0.2/leaderboard.md), [`benchmarks/v0.2/summary.json`](benchmarks/v0.2/summary.json), and [`benchmarks/v0.2/trajectories/`](benchmarks/v0.2/trajectories/).
+
+| Tier | Provider | Model | Overall Pass (30) | Valid-JSON | Audit Pass \| Valid | Retries | Compliance Failure | Mean Reward | Mean Calls | Latency (s/case) | Top Failure Tags |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Workhorse | `gemini` | `gemini-4-hydrogen (medium)` | **100.0%** (30/30) | 100.0% | 100.0% | 0 | 0.0% | **+1.000** | 40.0 | 50.8s | — |
+| Workhorse | `openai` | `gpt-6.2-sol` | **90.0%** (27/30) | 96.7% | 93.1% | 0 | 6.7% | **+0.883** | 46.3 | 66.8s | `false_positive_flag` (2), `market_verdict_mismatch` (2), `max_tool_calls_exceeded` (1) |
+| Budget (RLVR) | `anthropic` | `claude-haiku-5-5` | **40.0%** (12/30) | 80.0% | **50.0%** | 13 | **40.0%** | **+0.252** | 36.3 | 60.5s | `malformed_tool_call` (12), `schema_validation_error` (6), `blend_rollup_math_error` (4) |
+| Baseline | `mock` | `oracle_tool_agent` | **100.0%** (30/30) | 100.0% | 100.0% | 0 | 0.0% | **+1.000** | 7.0 | 0.0s | — |
+| Baseline | `mock` | `no_retrieval_guesser` | **0.0%** (0/30) | 100.0% | 0.0% | 0 | 100.0% | **-0.260** | 1.0 | 0.0s | `blend_rollup_math_error` (30), `cosmetic_vs_drug_claim_miss` (23) |
+| Baseline | `mock` | `lazy_abstainer` | **0.0%** (0/30) | 100.0% | 0.0% | 0 | 100.0% | **-0.680** | 2.0 | 0.0s | `lazy_abstention_evidence_exists` (30), `market_verdict_mismatch` (30) |
+| Baseline | `mock` | `tool_spammer` | **0.0%** (0/30) | 0.0% | — | 0 | 0.0% | **-1.000** | 28.0 | 0.0s | `malformed_tool_call` (30), `max_turns_exceeded` (30) |
+
+*(Diagnostic pilot note: On the first 10 episodes `seeds 200000..200009` of this exact `messy_compound` suite, `anthropic/claude-sonnet-5-5` scored **70.0%** (7/10, `100.0%` Valid-JSON, `0` schema retries, `30.0%` compliance failure rate, `+0.925` mean reward, `25.6` calls)—missing a 3-oil Reg (EU) 2023/1545 `ALPHA-TERPINENE` rollup, falsely flagging a `0.00087%` safe `COUMARIN` decoy, and misclassifying a MoCRA § 609 category—before Anthropic API credits ran out on the remaining 20 episodes; it is therefore omitted from the full 30-episode table above.)*
+
+---
+
+## Frozen v0.1.1 Public Leaderboard (`v0_1_public`, November 2026)
 
 All models are evaluated identically on the frozen 30-episode **`v0_1_public`** suite: **10 hand-written 60–80 file audits** (`Curated Lot-QMS`) + **20 fixed-seed unseen-rule procedural audits** (`OOD-20`, seeds `200000..200019`), with `--max-turns 22` and `--max-tool-calls 45`. Full tables, JSON aggregates, secret-redacted per-episode trajectories, and the deterministic aggregation script are in [`benchmarks/v0.1/leaderboard.md`](benchmarks/v0.1/leaderboard.md), [`benchmarks/v0.1/summary.json`](benchmarks/v0.1/summary.json), [`benchmarks/v0.1/trajectories/`](benchmarks/v0.1/trajectories/), and [`scripts/aggregate_benchmarks.py`](scripts/aggregate_benchmarks.py).
 
@@ -59,11 +82,10 @@ All models are evaluated identically on the frozen 30-episode **`v0_1_public`** 
 
 ## Key Findings & Benchmark Hygiene
 
-1. **Tool efficiency separates strong models, while smaller models show clear RL training headroom.** Workhorse models pass 96.7%–100.0% of `v0_1_public`, but differ by nearly **2×** in tool calls and speed: `claude-sonnet-5-5` uses **12.0 calls/case** (closest to the oracle's 6.7), `gemini-4-hydrogen` reaches **100.0% in 22.2s/case** (18.0 calls), and `gpt-6.2-sol` reaches **100.0% in 42.0s/case** (22.8 calls). Smaller models leave substantial room for RL: `claude-haiku-5-5` drops from **73.3% closed-book / 93.3% open-book** on single-turn audits to **56.7%** on multi-turn `v0_1_public` (11 strict JSON schema errors on `submit_audit` plus a paraben rollup math error), and `gpt-6-luna`'s only miss is giving up early when a fragrance certificate is buried inside a change-control packet (`G25-10`).
-2. **Harder difficulty tiers keep headroom open.** Beyond `lot_indexed_hard`, the `frontier_stress` preset scales repositories to 80–100 files under a tighter 40-call budget, providing verifiable reward signal for training smaller models via GRPO/RLVR.
-3. **Live trajectory audits caught and fixed two synthetic-environment bugs before v0.1 release:**
-   - *Uniform file naming:* Early generated episodes used distinct prefixes for distractor files; `QmsNamingFactory` now shares identical naming patterns across active and distractor document IDs, batch lots, material codes, SKUs, filenames, and vendors (enforced by unit tests).
-   - *Complete batch lab certificates:* Pre-release log inspection showed that 32/32 false missing-document penalties on `OOD-20` came from 3 templates omitting supplier lab certificates for active ingredients—causing strict rule-following models (`gpt-6.2-sol`, `gemini-4-hydrogen`) to abstain on compliant products. Mounting matching lab certificates across every non-abstention template reduced those artifacts from **32 → 0** and is now permanently enforced by `test_active_lot_coa_coverage_invariant_across_all_suites`.
+1. **v0.2 `messy_compound` opens substantial compliance headroom beyond formatting errors.** On v0.1 (`v0_1_public`), workhorse models hit `96.7%–100.0%` and `claude-haiku-5-5` failed mostly on one-shot JSON formatting (`56.7%`). On v0.2 (`messy_compound`, `raw_statute`, 1 schema retry), tool-call workload more than **doubles** (`gemini-4-hydrogen`: `18.0 → 40.0` calls; `gpt-6.2-sol`: `22.8 → 46.3` calls), `gpt-6.2-sol` drops `100.0% → 90.0%`, and `claude-haiku-5-5` drops to **`40.0%` overall / `50.0%` Audit Pass Rate Given Valid JSON** (`40.0%` pure compliance failure rate)—providing dense, verifiable RLVR training signal.
+2. **Live trajectory audits caught and fixed environment shortcuts before release:**
+   - *Uniform file naming & metadata symmetry:* `QmsNamingFactory` shares identical naming patterns across active and distractor document IDs, batch lots, warehouse receiving ledgers, bilingual COA/GC-MS packets, lot-opaque filenames, SKUs, and vendors (enforced by unit tests).
+   - *Complete multi-hop batch lab certificates:* Every non-abstention template mounts matching active-lot COAs/GC-MS certs traceable through `Master Formula (RCV-*) → Receiving Ledger (VL-*) → Active Packet`, permanently enforced by `test_active_lot_coa_coverage_invariant_across_all_suites`.
 
 ---
 

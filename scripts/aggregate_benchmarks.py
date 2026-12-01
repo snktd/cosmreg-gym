@@ -166,17 +166,22 @@ def _recompute_run_metrics(run_payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _discover_export_source_files(export_from: Path) -> list[Path]:
-    """Collect the 9 canonical `v0_1_public` run JSON files from a local results directory."""
+    """Collect canonical run JSON files (`v0_1_public_*.json` or `gate3_*.json`) from a local results directory."""
     candidates: list[Path] = []
-    for search_dir in (export_from, export_from / "live"):
-        if not search_dir.is_dir():
-            continue
-        for p in sorted(search_dir.glob("v0_1_public_*.json")):
-            if p.name.endswith("_leaderboard.json"):
+    for pattern in ("v0_1_public_*.json", "gate3_*.json"):
+        for search_dir in (export_from, export_from / "live"):
+            if not search_dir.is_dir():
                 continue
-            candidates.append(p)
+            for p in sorted(search_dir.glob(pattern)):
+                if p.name.endswith("_leaderboard.json") or p.name == "summary.json":
+                    continue
+                candidates.append(p)
+        if candidates:
+            break
     if not candidates:
-        raise FileNotFoundError(f"No v0_1_public_*.json run files found under {export_from}")
+        raise FileNotFoundError(
+            f"No v0_1_public_*.json or gate3_*.json run files found under {export_from}"
+        )
     return sorted(candidates, key=lambda p: p.name)
 
 
@@ -186,12 +191,13 @@ def export_sanitized_trajectories(
     *,
     strict_v011_parity: bool = True,
 ) -> list[dict[str, Any]]:
-    """Sanitize, offline-rescore, parity-check, and export `v0_1_public` trajectories."""
+    """Sanitize, (when v0_1_public) offline-rescore + parity-check, and export trajectories."""
     source_files = _discover_export_source_files(export_from)
-    scenarios_by_id: dict[str, Scenario] = {
-        s.scenario_id: s for s in load_v0_1_public_scenarios()
-    }
-    verifier = DeterministicVerifier(RuleEngine())
+    is_v01_export = all(p.name.startswith("v0_1_public_") for p in source_files)
+    scenarios_by_id: dict[str, Scenario] = (
+        {s.scenario_id: s for s in load_v0_1_public_scenarios()} if is_v01_export else {}
+    )
+    verifier = DeterministicVerifier(RuleEngine()) if is_v01_export else None
 
     trajectories_dir.mkdir(parents=True, exist_ok=True)
     tag_diffs: list[dict[str, Any]] = []
@@ -217,7 +223,7 @@ def export_sanitized_trajectories(
             old_latency = float(row.get("latency_ms", 0.0))
 
             submitted_audit = _extract_submitted_audit(row.get("tool_history", []))
-            if submitted_audit is not None:
+            if is_v01_export and verifier is not None and submitted_audit is not None:
                 gt_scenario = scenarios_by_id[sid]
                 outcome = verifier.verify(gt_scenario, submitted_audit)
                 traj_penalty = float(tm.get("trajectory_penalty", 0.0))
@@ -266,7 +272,8 @@ def export_sanitized_trajectories(
                     f"Untagged failure detected after rescore on {provider}/{model} {sid}"
                 )
 
-        sanitized["metrics"] = _recompute_run_metrics(sanitized)
+        if is_v01_export:
+            sanitized["metrics"] = _recompute_run_metrics(sanitized)
 
         out_path = trajectories_dir / src_path.name
         out_path.write_text(
@@ -274,7 +281,7 @@ def export_sanitized_trajectories(
             encoding="utf-8",
         )
 
-    if strict_v011_parity:
+    if is_v01_export and strict_v011_parity:
         expected_diffs = [
             {
                 "provider": "anthropic",
