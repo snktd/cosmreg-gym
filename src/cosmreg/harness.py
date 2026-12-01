@@ -1213,6 +1213,8 @@ def evaluate_gate2_model(
     concurrency: int = 1,
     out_dir: Path | None = None,
     http_client: httpx.Client | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
     generated_count: int | None = None,
     difficulty: str = "small_rl",
     split: str = "val",
@@ -1333,6 +1335,8 @@ def evaluate_gate2_model(
         harness = MultiTurnHarness(
             provider=provider,
             model=model,
+            api_key=api_key,
+            base_url=base_url,
             reasoning_effort=reasoning_effort,
             http_client=http_client,
         )

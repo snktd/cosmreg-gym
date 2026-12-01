@@ -1,0 +1,40 @@
+# CosmReg-Gym Stage 3 (v0.3) — Prime Intellect Hosted SFT Warm-Start Template
+# CLI: Prime CLI v0.24.1+ (`prime train configs/stage3/sft_warmstart_qwen3_5_9b.toml`)
+#
+# IMPORTANT — Phase 3.2 / 3.3 Pre-Flight Steps Before Submitting:
+# 1. Confirm exact cached HF model slug via: `prime --plain train models --output json`
+# 2. Check the Phase 3.3 Branch Rule: if base Valid-JSON Rate >= 70% on `val`,
+#    consider skipping SFT (Pure GRPO ablation) or keeping SFT as a short ablation.
+# 3. Upload the exported 500 causal train trajectories to the volume first:
+#      prime volumes create cosmreg-stage3 --size 100Gi
+#      prime volumes put cosmreg-stage3 data_rl/stage3/sft_train_500_openai.jsonl datasets/cosmreg_sft_500/train.jsonl
+# 4. Validate locally against the hosted prime-rl schema before launching:
+#      prime --plain train validate configs/stage3/sft_warmstart_qwen3_5_9b.toml
+
+mode = "sft"
+name = "cosmreg-v03-sft-qwen35-9b"
+volume = "cosmreg-stage3"
+volume_size = "100Gi"
+
+# Keep short (2-3 epochs on 500 trajectories) so SFT teaches schema & 2-hop tool discipline
+# without overfitting train rules or burning Stage 3's $75 total budget cap.
+max_steps = 40
+
+[model]
+# Primary budget-dense target; confirm exact cached ID via `prime train models` in Phase 3.2.
+name = "Qwen/Qwen3.5-9B"
+
+[data]
+# Platform mounts `volume` read-only at /volume; relative path resolves to /volume/datasets/cosmreg_sft_500.
+name = "datasets/cosmreg_sft_500"
+seq_len = 16384
+batch_size = 32
+micro_batch_size = 1
+
+[optim]
+lr = 2e-5
+weight_decay = 0.01
+
+[ckpt]
+interval = 20
+keep_last = 2

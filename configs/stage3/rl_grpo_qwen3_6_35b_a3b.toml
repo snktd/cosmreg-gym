@@ -1,0 +1,40 @@
+# CosmReg-Gym Stage 3 (v0.3) — Prime Intellect Hosted RL (GRPO/RLVR) MoE Alternative
+# MoE alternative target: Qwen/Qwen3.6-35B-A3B (confirm exact cached ID via `prime train models`).
+#
+# Pre-Flight Commands:
+# 1. Confirm exact cached HF slug & GPU pricing via `prime --plain train models --output json`.
+# 2. Replace `<OWNER>` with your Prime Hub owner slug (from `prime whoami`).
+# 3. Validate config before launch:
+#      prime --plain train validate configs/stage3/rl_grpo_qwen3_6_35b_a3b.toml
+
+mode = "rl"
+name = "cosmreg-v03-grpo-qwen36-35b-a3b"
+volume = "cosmreg-stage3"
+volume_size = "100Gi"
+
+# Keep step count conservative (80 steps) to fit comfortably under the $75 Stage 3 hard cap.
+max_steps = 80
+seq_len = 24576
+
+[model]
+name = "Qwen/Qwen3.6-35B-A3B"
+
+[orchestrator]
+batch_size = 64
+rollouts_per_example = 8
+
+[orchestrator.sampling]
+max_tokens = 2048
+temperature = 0.7
+
+# Strictly `train` split ONLY (seeds 0..99999; ZERO OOD holdout rule families).
+[[orchestrator.env]]
+id = "<OWNER>/cosmreg-gym"
+args = { suite = "procedural", split = "train", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 1000, start_index = 0 }
+
+[trainer.optim]
+lr = 1e-6
+
+[ckpt]
+interval = 20
+keep_last = 4
