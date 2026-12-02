@@ -571,7 +571,7 @@ def build_summary(
                 "max_turns": sample_model["max_turns"],
                 "max_tool_calls": sample_model["max_tool_calls"],
             },
-            "snapshot_date": SNAPSHOT_DATE,
+            "snapshot_date": max(timestamps).strftime("%B %Y") if is_v022 else SNAPSHOT_DATE,
             "generated_utc": latest_ts,
             "models": models_entries,
         }

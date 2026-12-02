@@ -319,3 +319,48 @@ def test_v02_benchmarks_reproduce_byte_for_byte(tmp_path) -> None:
     assert (tmp_path / "summary.json").read_bytes() == (bench_dir / "summary.json").read_bytes()
     assert (tmp_path / "leaderboard.md").read_bytes() == (bench_dir / "leaderboard.md").read_bytes()
 
+
+def test_v022_benchmarks_reproduce_byte_for_byte(tmp_path) -> None:
+    """Assert scripts/aggregate_benchmarks.py reproduces benchmarks/v0.2.2/{summary.json,leaderboard.md} byte-for-byte."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    bench_dir = repo_root / "benchmarks" / "v0.2.2"
+    traj_dir = bench_dir / "trajectories"
+    assert (bench_dir / "summary.json").is_file()
+    assert (bench_dir / "leaderboard.md").is_file()
+    assert len(list(traj_dir.glob("*.json"))) == 7
+
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "scripts" / "aggregate_benchmarks.py"),
+            "--trajectories-dir",
+            str(traj_dir),
+            "--out-dir",
+            str(tmp_path),
+            "--format-version",
+            "v0.2",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert res.returncode == 0
+    assert (tmp_path / "summary.json").read_bytes() == (bench_dir / "summary.json").read_bytes()
+    assert (tmp_path / "leaderboard.md").read_bytes() == (bench_dir / "leaderboard.md").read_bytes()
+
+    summary = json.loads((bench_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["release_version"] == "0.2.2"
+    live_models = [m for m in summary["models"] if m["provider"] != "mock"]
+    assert len(live_models) == 3
+    for m in live_models:
+        assert m["reasoning_effort"] == "medium"
+        assert m["metrics"]["total_invalid_tool_calls"] == 0
+        assert m["metrics"]["total_output_truncated_turns"] == 0
+
+

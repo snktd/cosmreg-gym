@@ -33,7 +33,7 @@ This directory holds reproducible Prime Intellect **Model Factory Hosted Trainin
    - `rl_train_1000.jsonl`: **1,000** `train` rollout prompts (`250 small_rl` + `350 lot_indexed_hard` + `400 messy_compound`, seeds `0..999`).
    - `rl_val_60.jsonl`: **60** `val` prompts (`30 lot_indexed_hard` + `30 messy_compound`, seeds `100000..100059`).
    - `rl_val_30_messy.jsonl`: **30** `messy_compound` `val` prompts (`seeds 100000..100029`).
-   - `rl_ood_test_30.jsonl`: **30** frozen `v0.2.2` `messy_compound` `ood_test` prompts (`seeds 200000..200029`, matching `benchmarks/v0.2.2/` once populated by the pending matched 3-model live eval).
+   - `rl_ood_test_30.jsonl`: **30** frozen `v0.2.2` `messy_compound` `ood_test` prompts (`seeds 200000..200029`, matching [`benchmarks/v0.2.2/`](../../benchmarks/v0.2.2/leaderboard.md)).
 
 2. Run the automated zero-leakage, causality & reasoned-SFT audit:
    ```bash

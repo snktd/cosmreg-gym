@@ -10,7 +10,7 @@ Exports strictly disjoint, verified RL and SFT datasets into gitignored `data_rl
     - rl_train_1000.jsonl: 250 small_rl (0..249) + 350 lot_indexed_hard (250..599) + 400 messy_compound (600..999)
     - rl_val_60.jsonl:     30 lot_indexed_hard (val 0..29) + 30 messy_compound (val 30..59)
     - rl_val_30_messy.jsonl: 30 messy_compound (val 0..29, seeds 100000..100029)
-    - rl_ood_test_30.jsonl:  30 frozen v0.2.2 messy_compound (ood_test 0..29, seeds 200000..200029 — matching benchmarks/v0.2.2/, pending matched 3-model live eval)
+    - rl_ood_test_30.jsonl:  30 frozen v0.2.2 messy_compound (ood_test 0..29, seeds 200000..200029 — matching benchmarks/v0.2.2/)
 
 Usage:
     uv run python scripts/export_stage3_datasets.py --out-dir data_rl/stage3
@@ -292,7 +292,7 @@ def export_all_stage3_datasets(
     )
 
     ood_meta["provenance"] = (
-        "Freezes v0.2.2 ood_test seeds 200000..200029 (matching benchmarks/v0.2.2/, pending matched 3-model live eval)"
+        "Freezes v0.2.2 ood_test seeds 200000..200029 (matching benchmarks/v0.2.2/)"
     )
     manifest: dict[str, Any] = {
         "cosmreg_version": "0.2.2",

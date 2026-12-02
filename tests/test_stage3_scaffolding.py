@@ -93,7 +93,7 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     assert "Pure GRPO" in readme
     assert "enable_thinking" in readme
     assert "benchmarks/v0.2.2/" in readme
-    assert "pending matched 3-model live eval" in readme
+    assert "../../benchmarks/v0.2.2/leaderboard.md" in readme
     assert "matching `benchmarks/v0.2/`" not in readme
 
 
