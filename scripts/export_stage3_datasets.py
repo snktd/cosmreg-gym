@@ -253,18 +253,25 @@ def export_all_stage3_datasets(
     rl_train_spec: Sequence[tuple[GeneratorDifficulty, int, int]] = RL_TRAIN_CURRICULUM_SPEC,
     rl_val_120_spec: Sequence[tuple[GeneratorDifficulty, int, int]] = RL_VAL_120_SPEC,
     rl_ood_count: int = 120,
+    rl_ood_heldout_only_count: int = 120,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     engine = RuleEngine()
 
-    # Export frozen ood_test FIRST so its exact SKUs are guaranteed excluded from train/val exports
+    # Export frozen ood_test and ood_heldout_only FIRST so their exact SKUs are guaranteed excluded from train/val
     ood_meta, ood_skus = _export_rl_jsonl(
         out_dir / "rl_ood_test_120.jsonl",
         split="ood_test",
         spec=[("messy_compound", 0, rl_ood_count)],
         engine=engine,
     )
-    forbidden = frozenset(ood_skus)
+    ood_ho_meta, ood_ho_skus = _export_rl_jsonl(
+        out_dir / "rl_ood_heldout_only_120.jsonl",
+        split="ood_heldout_only",
+        spec=[("messy_compound", 0, rl_ood_heldout_only_count)],
+        engine=engine,
+    )
+    forbidden = frozenset(ood_skus | ood_ho_skus)
 
     rl_train_meta, _ = _export_rl_jsonl(
         out_dir / "rl_train_1000.jsonl",
@@ -282,11 +289,15 @@ def export_all_stage3_datasets(
     )
 
     ood_meta["provenance"] = (
-        f"Freezes v0.2.3 ood_test seeds 200000..{200000 + rl_ood_count - 1} "
-        f"(30 per OOD holdout family when count=120; first 30 match benchmarks/v0.2.2/)"
+        f"Freezes v0.2.4 ood_test seeds 200000..{200000 + rl_ood_count - 1} "
+        f"(30 per OOD holdout family when count=120; first 30 match benchmarks/v0.2.2/ and v0.2.3/)"
+    )
+    ood_ho_meta["provenance"] = (
+        f"Freezes v0.2.4 ood_heldout_only seeds 300000..{300000 + rl_ood_heldout_only_count - 1} "
+        f"(30 per OOD holdout family; Axis 2 allergens and Axis 3 US MoCRA/claims held strictly compliant)"
     )
     manifest: dict[str, Any] = {
-        "cosmreg_version": "0.2.3",
+        "cosmreg_version": "0.2.4",
         "regulation_mode": "raw_statute",
         "sft_train": _export_sft_curriculum(
             out_dir, engine=engine, spec=sft_spec, forbidden_skus=forbidden
@@ -294,6 +305,7 @@ def export_all_stage3_datasets(
         "rl_train": rl_train_meta,
         "rl_val_120": rl_val_120_meta,
         "rl_ood_test_120": ood_meta,
+        "rl_ood_heldout_only_120": ood_ho_meta,
     }
     manifest_path = out_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -302,7 +314,10 @@ def export_all_stage3_datasets(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Export disjoint Stage 3 curriculum SFT (500) + RL (1000 train / 120 val / 120 ood_test) datasets."
+        description=(
+            "Export disjoint Stage 3 curriculum SFT (500) + RL "
+            "(1000 train / 120 val / 120 ood_test / 120 ood_heldout_only) datasets."
+        )
     )
     parser.add_argument(
         "--out-dir",
@@ -313,10 +328,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     manifest = export_all_stage3_datasets(args.out_dir)
     print(f"Exported Stage 3 datasets -> {args.out_dir}/manifest.json")
-    print(f"  SFT train:     {manifest['sft_train']['count']} causal +1.0 reasoned trajectories ({manifest['sft_train']['difficulty_counts']})")
-    print(f"  RL train:      {manifest['rl_train']['count']} prompts ({manifest['rl_train']['difficulty_counts']})")
-    print(f"  RL val (120):  {manifest['rl_val_120']['count']} frozen v0.2.3 messy_compound prompts (seeds 100000..100119)")
-    print(f"  RL ood_test:   {manifest['rl_ood_test_120']['count']} frozen v0.2.3 messy_compound prompts (seeds 200000..200119)")
+    print(f"  SFT train:            {manifest['sft_train']['count']} causal +1.0 reasoned trajectories ({manifest['sft_train']['difficulty_counts']})")
+    print(f"  RL train:             {manifest['rl_train']['count']} prompts ({manifest['rl_train']['difficulty_counts']})")
+    print(f"  RL val (120):         {manifest['rl_val_120']['count']} frozen v0.2.4 messy_compound prompts (seeds 100000..100119)")
+    print(f"  RL ood_test (120):    {manifest['rl_ood_test_120']['count']} frozen v0.2.4 messy_compound prompts (seeds 200000..200119)")
+    print(f"  RL ood_heldout_only:  {manifest['rl_ood_heldout_only_120']['count']} frozen v0.2.4 Axis-1-only OOD prompts (seeds 300000..300119)")
     return 0
 
 

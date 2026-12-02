@@ -80,8 +80,9 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     eval_cfg = tomllib.loads((cfg_dir / "eval_hosted_val_ood.toml").read_text(encoding="utf-8"))
     assert set(eval_cfg.keys()).issubset(valid_eval_fields)
     assert eval_cfg["max_tokens"] == 8192
+    assert eval_cfg["rollouts_per_example"] == 4
     eval_splits = {e["env_args"]["split"] for e in eval_cfg["eval"]}
-    assert eval_splits == {"val", "ood_test"}
+    assert eval_splits == {"val", "ood_test", "ood_heldout_only"}
     for entry in eval_cfg["eval"]:
         assert entry["num_examples"] == 120
         assert entry["env_args"]["num_examples"] == 120
@@ -98,6 +99,7 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     assert "benchmarks/v0.2.2/" in readme
     assert "../../benchmarks/v0.2.2/leaderboard.md" in readme
     assert "compare_checkpoints.py" in readme
+    assert "ood_heldout_only" in readme
     assert "matching `benchmarks/v0.2/`" not in readme
 
 
@@ -156,6 +158,7 @@ def test_stage3_export_and_leakage_auditor_positive_and_negative(tmp_path: Path)
         rl_train_spec=(("small_rl", 0, 3), ("lot_indexed_hard", 3, 3), ("messy_compound", 6, 3)),
         rl_val_120_spec=(("messy_compound", 0, 4),),
         rl_ood_count=16,
+        rl_ood_heldout_only_count=16,
     )
 
     clean_report = auditor.audit_stage3_directory(data_dir)
@@ -163,7 +166,9 @@ def test_stage3_export_and_leakage_auditor_positive_and_negative(tmp_path: Path)
     assert clean_report.sft_trajectory_count == 6
     assert clean_report.sft_causality_checked == 6
     assert clean_report.ood_seed_count == 16
+    assert clean_report.ood_heldout_only_seed_count == 16
     assert len(clean_report.ood_family_counts) == 4
+    assert len(clean_report.ood_heldout_only_family_counts) == 4
 
     # Negative check 1: inject OOD holdout rule + OOD vendor + overlapping SKU into rl_train
     rl_train_path = data_dir / "rl_train_1000.jsonl"
@@ -225,6 +230,17 @@ def test_stage3_export_and_leakage_auditor_positive_and_negative(tmp_path: Path)
     wrapped_report = auditor.audit_stage3_directory(data_dir)
     assert not wrapped_report.passed
     assert any("flattened top-level fields without 'audit'" in e for e in wrapped_report.errors)
+
+    # Restore SFT and test negative check 4: non-OOD Axis 2 rule in rl_ood_heldout_only_120.jsonl is caught
+    sft_path.write_text("\n".join(sft_lines) + "\n", encoding="utf-8")
+    ho_path = data_dir / "rl_ood_heldout_only_120.jsonl"
+    ho_lines = ho_path.read_text(encoding="utf-8").splitlines()
+    bad_ho = json.loads(ho_lines[0])
+    bad_ho["info"]["expected_rule_ids"] = ["EU_ANNEX_III_ALLERGEN_DISCLOSURE"]
+    ho_path.write_text("\n".join([json.dumps(bad_ho), *ho_lines[1:]]) + "\n", encoding="utf-8")
+    bad_ho_report = auditor.audit_stage3_directory(data_dir)
+    assert not bad_ho_report.passed
+    assert any("non-heldout Axis 2/3 rule" in e for e in bad_ho_report.errors)
 
 
 def test_stage3_checkpoint_evaluator_v02_compat_and_branch_rule(tmp_path: Path) -> None:
@@ -421,4 +437,85 @@ def test_compare_checkpoints_paired_statistics(tmp_path: Path) -> None:
     bad_cand["scenarios"] = cand_scenarios[:-1]
     with pytest.raises(ValueError, match="identical scenario_id sets"):
         cmp_mod.compare_run_payloads(base_payload, bad_cand)
+
+
+def test_compare_checkpoints_multi_rollout_avg_at_k_and_axes(tmp_path: Path) -> None:
+    """Verify multi-rollout (k=4) avg@k paired bootstrap, sign-flip permutation p-value, and 3-axis lift."""
+    cmp_mod = _load_script_module("compare_checkpoints.py")
+
+    # 20 episodes x 4 rollouts = 80 rollout rows per checkpoint
+    # Base fails Axis 2 (EU allergen) on 3/4 rollouts for episodes 0..9 -> avg@4 = 0.25 on 0..9, 0.50 on 10..19
+    # Candidate passes 4/4 on episodes 0..9 -> avg@4 = 1.00 on 0..9, 0.50 on 10..19 -> delta = +37.5 pp
+    base_rows: list[dict[str, Any]] = []
+    cand_rows: list[dict[str, Any]] = []
+    for ep_idx in range(20):
+        sid = f"G3-OD-{200000 + ep_idx}"
+        for r_idx in range(4):
+            b_pass = (r_idx == 0) if ep_idx < 10 else (r_idx < 2)
+            c_pass = True if ep_idx < 10 else (r_idx < 2)
+            base_rows.append(
+                {
+                    "scenario_id": sid,
+                    "title": "Synthetic Case (ood_m020_sunscreen_combo)",
+                    "verification": {
+                        "passed": b_pass,
+                        "reward": 1.0 if b_pass else 0.25,
+                        "failure_tags": [] if b_pass else ["missed_allergen_disclosure"],
+                        "missed_violations": [] if b_pass else ["EU_ANNEX_III_ALLERGEN_DISCLOSURE:EU:LINALOOL"],
+                        "false_positive_violations": [],
+                        "diagnostics": [],
+                    },
+                }
+            )
+            cand_rows.append(
+                {
+                    "scenario_id": sid,
+                    "title": "Synthetic Case (ood_m020_sunscreen_combo)",
+                    "verification": {
+                        "passed": c_pass,
+                        "reward": 1.0 if c_pass else 0.25,
+                        "failure_tags": [] if c_pass else ["missed_allergen_disclosure"],
+                        "missed_violations": [] if c_pass else ["EU_ANNEX_III_ALLERGEN_DISCLOSURE:EU:LINALOOL"],
+                        "false_positive_violations": [],
+                        "diagnostics": [],
+                    },
+                }
+            )
+
+    report = cmp_mod.compare_run_payloads(
+        {"provider": "vllm", "model": "Qwen3.5-9B", "scenarios": base_rows},
+        {"provider": "vllm", "model": "Qwen3.5-9B-GRPO", "scenarios": cand_rows},
+        n_bootstrap=2000,
+        seed=42,
+    )
+    assert report["paired_episodes"] == 20
+    assert report["rollouts_per_example"] == {"base": 4, "candidate": 4}
+    assert "paired_contingency" not in report
+    assert report["accuracy_delta"]["delta_pp"] == 37.5
+    assert report["accuracy_delta"]["paired_bootstrap_95_ci_pp"][0] > 0.0
+    assert report["accuracy_delta"]["sign_flip_permutation_p"] < 0.005
+    # Axis 1 & Axis 3 were 100% on both; entire +37.5 pp lift is cleanly attributed to Axis 2!
+    assert report["per_axis"]["axis_1_heldout_ood"]["delta_pp"] == 0.0
+    assert report["per_axis"]["axis_2_eu_allergens"]["delta_pp"] == 37.5
+    assert report["per_axis"]["axis_3_us_mocra_claims"]["delta_pp"] == 0.0
+    md = cmp_mod.render_comparison_markdown(report)
+    assert "avg@k" in md and "Sign-Flip" in md and "Per-Axis Statutory Lift Breakdown" in md
+
+
+def test_aggregate_benchmarks_allow_dirty_guard(tmp_path: Path, monkeypatch: Any) -> None:
+    """Verify aggregate_benchmarks.py --export-from fails fast on dirty git trees unless --allow-dirty is set."""
+    agg_mod = _load_script_module("aggregate_benchmarks.py")
+    monkeypatch.setattr(agg_mod, "get_git_metadata", lambda: ("abc1234", True))
+    rc = agg_mod.main(
+        [
+            "--export-from",
+            str(tmp_path),
+            "--trajectories-dir",
+            str(tmp_path / "out_traj"),
+            "--out-dir",
+            str(tmp_path / "out"),
+        ]
+    )
+    assert rc == 2
+
 

@@ -31,7 +31,8 @@ _SRC_DIR = _REPO_ROOT / "src"
 if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
-from cosmreg.harness import load_v0_1_public_scenarios
+from cosmreg.axis_attribution import AXIS_KEYS, AXIS_LABELS, aggregate_axis_stats
+from cosmreg.harness import get_git_metadata, load_v0_1_public_scenarios
 from cosmreg.rules.engine import RuleEngine
 from cosmreg.schemas import FailureTag, Scenario
 from cosmreg.security import redact_obj
@@ -798,6 +799,122 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+_FAMILY_TITLE_RE = re.compile(r"\(([a-z0-9_]+)\)")
+
+
+def build_axis_report(trajectories_dir: Path) -> dict[str, Any]:
+    """Compute statutory 3-axis accuracy & failure attribution across all models in `trajectories_dir`."""
+    traj_files = sorted(trajectories_dir.glob("*.json"))
+    if not traj_files:
+        raise FileNotFoundError(f"No trajectory JSON files found in {trajectories_dir}")
+
+    models_out: list[dict[str, Any]] = []
+    for path in traj_files:
+        run = json.loads(path.read_text(encoding="utf-8"))
+        provider = str(run["provider"])
+        model = str(run["model"])
+        effort = run.get("reasoning_effort")
+        scenarios = list(run.get("scenarios") or [])
+        axes = aggregate_axis_stats(scenarios)
+
+        by_family: dict[str, list[dict[str, Any]]] = {}
+        for row in scenarios:
+            m = _FAMILY_TITLE_RE.search(str(row.get("title", "")))
+            if m:
+                by_family.setdefault(m.group(1), []).append(row)
+        per_family_axes = {
+            fam: {
+                "n": len(rows),
+                "overall_passed": sum(1 for r in rows if r["verification"]["passed"]),
+                "overall_pass_rate": round(
+                    sum(1 for r in rows if r["verification"]["passed"]) / len(rows), 4
+                ),
+                "axes": aggregate_axis_stats(rows),
+            }
+            for fam, rows in sorted(by_family.items())
+        }
+
+        models_out.append(
+            {
+                "tier": _resolve_tier(provider, model),
+                "provider": provider,
+                "model": model,
+                "display_model": _display_model(model, effort),
+                "total_episodes": len(scenarios),
+                "overall_passed": sum(1 for r in scenarios if r["verification"]["passed"]),
+                "overall_pass_rate": round(
+                    sum(1 for r in scenarios if r["verification"]["passed"]) / len(scenarios), 4
+                )
+                if scenarios
+                else 0.0,
+                "axes": axes,
+                "per_family_axes": per_family_axes,
+            }
+        )
+
+    tier_rank = {name: idx for idx, name in enumerate(_TIER_ORDER)}
+    models_out.sort(
+        key=lambda m: (
+            tier_rank.get(m["tier"], len(_TIER_ORDER)),
+            -m["overall_pass_rate"],
+            m["display_model"],
+        )
+    )
+    return {
+        "trajectories_dir": str(trajectories_dir),
+        "axes": {k: AXIS_LABELS[k] for k in AXIS_KEYS},
+        "models": models_out,
+    }
+
+
+def render_axis_report_markdown(axis_report: dict[str, Any]) -> str:
+    """Render per-axis statutory accuracy & failure attribution as Markdown."""
+    lines = [
+        "# CosmReg-Gym Statutory 3-Axis Attribution Report",
+        "",
+        "| Provider | Model | Overall Pass | Axis 1 (Held-Out OOD Rule) | Axis 2 (EU 2023/1545 Allergens) | Axis 3 (US MoCRA / Claims) |",
+        "|---|---|---:|---:|---:|---:|",
+    ]
+    for m in axis_report["models"]:
+        n = m["total_episodes"]
+        a1 = m["axes"]["axis_1_heldout_ood"]
+        a2 = m["axes"]["axis_2_eu_allergens"]
+        a3 = m["axes"]["axis_3_us_mocra_claims"]
+        lines.append(
+            f"| `{m['provider']}` | `{m['display_model']}` "
+            f"| **{m['overall_pass_rate']*100:.1f}%** ({m['overall_passed']}/{n}) "
+            f"| {a1['pass_rate']*100:.1f}% ({a1['passed_count']}/{n}, fail={a1['failed_count']}) "
+            f"| {a2['pass_rate']*100:.1f}% ({a2['passed_count']}/{n}, fail={a2['failed_count']}) "
+            f"| {a3['pass_rate']*100:.1f}% ({a3['passed_count']}/{n}, fail={a3['failed_count']}) |"
+        )
+
+    for m in axis_report["models"]:
+        if m["provider"] == "mock" or not m["per_family_axes"]:
+            continue
+        lines.extend(
+            [
+                "",
+                f"## Per-Family × Statutory Axis Breakdown — `{m['provider']}/{m['display_model']}`",
+                "",
+                "| Product Family | n | Overall Pass | Axis 1 (Held-Out OOD) | Axis 2 (EU Allergens) | Axis 3 (US MoCRA / Claims) |",
+                "|---|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for fam, fd in m["per_family_axes"].items():
+            fn = fd["n"]
+            a1 = fd["axes"]["axis_1_heldout_ood"]
+            a2 = fd["axes"]["axis_2_eu_allergens"]
+            a3 = fd["axes"]["axis_3_us_mocra_claims"]
+            lines.append(
+                f"| `{fam}` | {fn} | {fd['overall_passed']}/{fn} ({fd['overall_pass_rate']*100:.1f}%) "
+                f"| {a1['passed_count']}/{fn} ({a1['pass_rate']*100:.1f}%) "
+                f"| {a2['passed_count']}/{fn} ({a2['pass_rate']*100:.1f}%) "
+                f"| {a3['passed_count']}/{fn} ({a3['pass_rate']*100:.1f}%) |"
+            )
+
+    return "\n".join(lines) + "\n"
+
+
 def aggregate_to_dir(
     trajectories_dir: Path,
     out_dir: Path,
@@ -854,9 +971,58 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Disable the v0.1.1 single-episode G25-08 tag-diff parity assertion when exporting custom runs.",
     )
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="Allow exporting benchmark runs from a dirty git working tree (git_dirty=True). Off by default so official exports record clean commits.",
+    )
+    parser.add_argument(
+        "--axis-report",
+        action="store_true",
+        help="Print deterministic 3-axis statutory attribution report (Axis 1 Held-Out OOD / Axis 2 EU Allergens / Axis 3 US MoCRA & Claims) without mutating frozen benchmark files.",
+    )
+    parser.add_argument(
+        "--axis-report-json",
+        type=Path,
+        default=None,
+        help="Optional output path to save the 3-axis attribution report as JSON.",
+    )
     args = parser.parse_args(argv)
 
+    if args.axis_report or args.axis_report_json is not None:
+        axis_report = build_axis_report(args.trajectories_dir)
+        if args.axis_report_json is not None:
+            args.axis_report_json.parent.mkdir(parents=True, exist_ok=True)
+            args.axis_report_json.write_text(
+                json.dumps(axis_report, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        if args.axis_report:
+            print(render_axis_report_markdown(axis_report), end="")
+            if args.export_from is None:
+                return 0
+
     if args.export_from is not None:
+        if not args.allow_dirty:
+            git_commit, git_dirty = get_git_metadata()
+            if git_dirty is True:
+                print(
+                    f"ERROR: Refusing benchmark export from a dirty git working tree "
+                    f"(HEAD={git_commit}, git_dirty=True). Commit changes first or pass --allow-dirty.",
+                    file=sys.stderr,
+                )
+                return 2
+            for src_path in _discover_export_source_files(args.export_from):
+                src_payload = json.loads(src_path.read_text(encoding="utf-8"))
+                if src_payload.get("provider") != "mock" and src_payload.get("git_dirty") is True:
+                    print(
+                        f"ERROR: Refusing benchmark export of dirty live run {src_path.name} "
+                        f"(git_commit={src_payload.get('git_commit')}, git_dirty=True). "
+                        "Re-run on a clean commit or pass --allow-dirty explicitly.",
+                        file=sys.stderr,
+                    )
+                    return 2
+
         diffs = export_sanitized_trajectories(
             args.export_from,
             args.trajectories_dir,

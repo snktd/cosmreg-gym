@@ -151,6 +151,19 @@ class CosmRegScenarioGenerator:
                 raise AssertionError(
                     f"OOD leakage detected in split={plan.split} seed={plan.seed}: {leaks}"
                 )
+        elif plan.split == "ood_heldout_only":
+            from cosmreg.generator.splits import OOD_HOLDOUT_RULE_IDS
+
+            non_ood_rules = [
+                rid
+                for rid in scenario.expected_summary.expected_rule_ids
+                if rid not in OOD_HOLDOUT_RULE_IDS
+            ]
+            if non_ood_rules:
+                raise AssertionError(
+                    f"Non-heldout Axis 2/3 rule(s) triggered in ood_heldout_only seed={plan.seed}: "
+                    f"{non_ood_rules}"
+                )
 
         active_corpus = "\n".join(
             f"{d.title}\n{d.content}" for d in scenario.documents if d.status == "ACTIVE"

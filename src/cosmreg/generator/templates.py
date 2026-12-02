@@ -150,15 +150,15 @@ class QmsNamingFactory:
     used_vendor_lots: set[str] = field(default_factory=set)
 
     def pick_vendor(self) -> str:
-        pool = OOD_VENDORS if self.split == "ood_test" else TRAIN_VAL_VENDORS
+        pool = OOD_VENDORS if self.split in ("ood_test", "ood_heldout_only") else TRAIN_VAL_VENDORS
         return self.rng.choice(pool)
 
     def pick_brand(self) -> str:
-        pool = OOD_BRANDS if self.split == "ood_test" else TRAIN_VAL_BRANDS
+        pool = OOD_BRANDS if self.split in ("ood_test", "ood_heldout_only") else TRAIN_VAL_BRANDS
         return self.rng.choice(pool)
 
     def pick_qa_lead(self) -> str:
-        pool = OOD_QA_LEADS if self.split == "ood_test" else TRAIN_VAL_QA_LEADS
+        pool = OOD_QA_LEADS if self.split in ("ood_test", "ood_heldout_only") else TRAIN_VAL_QA_LEADS
         return self.rng.choice(pool)
 
     def next_doc_id(self, doc_type: str) -> str:
@@ -282,8 +282,10 @@ def build_episode_identity(
         "PrismGuard",
         "KinetiBright",
     )
-    adj = naming.rng.choice(adjectives_ood if split == "ood_test" else adjectives_tv)
-    split_code = {"train": "TR", "val": "VL", "ood_test": "OD"}[split]
+    adj = naming.rng.choice(
+        adjectives_ood if split in ("ood_test", "ood_heldout_only") else adjectives_tv
+    )
+    split_code = {"train": "TR", "val": "VL", "ood_test": "OD", "ood_heldout_only": "HO"}[split]
     sku = naming.next_sku(sku_tag)
     sku_slug = sku.lower().replace("-", "_")
     batch_id = f"B-{naming.rng.randint(100000, 999999)}"

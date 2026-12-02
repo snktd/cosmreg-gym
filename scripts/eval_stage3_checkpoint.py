@@ -225,6 +225,17 @@ def render_comparison_markdown(
 def _cmd_eval(args: argparse.Namespace) -> int:
     api_key: str | None = None
     if args.provider != "mock":
+        if not getattr(args, "allow_dirty", False):
+            from cosmreg.harness import get_git_metadata
+
+            git_commit, git_dirty = get_git_metadata()
+            if git_dirty is True:
+                print(
+                    f"ERROR: Refusing live checkpoint eval on a dirty git working tree "
+                    f"(HEAD={git_commit}, git_dirty=True). Commit changes first or pass --allow-dirty.",
+                    file=sys.stderr,
+                )
+                return 2
         env_var = args.api_key_env or "OPENAI_API_KEY"
         api_key = os.environ.get(env_var)
         if not api_key:
@@ -305,7 +316,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--checkpoint-label", default=None, help="Optional label (e.g., base, sft, grpo, sft_grpo)")
     p_eval.add_argument("--base-url", default=None, help="OpenAI-compatible endpoint URL (e.g., Prime deploy URL)")
     p_eval.add_argument("--api-key-env", default="PRIME_API_KEY", help="Env var holding the API key (never printed)")
-    p_eval.add_argument("--split", choices=["train", "val", "ood_test"], default="val")
+    p_eval.add_argument(
+        "--split", choices=["train", "val", "ood_test", "ood_heldout_only"], default="val"
+    )
     p_eval.add_argument(
         "--difficulty",
         choices=["small_rl", "lot_indexed_hard", "frontier_stress", "messy_compound"],
@@ -316,6 +329,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--regulation-mode", choices=["raw_statute", "open_book_summary"], default="raw_statute")
     p_eval.add_argument("--max-schema-retries", type=int, default=1)
     p_eval.add_argument("--concurrency", type=int, default=4)
+    p_eval.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="Allow live checkpoint evaluations on a dirty git working tree (git_dirty=True).",
+    )
     p_eval.add_argument("--out-dir", type=Path, default=Path("results/stage3/eval"))
     p_eval.set_defaults(func=_cmd_eval)
 

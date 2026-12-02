@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 
+from cosmreg.canonical import canonicalize_target
 from cosmreg.rules.loader import (
     RuleStore,
     data_root,
@@ -15,6 +16,26 @@ from cosmreg.rules.loader import (
     render_open_book_rule_reference,
 )
 from cosmreg.schemas import ComplianceAuditOutput, Scenario
+
+_EXPLICIT_TARGET_BASIS: dict[str, str] = {
+    "METHYLPARABEN": "% w/w as ester",
+    "ETHYLPARABEN": "% w/w as ester",
+    "PROPYLPARABEN": "% w/w as ester",
+    "BUTYLPARABEN": "% w/w as ester",
+    "BUTYLPARABEN + PROPYLPARABEN": "% w/w as 4-hydroxybenzoic acid eq",
+    "RETINOL EQUIVALENTS": "% w/w RE",
+    "RETINYL PALMITATE": "% w/w as ester",
+    "RETINYL ACETATE": "% w/w as ester",
+    "BENZOIC ACID EQUIVALENTS": "% w/w acid eq",
+    "SODIUM BENZOATE": "% w/w as salt",
+}
+
+
+def format_target_with_basis(target: str) -> str:
+    """Annotate a target key with its explicit reporting basis for prompt clarity."""
+    canon = canonicalize_target(target)
+    basis = _EXPLICIT_TARGET_BASIS.get(canon, "% w/w active")
+    return f"{target} ({basis})"
 
 
 def default_scenarios_dir() -> Path:
@@ -77,8 +98,15 @@ def build_system_prompt(
         "4. Use canonical INCI names for ingredients, sorted 'A + B' for active combinations,\n"
         "   CLAIM-<N> for marketing claims, and fixed keys (MOCRA_SAE, MOCRA_SUBSTANTIATION,\n"
         "   LABEL_CONTACT, PRODUCT_LEVEL) for non-ingredient obligations/warnings.\n"
-        "5. Populate resolved_concentrations_pct for every target listed in 'Targets to Resolve'\n"
-        "   (in % w/w, or % RE for RETINOL EQUIVALENTS, or % acid eq for BUTYLPARABEN + PROPYLPARABEN).\n"
+        "   IMPORTANT: For ALL product-level mandatory label warning violations (e.g., Vitamin A\n"
+        "   `EU_ANNEX_III_VITAMIN_A_LABEL`, formaldehyde-releaser `EU_ANNEX_V_PREAMBLE_HCHO`, or any\n"
+        "   annex UV-filter/active mandatory warning line), `substance_or_target` MUST be the literal\n"
+        "   key `PRODUCT_LEVEL` — NEVER the triggering ingredient's INCI name.\n"
+        "5. Populate `resolved_concentrations_pct` using the bare target name as the JSON key (e.g.,\n"
+        "   `RETINOL EQUIVALENTS`, `BENZOIC ACID EQUIVALENTS`, or individual active INCI names) and\n"
+        "   report every value in the EXACT reporting basis shown in parentheses under 'Targets to\n"
+        "   Resolve' (e.g., individual esters/salts as `% w/w as ester` or `% w/w as salt`,\n"
+        "   `RETINOL EQUIVALENTS` as `% w/w RE`, and acid-equivalent roll-ups as `% w/w acid eq`).\n"
         "6. Category disambiguation: use 'banned_substance' ONLY when a substance is prohibited across\n"
         "   cosmetics in that jurisdiction (e.g., EU Annex II entries, or UV filters absent from US M020).\n"
         "   Use 'prohibited_product_type' when a substance is permitted in some product/age categories\n"
@@ -97,7 +125,9 @@ def render_user_prompt(scenario: Scenario) -> str:
     """Render the messy multi-document scenario packet (without leaking internal status flags)."""
     markets_str = ", ".join(m.value for m in scenario.resolved_state.markets)
     targets_str = (
-        ", ".join(scenario.targets_to_resolve) if scenario.targets_to_resolve else "(none specified)"
+        ", ".join(format_target_with_basis(t) for t in scenario.targets_to_resolve)
+        if scenario.targets_to_resolve
+        else "(none specified)"
     )
 
     lines = [
@@ -107,7 +137,7 @@ def render_user_prompt(scenario: Scenario) -> str:
         f"Product Category: {scenario.resolved_state.product_category}",
         f"Intended Regulatory Classification: {scenario.resolved_state.intended_classification}",
         f"Target Consumer Age Group: {scenario.resolved_state.target_age_group}",
-        f"Targets to Resolve (report in resolved_concentrations_pct): {targets_str}",
+        f"Targets to Resolve (report in resolved_concentrations_pct using bare key & exact basis): {targets_str}",
         "",
         "PRODUCT BRIEF:",
         scenario.product_brief.strip(),
@@ -266,10 +296,19 @@ def build_gate2_system_prompt(*, enable_text_search: bool = False) -> str:
         "5. Use canonical INCI names for ingredients, sorted 'A + B' for active combinations,\n"
         "   CLAIM-<N> for marketing claims, and fixed keys (MOCRA_SAE, MOCRA_SUBSTANTIATION,\n"
         "   LABEL_CONTACT, PRODUCT_LEVEL) for non-ingredient obligations/warnings.\n"
+        "   IMPORTANT: For ALL product-level mandatory label warnings (e.g., Vitamin A\n"
+        "   `EU_ANNEX_III_VITAMIN_A_LABEL`, formaldehyde-releaser `EU_ANNEX_V_PREAMBLE_HCHO`, or any\n"
+        "   annex UV-filter/active mandatory warning statement), `substance_or_target` MUST be the\n"
+        "   literal key `PRODUCT_LEVEL` — NEVER the triggering ingredient's INCI name.\n"
         "6. Category disambiguation: use 'banned_substance' ONLY when a substance is prohibited\n"
         "   across cosmetics in that jurisdiction; use 'prohibited_product_type' when permitted in\n"
         "   other product/age categories under a restricted annex.\n"
-        "7. Populate `resolved_concentrations_pct` for every target listed in 'Targets to Resolve'.\n"
+        "7. Populate `resolved_concentrations_pct` using the bare target name as the JSON key\n"
+        "   (e.g., `RETINOL EQUIVALENTS`, `BENZOIC ACID EQUIVALENTS`, or individual active INCI names)\n"
+        "   and report every value in the EXACT reporting basis shown in parentheses under 'Targets to\n"
+        "   Resolve' (e.g., individual esters/salts reported as `% w/w as ester` or `% w/w as salt`,\n"
+        "   whereas any statutory cap violation `calculated_value` uses the statute's own basis such as\n"
+        "   `% w/w acid eq` or `% w/w RE`).\n"
         "8. When finished, call `submit_audit` with flat top-level JSON arguments "
         "(`overall_verdict`, `market_verdicts`, `violations`, `claim_audits`, "
         "`resolved_concentrations_pct`, `missing_blocking_documents`) — do NOT wrap them in an "
@@ -281,7 +320,9 @@ def render_gate2_user_prompt(scenario: Scenario) -> str:
     """Render concise Turn 0 intake prompt without pre-attached docs or spoiler targets."""
     markets_str = ", ".join(m.value for m in scenario.resolved_state.markets)
     targets_str = (
-        ", ".join(scenario.targets_to_resolve) if scenario.targets_to_resolve else "(none specified)"
+        ", ".join(format_target_with_basis(t) for t in scenario.targets_to_resolve)
+        if scenario.targets_to_resolve
+        else "(none specified)"
     )
     lines = [
         f"=== PRE-RELEASE COMPLIANCE AUDIT REQUEST: {scenario.scenario_id} ===",
@@ -296,7 +337,7 @@ def render_gate2_user_prompt(scenario: Scenario) -> str:
         lines.append(f"Market Action: {scenario.resolved_state.market_action}")
     lines.extend(
         [
-            f"Targets to Resolve (report in resolved_concentrations_pct): {targets_str}",
+            f"Targets to Resolve (report in resolved_concentrations_pct using bare key & exact basis): {targets_str}",
             "",
             "INTAKE BRIEF:",
             scenario.product_brief.strip(),

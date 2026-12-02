@@ -10,14 +10,15 @@ from cosmreg.canonical import canonicalize_target
 from cosmreg.generator.config import ArchetypeName, SplitName
 from cosmreg.schemas import FormulaEntry, Scenario, Verdict
 
-# Disjoint seed intervals enforcing strict train / val / ood_test separation
+# Disjoint seed intervals enforcing strict train / val / ood_test / ood_heldout_only separation
 SPLIT_SEED_RANGES: dict[SplitName, tuple[int, int]] = {
     "train": (0, 99_999),
     "val": (100_000, 109_999),
     "ood_test": (200_000, 209_999),
+    "ood_heldout_only": (300_000, 309_999),
 }
 
-# Structural OOD holdout rule families isolated EXCLUSIVELY to ood_test
+# Structural OOD holdout rule families isolated EXCLUSIVELY to ood_test / ood_heldout_only
 OOD_HOLDOUT_RULE_IDS: frozenset[str] = frozenset(
     {
         "EU_ANNEX_V_12A",
@@ -133,14 +134,16 @@ class SplitManager:
 
         - ``train`` / ``val``: balanced ~55% NON_COMPLIANT, ~25% COMPLIANT, ~20% INSUFFICIENT_EVIDENCE
           across all 6 archetypes while strictly excluding the 4 OOD holdout families.
-        - ``ood_test``: cycles evenly across all 4 OOD holdout families with BOTH violations (~50%)
-          and compliant decoys (~50%) so models cannot game ood_test by flagging unfamiliar actives.
+        - ``ood_test`` / ``ood_heldout_only``: cycles evenly across all 4 OOD holdout families with
+          BOTH violations (~50%) and compliant decoys (~50%) so models cannot game OOD splits by
+          flagging unfamiliar actives. ``ood_heldout_only`` additionally holds Axis 2 (EU allergens)
+          and Axis 3 (US MoCRA/claims) strictly compliant so ONLY the 4 held-out OOD statutes vary.
         """
         cls.validate_seed(split, seed)
         rng = random.Random(seed ^ 0x5A17C0DE)
 
-        if split == "ood_test":
-            offset = seed - SPLIT_SEED_RANGES["ood_test"][0]
+        if split in ("ood_test", "ood_heldout_only"):
+            offset = seed - SPLIT_SEED_RANGES[split][0]
             # 8-slot deterministic cycle: every OOD family gets both NON_COMPLIANT and COMPLIANT
             # cleanly within every block of 8 seeds (50% violation / 50% compliant decoy).
             family = ALL_OOD_FAMILIES[offset % len(ALL_OOD_FAMILIES)]

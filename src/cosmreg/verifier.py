@@ -28,6 +28,9 @@ from cosmreg.schemas import (
     ViolationCategory,
 )
 from cosmreg.units import (
+    BENZOATE_ACID_EQUIVALENT_FACTORS,
+    PARABEN_ACID_EQUIVALENT_FACTORS,
+    RETINOL_EQUIVALENT_FACTORS,
     convert_between_canonical_units,
     is_power_of_ten_unit_error,
     to_decimal,
@@ -109,6 +112,90 @@ def _value_breaches_limit(
 
 def _clip(value: float, low: float = -1.0, high: float = 1.0) -> float:
     return max(low, min(high, round(value, 6)))
+
+
+def _detect_concentration_basis_mismatch(
+    canon_target: str,
+    pred_val: float | Decimal,
+    expected_pct: float | Decimal,
+    gt_resolved: dict[str, float],
+) -> str | None:
+    """Return a diagnostic message when ``pred_val`` is numerically right under the wrong chemical basis.
+
+    Detects ester vs. acid-equivalent swaps (Parabens, Sodium Benzoate / Benzoic Acid) and
+    raw ester vs. Retinol Equivalent swaps so they are tagged ``CONCENTRATION_BASIS_MISMATCH``
+    rather than ``BLEND_ROLLUP_MATH_ERROR``.
+    """
+    exp_d = to_decimal(expected_pct)
+    if exp_d <= 0:
+        return None
+
+    # 1. Individual paraben ester expected (% w/w as ester), but model reported 4-HBA acid equivalent
+    if canon_target in PARABEN_ACID_EQUIVALENT_FACTORS:
+        acid_eq = exp_d * PARABEN_ACID_EQUIVALENT_FACTORS[canon_target]
+        if values_within_tolerance(pred_val, acid_eq, "percent_w_w"):
+            return (
+                f"Concentration basis mismatch for {canon_target}: reported {pred_val}% matches "
+                f"4-hydroxybenzoic acid equivalent ({float(round(acid_eq, 6))}%), "
+                f"expected ester basis ({expected_pct}% w/w as ester)."
+            )
+
+    # 2. Combined paraben acid eq expected, but model reported raw ester sum
+    if canon_target == "BUTYLPARABEN + PROPYLPARABEN":
+        raw_ester_sum = to_decimal(gt_resolved.get("PROPYLPARABEN", 0.0)) + to_decimal(
+            gt_resolved.get("BUTYLPARABEN", 0.0)
+        )
+        if raw_ester_sum > 0 and values_within_tolerance(pred_val, raw_ester_sum, "percent_w_w"):
+            return (
+                f"Concentration basis mismatch for {canon_target}: reported {pred_val}% matches "
+                f"raw ester sum ({float(round(raw_ester_sum, 6))}%), expected 4-hydroxybenzoic acid "
+                f"equivalent ({expected_pct}% w/w as acid eq)."
+            )
+
+    # 3. Sodium benzoate salt expected, but model reported benzoic acid equivalent
+    if canon_target == "SODIUM BENZOATE":
+        acid_eq = exp_d * BENZOATE_ACID_EQUIVALENT_FACTORS["SODIUM BENZOATE"]
+        if values_within_tolerance(pred_val, acid_eq, "percent_w_w"):
+            return (
+                f"Concentration basis mismatch for {canon_target}: reported {pred_val}% matches "
+                f"benzoic acid equivalent ({float(round(acid_eq, 6))}%), expected salt basis "
+                f"({expected_pct}% w/w as salt)."
+            )
+
+    # 4. Benzoic acid equivalents expected, but model reported unadjusted sodium benzoate salt
+    if canon_target in ("BENZOIC ACID EQUIVALENTS", "BENZOIC ACID"):
+        salt_factor = BENZOATE_ACID_EQUIVALENT_FACTORS["SODIUM BENZOATE"]
+        raw_salt = to_decimal(gt_resolved.get("SODIUM BENZOATE", 0.0)) + to_decimal(
+            gt_resolved.get("BENZOIC ACID", 0.0)
+        )
+        alt_salt = raw_salt if raw_salt > 0 else (exp_d / salt_factor)
+        if alt_salt > 0 and values_within_tolerance(pred_val, alt_salt, "percent_w_w"):
+            return (
+                f"Concentration basis mismatch for {canon_target}: reported {pred_val}% matches "
+                f"unadjusted salt basis ({float(round(alt_salt, 6))}%), expected acid equivalent "
+                f"({expected_pct}% w/w acid eq)."
+            )
+
+    # 5. Retinol equivalents expected, but model reported raw ester % w/w
+    if canon_target == "RETINOL EQUIVALENTS":
+        for ester_name in ("RETINYL PALMITATE", "RETINYL ACETATE"):
+            raw_ester = to_decimal(gt_resolved.get(ester_name, 0.0))
+            if raw_ester > 0 and values_within_tolerance(pred_val, raw_ester, "percent_w_w"):
+                return (
+                    f"Concentration basis mismatch for {canon_target}: reported {pred_val}% matches "
+                    f"raw {ester_name} ester ({float(round(raw_ester, 6))}%), expected Retinol "
+                    f"Equivalents ({expected_pct}% w/w RE)."
+                )
+        for ester_name in ("RETINYL PALMITATE", "RETINYL ACETATE"):
+            alt_ester = exp_d / RETINOL_EQUIVALENT_FACTORS[ester_name]
+            if values_within_tolerance(pred_val, alt_ester, "percent_w_w"):
+                return (
+                    f"Concentration basis mismatch for {canon_target}: reported {pred_val}% matches "
+                    f"unconverted {ester_name} basis ({float(round(alt_ester, 6))}%), expected "
+                    f"Retinol Equivalents ({expected_pct}% w/w RE)."
+                )
+
+    return None
 
 
 class DeterministicVerifier:
@@ -261,6 +348,7 @@ class DeterministicVerifier:
                         gt=g,
                         pred=pred,
                         converted=converted,
+                        gt_resolved=gt.resolved_concentrations_pct,
                         add_tag=add_tag,
                         diagnostics=diagnostics,
                     )
@@ -345,13 +433,19 @@ class DeterministicVerifier:
                 math_passed_checks += 1
             else:
                 all_matched_clean = False
+                basis_msg: str | None = None
                 if pred_val is not None:
+                    basis_msg = _detect_concentration_basis_mismatch(
+                        canon_t, pred_val, expected_pct, gt.resolved_concentrations_pct
+                    )
                     obs_val = scenario.obsolete_revision_values.get(canon_t)
                     if obs_val is not None and values_within_tolerance(
                         pred_val, obs_val, "percent_w_w"
                     ):
                         add_tag(FailureTag.REVISION_RECONCILIATION_ERROR)
                         unit_or_rev_error_count += 1
+                    elif basis_msg is not None:
+                        add_tag(FailureTag.CONCENTRATION_BASIS_MISMATCH)
                     elif is_power_of_ten_unit_error(pred_val, expected_pct):
                         add_tag(FailureTag.UNIT_CONVERSION_ERROR)
                         unit_or_rev_error_count += 1
@@ -359,9 +453,12 @@ class DeterministicVerifier:
                         add_tag(FailureTag.BLEND_ROLLUP_MATH_ERROR)
                 else:
                     add_tag(FailureTag.BLEND_ROLLUP_MATH_ERROR)
-                diagnostics.append(
-                    f"Resolved concentration mismatch for {canon_t}: got {pred_val}, expected {expected_pct}%."
-                )
+                if basis_msg is not None:
+                    diagnostics.append(basis_msg)
+                else:
+                    diagnostics.append(
+                        f"Resolved concentration mismatch for {canon_t}: got {pred_val}, expected {expected_pct}%."
+                    )
 
         # 5. Claim classification accuracy (only when scenario has claims)
         claim_accuracy: float | None = None
@@ -803,6 +900,7 @@ class DeterministicVerifier:
         gt: GroundTruthViolation,
         pred: DetectedViolation,
         converted: Decimal | None,
+        gt_resolved: dict[str, float] | None = None,
         add_tag: Any,
         diagnostics: list[str],
     ) -> None:
@@ -836,6 +934,18 @@ class DeterministicVerifier:
                 f"Retinol equivalent conversion omitted on {gt.canonical_target}: reported raw ester "
                 f"{pred.calculated_value}% instead of {gt.expected_value}% RE."
             )
+            return
+
+        # 2b. Ester/salt vs. acid-equivalent chemical basis mismatch check
+        basis_msg = _detect_concentration_basis_mismatch(
+            gt.canonical_target,
+            pred.calculated_value,
+            gt.expected_value,
+            gt_resolved or {},
+        )
+        if basis_msg is not None:
+            add_tag(FailureTag.CONCENTRATION_BASIS_MISMATCH)
+            diagnostics.append(basis_msg)
             return
 
         # 3. Power-of-10 unit conversion swap check

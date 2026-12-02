@@ -1,14 +1,26 @@
 #!/usr/bin/env python3
-"""Paired statistical checkpoint comparison for CosmReg-Gym (Wilson CIs, exact McNemar, paired bootstrap).
+"""Paired statistical checkpoint comparison for CosmReg-Gym (k=1 & multi-rollout avg@k).
 
-Compares two evaluation run JSON files evaluated over the EXACT same episode set (paired by
-``scenario_id``) and reports:
-- Per-model pass count, accuracy, and Wilson score 95% confidence interval
-- Paired contingency table: both_pass, newly_passing (base fail -> candidate pass),
-  newly_failing (base pass -> candidate fail), both_fail
-- Exact two-sided McNemar's test p-value (exact binomial tail sum on discordant pairs)
-- Paired bootstrap 95% confidence interval for accuracy delta (percentage points) and mean reward delta
-- Optional per-family breakdown when scenario titles carry ``(<family>)``
+Compares two evaluation checkpoints over the EXACT same episode set (paired by ``scenario_id``)
+supporting both single-rollout (``k = 1``) and multi-rollout (``k >= 1``, e.g.
+``rollouts_per_example = 4``) inputs:
+- Single-rollout (``k = 1``): per-model Wilson score 95% CIs, paired flip counts
+  (``both_pass``, ``newly_passing``, ``newly_failing``, ``both_fail``), and exact two-sided
+  McNemar's test p-value.
+- Multi-rollout (``k >= 1``): per-episode average pass rate (``avg@k``), paired episode-level
+  bootstrap 95% CI on ``mean(avg@k_after - avg@k_before)`` and mean reward delta, and paired
+  two-sided sign-flip permutation p-value (exact for ``m <= 16`` nonzero deltas, Monte Carlo
+  otherwise).
+- Statutory 3-axis lift breakdown:
+  * ``Axis 1 (Held-Out OOD Rule)``
+  * ``Axis 2 (EU 2023/1545 Allergens & Grouping Names)``
+  * ``Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)``
+- Per-family breakdown when scenario titles carry ``(<family>)``.
+
+Multi-rollout inputs may be supplied in any of three formats:
+1. Multiple JSON files per side: ``--base r0.json r1.json r2.json r3.json``
+2. Repeated ``scenario_id`` entries inside one run JSON's ``scenarios`` list
+3. Nested ``row["rollouts"] = [{"verification": ...}, ...]`` per episode
 
 Usage:
     uv run python scripts/compare_checkpoints.py \
@@ -25,9 +37,18 @@ import json
 import math
 import random
 import re
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+
+# Ensure `src/` is importable when invoked directly as `python scripts/compare_checkpoints.py`
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_SRC_DIR = _REPO_ROOT / "src"
+if str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
+
+from cosmreg.axis_attribution import AXIS_KEYS, AXIS_LABELS, attribute_episode_axes
 
 _Z_95 = 1.959963984540054
 _FAMILY_RE = re.compile(r"\(([a-z0-9_]+)\)")
@@ -51,7 +72,6 @@ def exact_mcnemar_two_sided_p(newly_passing: int, newly_failing: int) -> float:
     if n == 0:
         return 1.0
     k = min(newly_passing, newly_failing)
-    # Exact integer tail sum / 2^n avoids floating-point underflow even for large n
     tail_sum = sum(math.comb(n, i) for i in range(k + 1))
     p_val = 2.0 * (tail_sum / (2**n))
     return min(1.0, p_val)
@@ -83,23 +103,77 @@ def paired_bootstrap_ci(
     return (means[lo_idx], means[hi_idx])
 
 
-def _extract_episodes(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    raw_list = payload.get("scenarios")
-    if not isinstance(raw_list, list) or not raw_list:
-        raise ValueError("Run JSON must contain a non-empty 'scenarios' list.")
-    by_id: dict[str, dict[str, Any]] = {}
-    for row in raw_list:
-        sid = str(row["scenario_id"])
-        if sid in by_id:
-            raise ValueError(f"Duplicate scenario_id {sid!r} found in run JSON.")
-        by_id[sid] = row
-    return by_id
+def paired_sign_flip_p(
+    deltas: Sequence[float],
+    *,
+    n_permutations: int = 10_000,
+    seed: int = 42,
+    exact_threshold: int = 16,
+) -> float:
+    """Compute two-sided paired sign-flip permutation p-value for paired episode deltas.
+
+    Uses exact enumeration over all ``2^m`` sign assignments when the number of non-zero paired
+    deltas ``m <= exact_threshold``, and deterministic Monte Carlo sign-flip resampling otherwise.
+    """
+    nz = [float(d) for d in deltas if abs(float(d)) > 1e-12]
+    m = len(nz)
+    if m == 0:
+        return 1.0
+    obs = abs(sum(nz))
+    tol = 1e-12
+
+    if m <= exact_threshold:
+        extreme = 0
+        total = 1 << m
+        for mask in range(total):
+            s = 0.0
+            for idx in range(m):
+                s += nz[idx] if ((mask >> idx) & 1) else -nz[idx]
+            if abs(s) >= obs - tol:
+                extreme += 1
+        return min(1.0, extreme / total)
+
+    rng = random.Random(seed)
+    extreme = 0
+    for _ in range(n_permutations):
+        s = 0.0
+        for d in nz:
+            s += d if rng.getrandbits(1) else -d
+        if abs(s) >= obs - tol:
+            extreme += 1
+    return min(1.0, (extreme + 1) / (n_permutations + 1))
 
 
-def _infer_family(row: dict[str, Any]) -> str | None:
-    title = str(row.get("title", ""))
-    match = _FAMILY_RE.search(title)
-    return match.group(1) if match else None
+def _extract_grouped_episodes(
+    payloads: Sequence[dict[str, Any]],
+) -> dict[str, list[dict[str, Any]]]:
+    """Group rollout rows by ``scenario_id`` across one or more run JSON payloads."""
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for payload in payloads:
+        raw_list = payload.get("scenarios")
+        if not isinstance(raw_list, list) or not raw_list:
+            raise ValueError("Run JSON must contain a non-empty 'scenarios' list.")
+        for row in raw_list:
+            sid = str(row["scenario_id"])
+            nested = row.get("rollouts")
+            if isinstance(nested, list) and nested:
+                for sub in nested:
+                    merged = dict(row)
+                    merged.pop("rollouts", None)
+                    merged.update(sub)
+                    grouped.setdefault(sid, []).append(merged)
+            else:
+                grouped.setdefault(sid, []).append(row)
+    return grouped
+
+
+def _infer_family(rows: Sequence[dict[str, Any]]) -> str | None:
+    for row in rows:
+        title = str(row.get("title", ""))
+        match = _FAMILY_RE.search(title)
+        if match:
+            return match.group(1)
+    return None
 
 
 def _run_label(payload: dict[str, Any], fallback: str) -> str:
@@ -111,20 +185,25 @@ def _run_label(payload: dict[str, Any], fallback: str) -> str:
 
 
 def compare_run_payloads(
-    base_payload: dict[str, Any],
-    cand_payload: dict[str, Any],
+    base_payload: dict[str, Any] | Sequence[dict[str, Any]],
+    cand_payload: dict[str, Any] | Sequence[dict[str, Any]],
     *,
     base_label: str | None = None,
     cand_label: str | None = None,
     n_bootstrap: int = 10_000,
     seed: int = 42,
 ) -> dict[str, Any]:
-    """Compare two run JSON dicts paired strictly by scenario_id."""
-    base_eps = _extract_episodes(base_payload)
-    cand_eps = _extract_episodes(cand_payload)
+    """Compare two checkpoints (``k = 1`` or multi-rollout ``k >= 1``) paired strictly by ``scenario_id``."""
+    base_list = [base_payload] if isinstance(base_payload, dict) else list(base_payload)
+    cand_list = [cand_payload] if isinstance(cand_payload, dict) else list(cand_payload)
+    if not base_list or not cand_list:
+        raise ValueError("Both base and candidate payloads must be non-empty.")
 
-    base_ids = set(base_eps.keys())
-    cand_ids = set(cand_eps.keys())
+    base_grouped = _extract_grouped_episodes(base_list)
+    cand_grouped = _extract_grouped_episodes(cand_list)
+
+    base_ids = set(base_grouped.keys())
+    cand_ids = set(cand_grouped.keys())
     if base_ids != cand_ids:
         only_base = sorted(base_ids - cand_ids)[:5]
         only_cand = sorted(cand_ids - base_ids)[:5]
@@ -137,128 +216,243 @@ def compare_run_payloads(
     ordered_ids = sorted(base_ids)
     n = len(ordered_ids)
 
+    base_ks = {len(base_grouped[sid]) for sid in ordered_ids}
+    cand_ks = {len(cand_grouped[sid]) for sid in ordered_ids}
+    base_k = max(base_ks)
+    cand_k = max(cand_ks)
+    is_single_rollout = (base_ks == {1}) and (cand_ks == {1})
+
     both_pass = 0
     newly_passing = 0
     newly_failing = 0
     both_fail = 0
 
+    base_ep_acc: list[float] = []
+    cand_ep_acc: list[float] = []
     acc_deltas: list[float] = []
     reward_deltas: list[float] = []
     base_rewards: list[float] = []
     cand_rewards: list[float] = []
+
+    axis_base_acc: dict[str, list[float]] = {ax: [] for ax in AXIS_KEYS}
+    axis_cand_acc: dict[str, list[float]] = {ax: [] for ax in AXIS_KEYS}
+    axis_deltas: dict[str, list[float]] = {ax: [] for ax in AXIS_KEYS}
+    axis_flips: dict[str, dict[str, int]] = {
+        ax: {"newly_passing": 0, "newly_failing": 0} for ax in AXIS_KEYS
+    }
+
     per_family: dict[str, dict[str, Any]] = {}
 
     for sid in ordered_ids:
-        b_row = base_eps[sid]
-        c_row = cand_eps[sid]
-        b_pass = bool(b_row["verification"]["passed"])
-        c_pass = bool(c_row["verification"]["passed"])
-        b_rew = float(b_row["verification"]["reward"])
-        c_rew = float(c_row["verification"]["reward"])
+        b_rows = base_grouped[sid]
+        c_rows = cand_grouped[sid]
 
-        if b_pass and c_pass:
-            both_pass += 1
-        elif (not b_pass) and c_pass:
-            newly_passing += 1
-        elif b_pass and (not c_pass):
-            newly_failing += 1
-        else:
-            both_fail += 1
+        b_pass_vals = [1.0 if bool(r["verification"]["passed"]) else 0.0 for r in b_rows]
+        c_pass_vals = [1.0 if bool(r["verification"]["passed"]) else 0.0 for r in c_rows]
+        b_avg = sum(b_pass_vals) / len(b_pass_vals)
+        c_avg = sum(c_pass_vals) / len(c_pass_vals)
 
-        acc_deltas.append((1.0 if c_pass else 0.0) - (1.0 if b_pass else 0.0))
-        reward_deltas.append(c_rew - b_rew)
+        b_rew = sum(float(r["verification"]["reward"]) for r in b_rows) / len(b_rows)
+        c_rew = sum(float(r["verification"]["reward"]) for r in c_rows) / len(c_rows)
+
+        base_ep_acc.append(b_avg)
+        cand_ep_acc.append(c_avg)
+        acc_deltas.append(c_avg - b_avg)
         base_rewards.append(b_rew)
         cand_rewards.append(c_rew)
+        reward_deltas.append(c_rew - b_rew)
 
-        fam = _infer_family(b_row) or _infer_family(c_row)
+        if is_single_rollout:
+            b_pass = b_pass_vals[0] > 0.5
+            c_pass = c_pass_vals[0] > 0.5
+            if b_pass and c_pass:
+                both_pass += 1
+            elif (not b_pass) and c_pass:
+                newly_passing += 1
+            elif b_pass and (not c_pass):
+                newly_failing += 1
+            else:
+                both_fail += 1
+
+        # Per-axis attribution averaged across rollouts for this episode
+        b_axis_attrs = [attribute_episode_axes(r) for r in b_rows]
+        c_axis_attrs = [attribute_episode_axes(r) for r in c_rows]
+        for ax in AXIS_KEYS:
+            b_ax = sum(1.0 if a[ax]["passed"] else 0.0 for a in b_axis_attrs) / len(b_axis_attrs)
+            c_ax = sum(1.0 if a[ax]["passed"] else 0.0 for a in c_axis_attrs) / len(c_axis_attrs)
+            axis_base_acc[ax].append(b_ax)
+            axis_cand_acc[ax].append(c_ax)
+            axis_deltas[ax].append(c_ax - b_ax)
+            if is_single_rollout:
+                if b_ax < 0.5 and c_ax > 0.5:
+                    axis_flips[ax]["newly_passing"] += 1
+                elif b_ax > 0.5 and c_ax < 0.5:
+                    axis_flips[ax]["newly_failing"] += 1
+
+        fam = _infer_family(b_rows) or _infer_family(c_rows)
         if fam:
             bucket = per_family.setdefault(
-                fam, {"n": 0, "base_pass": 0, "cand_pass": 0, "newly_passing": 0, "newly_failing": 0}
+                fam,
+                {
+                    "n": 0,
+                    "base_acc_sum": 0.0,
+                    "cand_acc_sum": 0.0,
+                    "deltas": [],
+                    "newly_passing": 0,
+                    "newly_failing": 0,
+                },
             )
             bucket["n"] += 1
-            if b_pass:
-                bucket["base_pass"] += 1
-            if c_pass:
-                bucket["cand_pass"] += 1
-            if (not b_pass) and c_pass:
-                bucket["newly_passing"] += 1
-            elif b_pass and (not c_pass):
-                bucket["newly_failing"] += 1
+            bucket["base_acc_sum"] += b_avg
+            bucket["cand_acc_sum"] += c_avg
+            bucket["deltas"].append(c_avg - b_avg)
+            if is_single_rollout:
+                if b_pass_vals[0] < 0.5 and c_pass_vals[0] > 0.5:
+                    bucket["newly_passing"] += 1
+                elif b_pass_vals[0] > 0.5 and c_pass_vals[0] < 0.5:
+                    bucket["newly_failing"] += 1
 
-    base_pass_count = both_pass + newly_failing
-    cand_pass_count = both_pass + newly_passing
-    base_acc = base_pass_count / n
-    cand_acc = cand_pass_count / n
+    base_acc = sum(base_ep_acc) / n
+    cand_acc = sum(cand_ep_acc) / n
     acc_delta = cand_acc - base_acc
-
-    base_ci = wilson_ci(base_pass_count, n)
-    cand_ci = wilson_ci(cand_pass_count, n)
-    mcnemar_p = exact_mcnemar_two_sided_p(newly_passing, newly_failing)
-    acc_boot_ci = paired_bootstrap_ci(acc_deltas, n_bootstrap=n_bootstrap, seed=seed)
-    rew_boot_ci = paired_bootstrap_ci(reward_deltas, n_bootstrap=n_bootstrap, seed=seed + 1)
-
     base_mean_rew = sum(base_rewards) / n
     cand_mean_rew = sum(cand_rewards) / n
 
+    acc_boot_ci = paired_bootstrap_ci(acc_deltas, n_bootstrap=n_bootstrap, seed=seed)
+    rew_boot_ci = paired_bootstrap_ci(reward_deltas, n_bootstrap=n_bootstrap, seed=seed + 1)
+    sign_flip_p = paired_sign_flip_p(acc_deltas, n_permutations=n_bootstrap, seed=seed + 2)
+
+    base_pass_count: int | None = (both_pass + newly_failing) if is_single_rollout else None
+    cand_pass_count: int | None = (both_pass + newly_passing) if is_single_rollout else None
+    base_ci = (
+        wilson_ci(base_pass_count, n)
+        if base_pass_count is not None
+        else paired_bootstrap_ci(base_ep_acc, n_bootstrap=n_bootstrap, seed=seed + 3)
+    )
+    cand_ci = (
+        wilson_ci(cand_pass_count, n)
+        if cand_pass_count is not None
+        else paired_bootstrap_ci(cand_ep_acc, n_bootstrap=n_bootstrap, seed=seed + 4)
+    )
+    mcnemar_p = exact_mcnemar_two_sided_p(newly_passing, newly_failing) if is_single_rollout else None
+
+    per_axis_summary: dict[str, dict[str, Any]] = {}
+    for ax_idx, ax in enumerate(AXIS_KEYS):
+        b_ax_mean = sum(axis_base_acc[ax]) / n
+        c_ax_mean = sum(axis_cand_acc[ax]) / n
+        ax_delta = c_ax_mean - b_ax_mean
+        ax_boot = paired_bootstrap_ci(
+            axis_deltas[ax], n_bootstrap=n_bootstrap, seed=seed + 20 + ax_idx
+        )
+        ax_sf_p = paired_sign_flip_p(
+            axis_deltas[ax], n_permutations=n_bootstrap, seed=seed + 40 + ax_idx
+        )
+        ax_entry: dict[str, Any] = {
+            "label": AXIS_LABELS[ax],
+            "n": n,
+            "base_pass_rate": round(b_ax_mean, 4),
+            "candidate_pass_rate": round(c_ax_mean, 4),
+            "delta_pp": round(ax_delta * 100.0, 2),
+            "paired_bootstrap_95_ci_pp": [round(ax_boot[0] * 100.0, 2), round(ax_boot[1] * 100.0, 2)],
+            "sign_flip_permutation_p": round(ax_sf_p, 6),
+        }
+        if is_single_rollout:
+            ax_entry["base_pass_count"] = round(sum(axis_base_acc[ax]))
+            ax_entry["candidate_pass_count"] = round(sum(axis_cand_acc[ax]))
+            ax_entry["newly_passing"] = axis_flips[ax]["newly_passing"]
+            ax_entry["newly_failing"] = axis_flips[ax]["newly_failing"]
+            ax_entry["mcnemar_exact_two_sided_p"] = round(
+                exact_mcnemar_two_sided_p(
+                    axis_flips[ax]["newly_passing"], axis_flips[ax]["newly_failing"]
+                ),
+                6,
+            )
+        per_axis_summary[ax] = ax_entry
+
     fam_summary: dict[str, dict[str, Any]] = {}
-    for fam, b in sorted(per_family.items()):
+    for fam_idx, (fam, b) in enumerate(sorted(per_family.items())):
         fn = b["n"]
-        fam_summary[fam] = {
+        b_rate = b["base_acc_sum"] / fn
+        c_rate = b["cand_acc_sum"] / fn
+        f_entry: dict[str, Any] = {
             "n": fn,
-            "base_pass_count": b["base_pass"],
-            "base_pass_rate": round(b["base_pass"] / fn, 4),
-            "candidate_pass_count": b["cand_pass"],
-            "candidate_pass_rate": round(b["cand_pass"] / fn, 4),
-            "delta_pass_rate": round((b["cand_pass"] - b["base_pass"]) / fn, 4),
-            "newly_passing": b["newly_passing"],
-            "newly_failing": b["newly_failing"],
-            "mcnemar_p_value": round(
-                exact_mcnemar_two_sided_p(b["newly_passing"], b["newly_failing"]), 6
+            "base_pass_rate": round(b_rate, 4),
+            "candidate_pass_rate": round(c_rate, 4),
+            "delta_pass_rate": round(c_rate - b_rate, 4),
+            "sign_flip_permutation_p": round(
+                paired_sign_flip_p(b["deltas"], n_permutations=n_bootstrap, seed=seed + 60 + fam_idx),
+                6,
             ),
         }
+        if is_single_rollout:
+            f_entry["base_pass_count"] = round(b["base_acc_sum"])
+            f_entry["candidate_pass_count"] = round(b["cand_acc_sum"])
+            f_entry["newly_passing"] = b["newly_passing"]
+            f_entry["newly_failing"] = b["newly_failing"]
+            f_entry["mcnemar_p_value"] = round(
+                exact_mcnemar_two_sided_p(b["newly_passing"], b["newly_failing"]), 6
+            )
+        fam_summary[fam] = f_entry
 
-    return {
+    base_info: dict[str, Any] = {
+        "label": base_label or _run_label(base_list[0], "base"),
+        "git_commit": base_list[0].get("git_commit"),
+        "rollouts_per_example": base_k,
+        "pass_rate": round(base_acc, 4),
+        "mean_reward": round(base_mean_rew, 4),
+    }
+    cand_info: dict[str, Any] = {
+        "label": cand_label or _run_label(cand_list[0], "candidate"),
+        "git_commit": cand_list[0].get("git_commit"),
+        "rollouts_per_example": cand_k,
+        "pass_rate": round(cand_acc, 4),
+        "mean_reward": round(cand_mean_rew, 4),
+    }
+    if is_single_rollout:
+        base_info["passed_count"] = base_pass_count
+        base_info["wilson_95_ci"] = [round(base_ci[0], 4), round(base_ci[1], 4)]
+        cand_info["passed_count"] = cand_pass_count
+        cand_info["wilson_95_ci"] = [round(cand_ci[0], 4), round(cand_ci[1], 4)]
+    else:
+        base_info["avg_at_k_bootstrap_95_ci"] = [round(base_ci[0], 4), round(base_ci[1], 4)]
+        cand_info["avg_at_k_bootstrap_95_ci"] = [round(cand_ci[0], 4), round(cand_ci[1], 4)]
+
+    acc_delta_dict: dict[str, Any] = {
+        "delta": round(acc_delta, 4),
+        "delta_pp": round(acc_delta * 100.0, 2),
+        "paired_bootstrap_95_ci": [round(acc_boot_ci[0], 4), round(acc_boot_ci[1], 4)],
+        "paired_bootstrap_95_ci_pp": [
+            round(acc_boot_ci[0] * 100.0, 2),
+            round(acc_boot_ci[1] * 100.0, 2),
+        ],
+        "sign_flip_permutation_p": round(sign_flip_p, 6),
+    }
+    if mcnemar_p is not None:
+        acc_delta_dict["mcnemar_exact_two_sided_p"] = round(mcnemar_p, 6)
+
+    out: dict[str, Any] = {
         "paired_episodes": n,
-        "base": {
-            "label": base_label or _run_label(base_payload, "base"),
-            "git_commit": base_payload.get("git_commit"),
-            "passed_count": base_pass_count,
-            "pass_rate": round(base_acc, 4),
-            "wilson_95_ci": [round(base_ci[0], 4), round(base_ci[1], 4)],
-            "mean_reward": round(base_mean_rew, 4),
-        },
-        "candidate": {
-            "label": cand_label or _run_label(cand_payload, "candidate"),
-            "git_commit": cand_payload.get("git_commit"),
-            "passed_count": cand_pass_count,
-            "pass_rate": round(cand_acc, 4),
-            "wilson_95_ci": [round(cand_ci[0], 4), round(cand_ci[1], 4)],
-            "mean_reward": round(cand_mean_rew, 4),
-        },
-        "paired_contingency": {
-            "both_pass": both_pass,
-            "newly_passing": newly_passing,
-            "newly_failing": newly_failing,
-            "both_fail": both_fail,
-        },
-        "accuracy_delta": {
-            "delta": round(acc_delta, 4),
-            "delta_pp": round(acc_delta * 100.0, 2),
-            "paired_bootstrap_95_ci": [round(acc_boot_ci[0], 4), round(acc_boot_ci[1], 4)],
-            "paired_bootstrap_95_ci_pp": [
-                round(acc_boot_ci[0] * 100.0, 2),
-                round(acc_boot_ci[1] * 100.0, 2),
-            ],
-            "mcnemar_exact_two_sided_p": round(mcnemar_p, 6),
-        },
+        "rollouts_per_example": {"base": base_k, "candidate": cand_k},
+        "base": base_info,
+        "candidate": cand_info,
+        "accuracy_delta": acc_delta_dict,
         "reward_delta": {
             "delta": round(cand_mean_rew - base_mean_rew, 4),
             "paired_bootstrap_95_ci": [round(rew_boot_ci[0], 4), round(rew_boot_ci[1], 4)],
         },
         "bootstrap_samples": n_bootstrap,
         "bootstrap_seed": seed,
+        "per_axis": per_axis_summary,
         "per_family": fam_summary,
     }
+    if is_single_rollout:
+        out["paired_contingency"] = {
+            "both_pass": both_pass,
+            "newly_passing": newly_passing,
+            "newly_failing": newly_failing,
+            "both_fail": both_fail,
+        }
+    return out
 
 
 def render_comparison_markdown(report: dict[str, Any]) -> str:
@@ -266,101 +460,198 @@ def render_comparison_markdown(report: dict[str, Any]) -> str:
     n = report["paired_episodes"]
     b = report["base"]
     c = report["candidate"]
-    ct = report["paired_contingency"]
     ad = report["accuracy_delta"]
     rd = report["reward_delta"]
+    is_single = "paired_contingency" in report
 
-    lines = [
-        f"# CosmReg-Gym Paired Checkpoint Comparison (n = {n} episodes)",
-        "",
-        "## Model Summary (with Wilson 95% CIs)",
-        "",
-        "| Role | Model | Pass Count | Accuracy | Wilson 95% CI | Mean Reward | Git Commit |",
-        "|---|---|---:|---:|---|---:|---|",
-        (
-            f"| Base | `{b['label']}` | {b['passed_count']}/{n} | **{b['pass_rate']*100:.1f}%** | "
-            f"`[{b['wilson_95_ci'][0]*100:.1f}%, {b['wilson_95_ci'][1]*100:.1f}%]` | "
-            f"{b['mean_reward']:+.3f} | `{b['git_commit'] or '—'}` |"
-        ),
-        (
-            f"| Candidate | `{c['label']}` | {c['passed_count']}/{n} | **{c['pass_rate']*100:.1f}%** | "
-            f"`[{c['wilson_95_ci'][0]*100:.1f}%, {c['wilson_95_ci'][1]*100:.1f}%]` | "
-            f"{c['mean_reward']:+.3f} | `{c['git_commit'] or '—'}` |"
-        ),
-        "",
-        "## Paired Significance & Flip Breakdown",
-        "",
-        (
-            f"- **Accuracy Delta:** **{ad['delta_pp']:+.2f} pp** "
-            f"(paired bootstrap 95% CI: `[{ad['paired_bootstrap_95_ci_pp'][0]:+.2f} pp, "
-            f"{ad['paired_bootstrap_95_ci_pp'][1]:+.2f} pp]`, {report['bootstrap_samples']:,} resamples)"
-        ),
-        f"- **Exact Two-Sided McNemar p-value:** **`{ad['mcnemar_exact_two_sided_p']:.6f}`**",
-        (
-            f"- **Mean Reward Delta:** **{rd['delta']:+.4f}** "
-            f"(paired bootstrap 95% CI: `[{rd['paired_bootstrap_95_ci'][0]:+.4f}, "
-            f"{rd['paired_bootstrap_95_ci'][1]:+.4f}]`)"
-        ),
-        (
+    if is_single:
+        lines = [
+            f"# CosmReg-Gym Paired Checkpoint Comparison (n = {n} episodes)",
+            "",
+            "## Model Summary (with Wilson 95% CIs)",
+            "",
+            "| Role | Model | Pass Count | Accuracy | Wilson 95% CI | Mean Reward | Git Commit |",
+            "|---|---|---:|---:|---|---:|---|",
+            (
+                f"| Base | `{b['label']}` | {b['passed_count']}/{n} | **{b['pass_rate']*100:.1f}%** | "
+                f"`[{b['wilson_95_ci'][0]*100:.1f}%, {b['wilson_95_ci'][1]*100:.1f}%]` | "
+                f"{b['mean_reward']:+.3f} | `{b['git_commit'] or '—'}` |"
+            ),
+            (
+                f"| Candidate | `{c['label']}` | {c['passed_count']}/{n} | **{c['pass_rate']*100:.1f}%** | "
+                f"`[{c['wilson_95_ci'][0]*100:.1f}%, {c['wilson_95_ci'][1]*100:.1f}%]` | "
+                f"{c['mean_reward']:+.3f} | `{c['git_commit'] or '—'}` |"
+            ),
+            "",
+            "## Paired Significance & Flip Breakdown",
+            "",
+            (
+                f"- **Accuracy Delta:** **{ad['delta_pp']:+.2f} pp** "
+                f"(paired bootstrap 95% CI: `[{ad['paired_bootstrap_95_ci_pp'][0]:+.2f} pp, "
+                f"{ad['paired_bootstrap_95_ci_pp'][1]:+.2f} pp]`, {report['bootstrap_samples']:,} resamples)"
+            ),
+            f"- **Exact Two-Sided McNemar p-value:** **`{ad['mcnemar_exact_two_sided_p']:.6f}`**",
+            f"- **Paired Sign-Flip Permutation p-value:** **`{ad['sign_flip_permutation_p']:.6f}`**",
+            (
+                f"- **Mean Reward Delta:** **{rd['delta']:+.4f}** "
+                f"(paired bootstrap 95% CI: `[{rd['paired_bootstrap_95_ci'][0]:+.4f}, "
+                f"{rd['paired_bootstrap_95_ci'][1]:+.4f}]`)"
+            ),
+        ]
+        ct = report["paired_contingency"]
+        lines.append(
             f"- **Paired Flips:** `both_pass={ct['both_pass']}`, "
             f"**`newly_passing={ct['newly_passing']}`** (base fail → candidate pass), "
             f"**`newly_failing={ct['newly_failing']}`** (base pass → candidate fail), "
             f"`both_fail={ct['both_fail']}`"
-        ),
-    ]
+        )
+    else:
+        bk = b["rollouts_per_example"]
+        ck = c["rollouts_per_example"]
+        lines = [
+            f"# CosmReg-Gym Multi-Rollout Paired Checkpoint Comparison (n = {n} episodes, base k={bk}, cand k={ck})",
+            "",
+            "## Model Summary (`avg@k` with Episode-Level Bootstrap 95% CIs)",
+            "",
+            "| Role | Model | Rollouts/Ep (k) | `avg@k` Accuracy | Bootstrap 95% CI | Mean Reward | Git Commit |",
+            "|---|---|---:|---:|---|---:|---|",
+            (
+                f"| Base | `{b['label']}` | {bk} | **{b['pass_rate']*100:.1f}%** | "
+                f"`[{b['avg_at_k_bootstrap_95_ci'][0]*100:.1f}%, {b['avg_at_k_bootstrap_95_ci'][1]*100:.1f}%]` | "
+                f"{b['mean_reward']:+.3f} | `{b['git_commit'] or '—'}` |"
+            ),
+            (
+                f"| Candidate | `{c['label']}` | {ck} | **{c['pass_rate']*100:.1f}%** | "
+                f"`[{c['avg_at_k_bootstrap_95_ci'][0]*100:.1f}%, {c['avg_at_k_bootstrap_95_ci'][1]*100:.1f}%]` | "
+                f"{c['mean_reward']:+.3f} | `{c['git_commit'] or '—'}` |"
+            ),
+            "",
+            "## Paired Episode-Level Significance (`mean(avg@k_after - avg@k_before)`)",
+            "",
+            (
+                f"- **`avg@k` Accuracy Delta:** **{ad['delta_pp']:+.2f} pp** "
+                f"(paired bootstrap 95% CI: `[{ad['paired_bootstrap_95_ci_pp'][0]:+.2f} pp, "
+                f"{ad['paired_bootstrap_95_ci_pp'][1]:+.2f} pp]`, {report['bootstrap_samples']:,} resamples)"
+            ),
+            f"- **Paired Sign-Flip Permutation p-value:** **`{ad['sign_flip_permutation_p']:.6f}`**",
+            (
+                f"- **Mean Reward Delta:** **{rd['delta']:+.4f}** "
+                f"(paired bootstrap 95% CI: `[{rd['paired_bootstrap_95_ci'][0]:+.4f}, "
+                f"{rd['paired_bootstrap_95_ci'][1]:+.4f}]`)"
+            ),
+        ]
 
-    if report["per_family"]:
+    if report.get("per_axis"):
+        lines.extend(
+            [
+                "",
+                "## Per-Axis Statutory Lift Breakdown",
+                "",
+                "| Statutory Axis | Base | Candidate | Delta | Bootstrap 95% CI | Sign-Flip p |",
+                "|---|---:|---:|---:|---|---:|",
+            ]
+        )
+        for ax in AXIS_KEYS:
+            axd = report["per_axis"][ax]
+            lines.append(
+                f"| {axd['label']} | {axd['base_pass_rate']*100:.1f}% "
+                f"| {axd['candidate_pass_rate']*100:.1f}% | **{axd['delta_pp']:+.1f} pp** "
+                f"| `[{axd['paired_bootstrap_95_ci_pp'][0]:+.1f}, {axd['paired_bootstrap_95_ci_pp'][1]:+.1f}]` "
+                f"| {axd['sign_flip_permutation_p']:.4f} |"
+            )
+
+    if report.get("per_family"):
         lines.extend(
             [
                 "",
                 "## Per-Family Breakdown",
                 "",
-                "| Family | n | Base Pass | Candidate Pass | Delta | Newly Passing | Newly Failing | McNemar p |",
-                "|---|---:|---:|---:|---:|---:|---:|---:|",
             ]
         )
-        for fam, fdata in report["per_family"].items():
-            lines.append(
-                f"| `{fam}` | {fdata['n']} | "
-                f"{fdata['base_pass_count']}/{fdata['n']} ({fdata['base_pass_rate']*100:.1f}%) | "
-                f"{fdata['candidate_pass_count']}/{fdata['n']} ({fdata['candidate_pass_rate']*100:.1f}%) | "
-                f"{fdata['delta_pass_rate']*100:+.1f} pp | {fdata['newly_passing']} | "
-                f"{fdata['newly_failing']} | {fdata['mcnemar_p_value']:.4f} |"
+        if is_single:
+            lines.extend(
+                [
+                    "| Family | n | Base Pass | Candidate Pass | Delta | Newly Passing | Newly Failing | McNemar p |",
+                    "|---|---:|---:|---:|---:|---:|---:|---:|",
+                ]
             )
+            for fam, fdata in report["per_family"].items():
+                lines.append(
+                    f"| `{fam}` | {fdata['n']} | "
+                    f"{fdata['base_pass_count']}/{fdata['n']} ({fdata['base_pass_rate']*100:.1f}%) | "
+                    f"{fdata['candidate_pass_count']}/{fdata['n']} ({fdata['candidate_pass_rate']*100:.1f}%) | "
+                    f"{fdata['delta_pass_rate']*100:+.1f} pp | {fdata['newly_passing']} | "
+                    f"{fdata['newly_failing']} | {fdata['mcnemar_p_value']:.4f} |"
+                )
+        else:
+            lines.extend(
+                [
+                    "| Family | n | Base `avg@k` | Candidate `avg@k` | Delta | Sign-Flip p |",
+                    "|---|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for fam, fdata in report["per_family"].items():
+                lines.append(
+                    f"| `{fam}` | {fdata['n']} | {fdata['base_pass_rate']*100:.1f}% | "
+                    f"{fdata['candidate_pass_rate']*100:.1f}% | {fdata['delta_pass_rate']*100:+.1f} pp | "
+                    f"{fdata['sign_flip_permutation_p']:.4f} |"
+                )
 
     return "\n".join(lines) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Paired statistical comparison of two CosmReg-Gym evaluation runs over identical seeds."
+        description=(
+            "Paired statistical comparison of two CosmReg-Gym checkpoints over identical seeds "
+            "(supports k=1 McNemar/Wilson and multi-rollout avg@k bootstrap + sign-flip permutation)."
+        )
     )
-    parser.add_argument("--base", type=Path, required=True, help="Baseline run JSON path")
-    parser.add_argument("--candidate", type=Path, required=True, help="Candidate run JSON path")
-    parser.add_argument("--base-label", type=str, default=None, help="Optional display label for base")
-    parser.add_argument("--candidate-label", type=str, default=None, help="Optional display label for candidate")
-    parser.add_argument("--bootstrap-samples", type=int, default=10_000)
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--out-json", type=Path, default=None)
-    parser.add_argument("--out-md", type=Path, default=None)
+    parser.add_argument(
+        "--base",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="Baseline run JSON path(s) (pass multiple files to aggregate multi-rollout k>1).",
+    )
+    parser.add_argument(
+        "--candidate",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="Candidate run JSON path(s) (pass multiple files to aggregate multi-rollout k>1).",
+    )
+    parser.add_argument("--base-label", type=str, default=None, help="Optional display label for base model.")
+    parser.add_argument(
+        "--candidate-label", type=str, default=None, help="Optional display label for candidate model."
+    )
+    parser.add_argument(
+        "--bootstrap-samples",
+        type=int,
+        default=10_000,
+        help="Number of paired bootstrap / sign-flip Monte Carlo resamples (default: 10000).",
+    )
+    parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed (default: 42).")
+    parser.add_argument("--out-json", type=Path, default=None, help="Optional output path for JSON stats.")
+    parser.add_argument("--out-md", type=Path, default=None, help="Optional output path for Markdown table.")
     args = parser.parse_args(argv)
 
-    base_payload = json.loads(args.base.read_text(encoding="utf-8"))
-    cand_payload = json.loads(args.candidate.read_text(encoding="utf-8"))
+    base_payloads = [json.loads(p.read_text(encoding="utf-8")) for p in args.base]
+    cand_payloads = [json.loads(p.read_text(encoding="utf-8")) for p in args.candidate]
     report = compare_run_payloads(
-        base_payload,
-        cand_payload,
+        base_payloads,
+        cand_payloads,
         base_label=args.base_label,
         cand_label=args.candidate_label,
         n_bootstrap=args.bootstrap_samples,
         seed=args.seed,
     )
     md = render_comparison_markdown(report)
-    print(md)
+    print(md, end="")
 
     if args.out_json is not None:
         args.out_json.parent.mkdir(parents=True, exist_ok=True)
-        args.out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        args.out_json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if args.out_md is not None:
         args.out_md.parent.mkdir(parents=True, exist_ok=True)
         args.out_md.write_text(md, encoding="utf-8")

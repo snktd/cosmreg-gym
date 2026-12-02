@@ -25,32 +25,33 @@ This directory holds reproducible Prime Intellect **Model Factory Hosted Trainin
 
 ## Phase 3.1 (Completed Locally, CPU-Only, \$0)
 
-1. Export strictly disjoint `v0.2.3` curriculum datasets into gitignored `data_rl/stage3/`:
+1. Export strictly disjoint `v0.2.4` curriculum datasets into gitignored `data_rl/stage3/`:
    ```bash
    uv run python scripts/export_stage3_datasets.py --out-dir data_rl/stage3
    ```
    - `sft_train_500_openai.jsonl` & `sft_train_500_chatml.jsonl`: **500** strictly causal `+1.0` `train` trajectories (`150 small_rl` + `150 lot_indexed_hard` + `200 messy_compound`, seeds `0..499`) using the flattened `submit_audit` schema with explicit worked `Decimal` arithmetic reasoning on every assistant turn.
    - `rl_train_1000.jsonl`: **1,000** `train` rollout prompts (`250 small_rl` + `350 lot_indexed_hard` + `400 messy_compound`, seeds `0..999`).
-   - `rl_val_120.jsonl`: **120** frozen `v0.2.3` `messy_compound` `val` prompts (`seeds 100000..100119`).
-   - `rl_ood_test_120.jsonl`: **120** frozen `v0.2.3` `messy_compound` `ood_test` prompts (`seeds 200000..200119`, **30 per OOD holdout family**; first 30 seeds match [`benchmarks/v0.2.2/`](../../benchmarks/v0.2.2/leaderboard.md) and [`benchmarks/v0.2.3/`](../../benchmarks/v0.2.3/leaderboard.md)).
-   - **Clean Small-Model Reference Target (`v0.2.3` flattened schema):** On `seeds 200000..200029`, `claude-haiku-5-5 (medium)` achieves **60.0%** (18/30) overall, **100.0%** Valid-JSON (`0` retries), and **+0.707** mean reward (`+26.67 pp` over `v0.2.2`, exact McNemar `p = 0.0386`), with 100% genuine compliance failures (`ood_m020_sunscreen_combo` **28.6%**, `ood_paraben_acid_eq` **50.0%**, `ood_bp3_spray_label` **62.5%**, `ood_kojic_acid_transition` **100.0%**; see [`benchmarks/v0.2.3/paired_v022_vs_v023.md`](../../benchmarks/v0.2.3/paired_v022_vs_v023.md)).
+   - `rl_val_120.jsonl`: **120** frozen `v0.2.4` `messy_compound` `val` prompts (`seeds 100000..100119`).
+   - `rl_ood_test_120.jsonl`: **120** frozen `v0.2.4` `messy_compound` `ood_test` prompts (`seeds 200000..200119`, **30 per OOD holdout family**; first 30 seeds match [`benchmarks/v0.2.2/`](../../benchmarks/v0.2.2/leaderboard.md) and [`benchmarks/v0.2.3/`](../../benchmarks/v0.2.3/leaderboard.md)).
+   - `rl_ood_heldout_only_120.jsonl`: **120** frozen `v0.2.4` diagnostic prompts (`seeds 300000..300119`, **30 per OOD holdout family**, 15 violations / 15 compliant decoys per family) where Axis 2 (EU allergens) and Axis 3 (US MoCRA/claims) stay strictly compliant so ONLY the 4 held-out OOD statutes vary.
+   - **Clean Small-Model Reference Target (`v0.2.3` flattened schema):** On `seeds 200000..200029`, `claude-haiku-5-5 (medium)` achieves **60.0%** (18/30) overall, **100.0%** Valid-JSON (`0` retries), and **+0.707** mean reward (`+26.67 pp` over `v0.2.2`, exact McNemar `p = 0.0386`). Per-axis attribution shows **Axis 1 (Held-Out OOD Rule) `86.7%` (26/30)** (`96.7%` / 29/30 after crediting 3 paraben ester-vs-acid-eq basis entries; `ood_m020_sunscreen_combo` `7/7` on Axis 1), **Axis 2 (EU Allergens) `73.3%` (22/30)** (driving all 5 misses on `ood_m020_sunscreen_combo` and 2/3 misses on `ood_bp3_spray_label`), and **Axis 3 (US MoCRA / Claims) `96.7%` (29/30)** (see [`benchmarks/v0.2.3/paired_v022_vs_v023.md`](../../benchmarks/v0.2.3/paired_v022_vs_v023.md)).
 
 2. Run the automated zero-leakage, causality & reasoned-SFT audit:
    ```bash
    uv run python scripts/audit_stage3_datasets.py --data-dir data_rl/stage3
    ```
-   Asserts **0 overlap** in seeds, SKUs, vendor pools (`TRAIN_VAL_VENDORS` vs. `OOD_TEST_VENDORS`), and the 4 OOD holdout rule families (`EU_ANNEX_V_12A`, `EU_ANNEX_VI_4`, `US_FDA_M020_COMBO`, `EU_ANNEX_III_KOJIC_ACID`), **0 `verify_trajectory_causality` violations**, flattened `submit_audit` arguments, and **100% reasoned assistant turns + worked `submit_audit` arithmetic** across all 500 SFT trajectories.
+   Asserts **0 overlap** in seeds, SKUs, vendor pools (`TRAIN_VAL_VENDORS` vs. `OOD_TEST_VENDORS`), and the 4 OOD holdout rule families (`EU_ANNEX_V_12A`, `EU_ANNEX_VI_4`, `US_FDA_M020_COMBO`, `EU_ANNEX_III_KOJIC_ACID`), **0 non-OOD Axis 2/3 rule triggers** in `rl_ood_heldout_only_120.jsonl`, **0 `verify_trajectory_causality` violations**, flattened `submit_audit` arguments, and **100% reasoned assistant turns + worked `submit_audit` arithmetic** across all 500 SFT trajectories.
 
 ---
 
-## Phase 3.2 — Authenticate & Push `cosmreg-gym` `0.2.3` *(Approval Gate #1)*
+## Phase 3.2 — Authenticate & Push `cosmreg-gym` `0.2.4` *(Approval Gate #1)*
 
 ```bash
 # Authenticate (use your shell or store PRIME_API_KEY outside the repo, NEVER commit)
 prime --plain whoami
 prime --plain train models --output json
 
-# Push standalone verifiers.v1 package (`cosmreg @ v0.2.3`) to Prime Environments Hub
+# Push standalone verifiers.v1 package (`cosmreg @ v0.2.4`) to Prime Environments Hub
 prime env push --path environments/cosmreg_gym --visibility PUBLIC --runtime v1
 
 # Replace <OWNER> in configs/stage3/*.toml with your Prime Hub handle, then validate:
@@ -62,7 +63,7 @@ prime --plain train validate configs/stage3/sft_warmstart_qwen3_5_9b.toml
 
 ## Phase 3.3 — Base Model Evaluation & Explicit Branch Rule *(Approval Gate #2)*
 
-Evaluate the base model on `val` (`120` `messy_compound`, `seeds 100000..100119`) and frozen `v0.2.3` `ood_test` (`120` `messy_compound`, `seeds 200000..200119`, 30 per OOD holdout family) using our `v0.2`-compatible evaluator:
+Evaluate the base model on `val` (`120` `messy_compound`, `seeds 100000..100119`), `ood_test` (`120` `messy_compound`, `seeds 200000..200119`), and `ood_heldout_only` (`120` Axis-1-only OOD diagnostic episodes, `seeds 300000..300119`) with `rollouts_per_example = 4` (`avg@4` paired episode-level bootstrap + sign-flip permutation + 3-axis lift breakdown via `scripts/compare_checkpoints.py`):
 
 ```bash
 uv run python scripts/eval_stage3_checkpoint.py eval \

@@ -54,6 +54,7 @@ class FailureTag(str, Enum):
     MISSED_LABEL_OR_MOCRA_OBLIGATION = "missed_label_or_mocra_obligation"
     UNIT_CONVERSION_ERROR = "unit_conversion_error"
     BLEND_ROLLUP_MATH_ERROR = "blend_rollup_math_error"
+    CONCENTRATION_BASIS_MISMATCH = "concentration_basis_mismatch"
     RETINOL_EQUIVALENT_CONVERSION_ERROR = "retinol_equivalent_conversion_error"
     FALSE_POSITIVE_FLAG = "false_positive_flag"
     DUPLICATE_VIOLATION_SPAM = "duplicate_violation_spam"

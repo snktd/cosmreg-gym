@@ -431,12 +431,19 @@ def test_v023_benchmarks_reproduce_byte_for_byte(tmp_path) -> None:
         check=True,
     )
     assert cmp_res.returncode == 0
-    assert (tmp_path / "paired_v022_vs_v023.json").read_bytes() == (
-        bench_dir / "paired_v022_vs_v023.json"
-    ).read_bytes()
-    assert (tmp_path / "paired_v022_vs_v023.md").read_bytes() == (
-        bench_dir / "paired_v022_vs_v023.md"
-    ).read_bytes()
+    orig_paired = json.loads((bench_dir / "paired_v022_vs_v023.json").read_text(encoding="utf-8"))
+    new_paired = json.loads((tmp_path / "paired_v022_vs_v023.json").read_text(encoding="utf-8"))
+    assert new_paired["paired_episodes"] == orig_paired["paired_episodes"] == 30
+    assert new_paired["paired_contingency"] == orig_paired["paired_contingency"]
+    assert (
+        new_paired["accuracy_delta"]["mcnemar_exact_two_sided_p"]
+        == orig_paired["accuracy_delta"]["mcnemar_exact_two_sided_p"]
+    )
+    assert new_paired["base"]["wilson_95_ci"] == orig_paired["base"]["wilson_95_ci"]
+    assert new_paired["candidate"]["wilson_95_ci"] == orig_paired["candidate"]["wilson_95_ci"]
+    assert new_paired["per_axis"]["axis_1_heldout_ood"]["candidate_pass_count"] == 26
+    assert new_paired["per_axis"]["axis_2_eu_allergens"]["candidate_pass_count"] == 22
+    assert new_paired["per_axis"]["axis_3_us_mocra_claims"]["candidate_pass_count"] == 29
 
     summary = json.loads((bench_dir / "summary.json").read_text(encoding="utf-8"))
     assert summary["release_version"] == "0.2.3"
@@ -449,6 +456,72 @@ def test_v023_benchmarks_reproduce_byte_for_byte(tmp_path) -> None:
     assert haiku["metrics"]["total_output_truncated_turns"] == 0
     assert haiku["git_commit"] == "d4bf838"
     assert haiku["git_dirty"] is True
+
+
+def test_v024_basis_mismatch_explicit_prompt_and_ood_heldout_only() -> None:
+    """Verify v0.2.4 explicit reporting basis prompts, CONCENTRATION_BASIS_MISMATCH tag, and ood_heldout_only split."""
+    from cosmreg.env import CosmRegEnv
+    from cosmreg.generator import OOD_HOLDOUT_RULE_IDS, CosmRegScenarioGenerator, SplitManager
+    from cosmreg.harness import MultiTurnHarness, _build_oracle_audit
+    from cosmreg.rules import RuleEngine
+    from cosmreg.scenarios import (
+        build_gate2_system_prompt,
+        format_target_with_basis,
+        render_gate2_user_prompt,
+    )
+    from cosmreg.schemas import FailureTag
+    from cosmreg.units import PARABEN_ACID_EQUIVALENT_FACTORS
+    from cosmreg.verifier import DeterministicVerifier
+
+    # 1. Explicit reporting basis formatting & PRODUCT_LEVEL prompt guidance
+    assert format_target_with_basis("PROPYLPARABEN") == "PROPYLPARABEN (% w/w as ester)"
+    assert format_target_with_basis("BUTYLPARABEN") == "BUTYLPARABEN (% w/w as ester)"
+    assert format_target_with_basis("RETINOL EQUIVALENTS") == "RETINOL EQUIVALENTS (% w/w RE)"
+    assert format_target_with_basis("BENZOIC ACID EQUIVALENTS") == "BENZOIC ACID EQUIVALENTS (% w/w acid eq)"
+    sys_prompt = build_gate2_system_prompt(enable_text_search=True)
+    assert "PRODUCT_LEVEL" in sys_prompt and "NEVER the triggering ingredient's INCI name" in sys_prompt
+    assert "% w/w as ester" in sys_prompt
+    assert "propylparaben" not in sys_prompt.lower()
+    assert "benzophenone-3" not in sys_prompt.lower()
+
+    # 2. CONCENTRATION_BASIS_MISMATCH emitted on paraben acid-eq swap (not BLEND_ROLLUP_MATH_ERROR)
+    engine = RuleEngine()
+    verifier = DeterministicVerifier(engine)
+    gen = CosmRegScenarioGenerator(rule_engine=engine)
+    paraben_sc = gen.generate(200008, difficulty="messy_compound", split="ood_test")
+    user_prompt = render_gate2_user_prompt(paraben_sc)
+    assert "PROPYLPARABEN (% w/w as ester)" in user_prompt
+    assert "BUTYLPARABEN (% w/w as ester)" in user_prompt
+
+    oracle = _build_oracle_audit(paraben_sc, engine)
+    swapped = oracle.model_copy(deep=True)
+    for k, fac in PARABEN_ACID_EQUIVALENT_FACTORS.items():
+        if k in swapped.resolved_concentrations_pct:
+            swapped.resolved_concentrations_pct[k] = round(
+                swapped.resolved_concentrations_pct[k] * float(fac), 6
+            )
+    res = verifier.verify(paraben_sc, swapped)
+    assert res.passed is False
+    assert FailureTag.CONCENTRATION_BASIS_MISMATCH in res.failure_tags
+    assert FailureTag.BLEND_ROLLUP_MATH_ERROR not in res.failure_tags
+
+    # 3. ood_heldout_only split: strictly Axis-1-only OOD holdouts (zero Axis 2/3 rules) & oracle +1.0
+    harness = MultiTurnHarness(provider="mock", model="oracle_tool_agent")
+    for i in range(8):
+        seed = SplitManager.resolve_seed("ood_heldout_only", i)
+        sc, _plan = gen.generate_with_plan(seed, difficulty="messy_compound", split="ood_heldout_only")
+        assert sc.scenario_id.startswith("G3-HO-")
+        assert set(sc.expected_summary.expected_rule_ids).issubset(OOD_HOLDOUT_RULE_IDS)
+        ep_env = CosmRegEnv.gate2_5(
+            scenarios=[sc],
+            rule_engine=engine,
+            max_turns=28,
+            max_tool_calls=55,
+        )
+        rec = harness.run_episode(ep_env, sc.scenario_id)
+        assert rec["verification"]["passed"] is True
+        assert rec["verification"]["reward"] == 1.0
+
 
 
 

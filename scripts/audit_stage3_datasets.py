@@ -53,10 +53,12 @@ class LeakageAuditReport:
     train_seed_count: int = 0
     val_seed_count: int = 0
     ood_seed_count: int = 0
+    ood_heldout_only_seed_count: int = 0
     sft_trajectory_count: int = 0
     sft_causality_checked: int = 0
     ood_rule_counts: dict[str, int] = field(default_factory=dict)
     ood_family_counts: dict[str, int] = field(default_factory=dict)
+    ood_heldout_only_family_counts: dict[str, int] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
 
 
@@ -117,6 +119,7 @@ def audit_stage3_directory(data_dir: Path) -> LeakageAuditReport:
         "rl_train_1000.jsonl",
         "rl_val_120.jsonl",
         "rl_ood_test_120.jsonl",
+        "rl_ood_heldout_only_120.jsonl",
     )
     for fname in required_files:
         if not (data_dir / fname).is_file():
@@ -128,11 +131,13 @@ def audit_stage3_directory(data_dir: Path) -> LeakageAuditReport:
     rl_train_rows = _read_jsonl(data_dir / "rl_train_1000.jsonl")
     rl_val_rows = _read_jsonl(data_dir / "rl_val_120.jsonl")
     rl_ood_rows = _read_jsonl(data_dir / "rl_ood_test_120.jsonl")
+    rl_ood_ho_rows = _read_jsonl(data_dir / "rl_ood_heldout_only_120.jsonl")
 
     train_val_seeds: set[int] = set()
     train_seeds: set[int] = set()
     val_seeds: set[int] = set()
     ood_seeds: set[int] = set()
+    ood_ho_seeds: set[int] = set()
 
     train_val_skus: set[str] = set()
     ood_skus: set[str] = set()
@@ -285,8 +290,10 @@ def audit_stage3_directory(data_dir: Path) -> LeakageAuditReport:
     for idx, row in enumerate(rl_ood_rows):
         info = row.get("info", {})
         seed = row.get("seed")
-        if not isinstance(seed, int) or seed < 200_000:
-            report.errors.append(f"rl_ood_test[{idx}]: seed {seed!r} outside ood_test range [200000, +inf)")
+        if not isinstance(seed, int) or not (200_000 <= seed <= 209_999):
+            report.errors.append(
+                f"rl_ood_test[{idx}]: seed {seed!r} outside ood_test range [200000, 209999]"
+            )
         else:
             ood_seeds.add(seed)
 
@@ -303,10 +310,46 @@ def audit_stage3_directory(data_dir: Path) -> LeakageAuditReport:
             if rid in OOD_HOLDOUT_RULE_IDS:
                 ood_rule_counts[str(rid)] += 1
 
+    # 3b. Audit RL ood_heldout_only rows (Axis 2 & Axis 3 strictly compliant; ONLY 4 OOD statutes vary)
+    ood_ho_rule_counts: Counter[str] = Counter()
+    ood_ho_family_counts: Counter[str] = Counter()
+    for idx, row in enumerate(rl_ood_ho_rows):
+        info = row.get("info", {})
+        seed = row.get("seed")
+        if not isinstance(seed, int) or not (300_000 <= seed <= 309_999):
+            report.errors.append(
+                f"rl_ood_heldout_only[{idx}]: seed {seed!r} outside ood_heldout_only range [300000, 309999]"
+            )
+        else:
+            ood_ho_seeds.add(seed)
+
+        sku = row.get("sku") or info.get("sku")
+        if isinstance(sku, str) and sku:
+            ood_skus.add(sku)
+        for v in info.get("vendors") or []:
+            ood_vendors.add(str(v))
+
+        fam = row.get("ood_family") or info.get("ood_family")
+        if fam:
+            ood_ho_family_counts[str(fam)] += 1
+        for rid in info.get("expected_rule_ids") or []:
+            if rid not in OOD_HOLDOUT_RULE_IDS:
+                report.errors.append(
+                    f"rl_ood_heldout_only[{idx}] ({row.get('scenario_id')}): non-heldout Axis 2/3 rule "
+                    f"{rid!r} triggered in ood_heldout_only split"
+                )
+            else:
+                ood_ho_rule_counts[str(rid)] += 1
+
     # 4. Cross-split disjointness checks
-    seed_overlap = train_val_seeds & ood_seeds
+    all_ood_seeds = ood_seeds | ood_ho_seeds
+    seed_overlap = train_val_seeds & all_ood_seeds
     if seed_overlap:
-        report.errors.append(f"Seed overlap between train/val and ood_test: {sorted(seed_overlap)[:10]}")
+        report.errors.append(f"Seed overlap between train/val and ood splits: {sorted(seed_overlap)[:10]}")
+
+    ood_cross_overlap = ood_seeds & ood_ho_seeds
+    if ood_cross_overlap:
+        report.errors.append(f"Seed overlap between ood_test and ood_heldout_only: {sorted(ood_cross_overlap)[:10]}")
 
     sku_overlap = train_val_skus & ood_skus
     if sku_overlap:
@@ -327,16 +370,22 @@ def audit_stage3_directory(data_dir: Path) -> LeakageAuditReport:
     for fam in ALL_OOD_FAMILIES:
         if ood_family_counts[fam] == 0:
             report.errors.append(f"ood_test missing holdout family coverage: {fam}")
+        if ood_ho_family_counts[fam] == 0:
+            report.errors.append(f"ood_heldout_only missing holdout family coverage: {fam}")
 
     for rid in ("EU_ANNEX_V_12A", "EU_ANNEX_VI_4", "US_FDA_M020_COMBO", "EU_ANNEX_III_KOJIC_ACID"):
         if ood_rule_counts[rid] == 0:
             report.errors.append(f"ood_test missing active violation coverage for holdout rule: {rid}")
+        if ood_ho_rule_counts[rid] == 0:
+            report.errors.append(f"ood_heldout_only missing active violation coverage for holdout rule: {rid}")
 
     report.train_seed_count = len(train_seeds)
     report.val_seed_count = len(val_seeds)
     report.ood_seed_count = len(ood_seeds)
+    report.ood_heldout_only_seed_count = len(ood_ho_seeds)
     report.ood_rule_counts = dict(sorted(ood_rule_counts.items()))
     report.ood_family_counts = dict(sorted(ood_family_counts.items()))
+    report.ood_heldout_only_family_counts = dict(sorted(ood_ho_family_counts.items()))
     report.passed = len(report.errors) == 0
     return report
 
@@ -362,10 +411,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         f"OK: Stage 3 leakage & causality audit passed with 0 findings "
         f"(train_seeds={report.train_seed_count}, val_seeds={report.val_seed_count}, "
-        f"ood_seeds={report.ood_seed_count}, sft_causal_verified={report.sft_causality_checked}/{report.sft_trajectory_count})."
+        f"ood_seeds={report.ood_seed_count}, ood_heldout_only_seeds={report.ood_heldout_only_seed_count}, "
+        f"sft_causal_verified={report.sft_causality_checked}/{report.sft_trajectory_count})."
     )
-    print(f"    OOD holdout family coverage: {report.ood_family_counts}")
-    print(f"    OOD holdout rule triggers:   {report.ood_rule_counts}")
+    print(f"    OOD holdout family coverage:      {report.ood_family_counts}")
+    print(f"    OOD heldout-only family coverage: {report.ood_heldout_only_family_counts}")
+    print(f"    OOD holdout rule triggers:        {report.ood_rule_counts}")
     return 0
 
 

@@ -40,7 +40,7 @@ class CosmRegTasksetConfig(vf.TasksetConfig):
     suite: SuiteName = "procedural"
     """Which track to load: ``procedural``, ``v0_1_public`` (30), ``gate2_5`` (10), or ``gate2`` (15)."""
     split: SplitName = "train"
-    """Disjoint seed partition for ``suite='procedural'``: ``train``, ``val``, or ``ood_test``."""
+    """Disjoint seed partition for ``suite='procedural'``: ``train``, ``val``, ``ood_test``, or ``ood_heldout_only``."""
     difficulty: GeneratorDifficulty = "small_rl"
     """Procedural difficulty preset: ``small_rl``, ``lot_indexed_hard``, ``frontier_stress``, or ``messy_compound``."""
     regulation_mode: RegulationMode = "raw_statute"

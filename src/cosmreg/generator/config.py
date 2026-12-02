@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 GeneratorDifficulty = Literal["small_rl", "lot_indexed_hard", "frontier_stress", "messy_compound"]
-SplitName = Literal["train", "val", "ood_test"]
+SplitName = Literal["train", "val", "ood_test", "ood_heldout_only"]
 ArchetypeName = Literal[
     "multi_source_blend_rollup",
     "cross_lot_revision_capa",
@@ -22,7 +22,7 @@ ALL_DIFFICULTIES: tuple[GeneratorDifficulty, ...] = (
     "frontier_stress",
     "messy_compound",
 )
-ALL_SPLITS: tuple[SplitName, ...] = ("train", "val", "ood_test")
+ALL_SPLITS: tuple[SplitName, ...] = ("train", "val", "ood_test", "ood_heldout_only")
 ALL_ARCHETYPES: tuple[ArchetypeName, ...] = (
     "multi_source_blend_rollup",
     "cross_lot_revision_capa",

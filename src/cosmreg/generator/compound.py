@@ -783,13 +783,14 @@ def synthesize_compound_draft(
 ) -> ArchetypeDraft:
     """Synthesize a v0.2.1 `messy_compound` multi-axis episode with exact `RuleEngine` parity."""
     rng = naming.rng
-    is_ood = plan.split == "ood_test"
+    is_ood = plan.split in ("ood_test", "ood_heldout_only")
+    is_heldout_only = plan.split == "ood_heldout_only"
     target_verdict = plan.target_verdict
 
     # Determine Axis 1 family (strict OOD isolation!)
     if is_ood:
         axis1_family = plan.ood_family or "ood_paraben_acid_eq"
-        ood_offset = plan.seed - SPLIT_SEED_RANGES["ood_test"][0]
+        ood_offset = plan.seed - SPLIT_SEED_RANGES[plan.split][0]
         ood_nc_slot = ood_offset // 8
     else:
         non_ood_families = (
@@ -808,6 +809,8 @@ def synthesize_compound_draft(
     #   3. NON_COMPLIANT — Axis 2 ONLY (~25-30% of NC; Axis 1 strictly COMPLIANT!)
     #   4. NON_COMPLIANT — Axis 3 ONLY (~24-25% of NC; Axis 1 & 2 strictly COMPLIANT!)
     #   5. INSUFFICIENT_EVIDENCE (Axis 1, 2, 3 all strictly COMPLIANT!)
+    # On `ood_heldout_only`, Axis 2 & Axis 3 stay STRICTLY COMPLIANT so ONLY the 4 held-out OOD
+    # statutes vary between compliant decoys and Axis 1 violations.
     # -----------------------------------------------------------------------
     axis1_violates = False
     axis2_violates = False
@@ -815,7 +818,9 @@ def synthesize_compound_draft(
     axis3_only_mode = False
 
     if target_verdict == Verdict.NON_COMPLIANT:
-        if is_ood:
+        if is_heldout_only:
+            axis1_violates = True
+        elif is_ood:
             mode_slot = ood_nc_slot % 4
             if mode_slot in (0, 1):
                 axis1_violates = True
@@ -880,7 +885,7 @@ def synthesize_compound_draft(
     # and odd/even parity balance.
     fam_cycle_idx = ood_nc_slot if is_ood else (plan.seed // 4)
     fam_seq_idx = (
-        (plan.seed - SPLIT_SEED_RANGES["ood_test"][0]) // 4 if is_ood else (plan.seed // 4)
+        (plan.seed - SPLIT_SEED_RANGES[plan.split][0]) // 4 if is_ood else (plan.seed // 4)
     ) + 1
 
     def _halton_scrambled(index: int, base: int, perm: tuple[int, ...]) -> float:

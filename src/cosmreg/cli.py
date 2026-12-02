@@ -264,6 +264,18 @@ def _cmd_eval_gate2(args: argparse.Namespace) -> int:
         print("ERROR: --provider and --model are required unless --all-baselines is set.", file=sys.stderr)
         return 2
 
+    if args.provider != "mock" and not getattr(args, "allow_dirty", False):
+        from cosmreg.harness import get_git_metadata
+
+        git_commit, git_dirty = get_git_metadata()
+        if git_dirty is True:
+            print(
+                f"ERROR: Refusing live evaluation on a dirty git working tree "
+                f"(HEAD={git_commit}, git_dirty=True). Commit changes first or pass --allow-dirty.",
+                file=sys.stderr,
+            )
+            return 2
+
     payload, json_path, md_path = evaluate_gate2_model(
         provider=args.provider,
         model=args.model,
@@ -558,7 +570,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_g2.add_argument(
         "--split",
-        choices=["train", "val", "ood_test"],
+        choices=["train", "val", "ood_test", "ood_heldout_only"],
         default="val",
         help="Gate 3 split partition when --generated-count is set",
     )
@@ -586,6 +598,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=16384,
         help="Uniform maximum output tokens per turn across Anthropic, OpenAI, and Gemini (default: 16384)",
     )
+    p_g2.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="Allow live evaluations on a dirty git working tree (git_dirty=True). Off by default for clean commit provenance.",
+    )
     p_g2.add_argument("--out-dir", default=None, help="Output directory for JSON/MD reports")
     p_g2.set_defaults(func=_cmd_eval_gate2)
 
@@ -593,7 +610,9 @@ def build_parser() -> argparse.ArgumentParser:
         "generate-dataset",
         help="Generate deterministic Gate 3 RL prompt/seed JSONL dataset",
     )
-    p_gen.add_argument("--split", choices=["train", "val", "ood_test"], default="train")
+    p_gen.add_argument(
+        "--split", choices=["train", "val", "ood_test", "ood_heldout_only"], default="train"
+    )
     p_gen.add_argument(
         "--difficulty",
         choices=["small_rl", "lot_indexed_hard", "frontier_stress", "messy_compound"],
@@ -608,7 +627,9 @@ def build_parser() -> argparse.ArgumentParser:
         "export-sft",
         help="Export strictly causal, verified +1.0 oracle trajectories to OpenAI or ChatML SFT JSONL",
     )
-    p_sft.add_argument("--split", choices=["train", "val", "ood_test"], default="train")
+    p_sft.add_argument(
+        "--split", choices=["train", "val", "ood_test", "ood_heldout_only"], default="train"
+    )
     p_sft.add_argument(
         "--difficulty",
         choices=["small_rl", "lot_indexed_hard", "frontier_stress", "messy_compound"],

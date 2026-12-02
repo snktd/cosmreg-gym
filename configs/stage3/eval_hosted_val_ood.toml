@@ -10,7 +10,7 @@
 
 env_id = "<OWNER>/cosmreg-gym"
 model = "Qwen/Qwen3.5-9B"
-rollouts_per_example = 1
+rollouts_per_example = 4
 max_concurrent = 8
 max_tokens = 8192
 temperature = 0.0
@@ -25,3 +25,8 @@ env_args = { suite = "procedural", split = "val", difficulty = "messy_compound",
 name = "cosmreg-v03-ood-test-messy-120"
 num_examples = 120
 env_args = { suite = "procedural", split = "ood_test", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 120, start_index = 0 }
+
+[[eval]]
+name = "cosmreg-v03-ood-heldout-only-120"
+num_examples = 120
+env_args = { suite = "procedural", split = "ood_heldout_only", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 120, start_index = 0 }
