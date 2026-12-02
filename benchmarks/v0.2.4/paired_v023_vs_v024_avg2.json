@@ -1,0 +1,119 @@
+{
+  "paired_episodes": 30,
+  "rollouts_per_example": {
+    "base": 1,
+    "candidate": 2
+  },
+  "base": {
+    "label": "claude-haiku-5-5 (v0.2.3, k=1)",
+    "git_commit": "d4bf838",
+    "rollouts_per_example": 1,
+    "pass_rate": 0.6,
+    "mean_reward": 0.7066,
+    "avg_at_k_bootstrap_95_ci": [
+      0.4333,
+      0.7667
+    ]
+  },
+  "candidate": {
+    "label": "claude-haiku-5-5 (v0.2.4, avg@2)",
+    "git_commit": "be94de9",
+    "rollouts_per_example": 2,
+    "pass_rate": 0.7,
+    "mean_reward": 0.6586,
+    "avg_at_k_bootstrap_95_ci": [
+      0.5667,
+      0.8167
+    ]
+  },
+  "accuracy_delta": {
+    "delta": 0.1,
+    "delta_pp": 10.0,
+    "paired_bootstrap_95_ci": [
+      -0.0833,
+      0.2833
+    ],
+    "paired_bootstrap_95_ci_pp": [
+      -8.33,
+      28.33
+    ],
+    "sign_flip_permutation_p": 0.397522
+  },
+  "reward_delta": {
+    "delta": -0.0481,
+    "paired_bootstrap_95_ci": [
+      -0.2121,
+      0.1237
+    ]
+  },
+  "bootstrap_samples": 10000,
+  "bootstrap_seed": 42,
+  "per_axis": {
+    "axis_1_heldout_ood": {
+      "label": "Axis 1 (Held-Out OOD Rule)",
+      "n": 30,
+      "base_pass_rate": 0.8667,
+      "candidate_pass_rate": 0.9667,
+      "delta_pp": 10.0,
+      "paired_bootstrap_95_ci_pp": [
+        -1.67,
+        25.0
+      ],
+      "sign_flip_permutation_p": 0.25
+    },
+    "axis_2_eu_allergens": {
+      "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+      "n": 30,
+      "base_pass_rate": 0.7333,
+      "candidate_pass_rate": 0.7333,
+      "delta_pp": 0.0,
+      "paired_bootstrap_95_ci_pp": [
+        -13.33,
+        15.0
+      ],
+      "sign_flip_permutation_p": 1.0
+    },
+    "axis_3_us_mocra_claims": {
+      "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+      "n": 30,
+      "base_pass_rate": 0.9667,
+      "candidate_pass_rate": 1.0,
+      "delta_pp": 3.33,
+      "paired_bootstrap_95_ci_pp": [
+        0.0,
+        10.0
+      ],
+      "sign_flip_permutation_p": 1.0
+    }
+  },
+  "per_family": {
+    "ood_bp3_spray_label": {
+      "n": 8,
+      "base_pass_rate": 0.625,
+      "candidate_pass_rate": 0.5625,
+      "delta_pass_rate": -0.0625,
+      "sign_flip_permutation_p": 1.0
+    },
+    "ood_kojic_acid_transition": {
+      "n": 7,
+      "base_pass_rate": 1.0,
+      "candidate_pass_rate": 0.8571,
+      "delta_pass_rate": -0.1429,
+      "sign_flip_permutation_p": 0.5
+    },
+    "ood_m020_sunscreen_combo": {
+      "n": 7,
+      "base_pass_rate": 0.2857,
+      "candidate_pass_rate": 0.7143,
+      "delta_pass_rate": 0.4286,
+      "sign_flip_permutation_p": 0.1875
+    },
+    "ood_paraben_acid_eq": {
+      "n": 8,
+      "base_pass_rate": 0.5,
+      "candidate_pass_rate": 0.6875,
+      "delta_pass_rate": 0.1875,
+      "sign_flip_permutation_p": 0.5625
+    }
+  }
+}

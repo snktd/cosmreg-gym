@@ -623,6 +623,50 @@ def test_v024_benchmarks_reproduce_byte_for_byte(tmp_path) -> None:
         bench_dir / "paired_v023_vs_v024.md"
     ).read_bytes()
 
+    rep2_path = (
+        bench_dir
+        / "replicates"
+        / "gate3_ood_test_messy_compound_anthropic_claude-haiku-5-5_medium_rep2.json"
+    )
+    assert rep2_path.is_file()
+    avg2_res = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "scripts" / "compare_checkpoints.py"),
+            "--base",
+            str(
+                bench_v023
+                / "trajectories"
+                / "gate3_ood_test_messy_compound_anthropic_claude-haiku-5-5_medium.json"
+            ),
+            "--candidate",
+            str(
+                traj_dir
+                / "gate3_ood_test_messy_compound_anthropic_claude-haiku-5-5_medium.json"
+            ),
+            str(rep2_path),
+            "--base-label",
+            "claude-haiku-5-5 (v0.2.3, k=1)",
+            "--candidate-label",
+            "claude-haiku-5-5 (v0.2.4, avg@2)",
+            "--out-md",
+            str(tmp_path / "paired_v023_vs_v024_avg2.md"),
+            "--out-json",
+            str(tmp_path / "paired_v023_vs_v024_avg2.json"),
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert avg2_res.returncode == 0
+    assert (tmp_path / "paired_v023_vs_v024_avg2.json").read_bytes() == (
+        bench_dir / "paired_v023_vs_v024_avg2.json"
+    ).read_bytes()
+    assert (tmp_path / "paired_v023_vs_v024_avg2.md").read_bytes() == (
+        bench_dir / "paired_v023_vs_v024_avg2.md"
+    ).read_bytes()
+
     summary = json.loads((bench_dir / "summary.json").read_text(encoding="utf-8"))
     assert summary["release_version"] == "0.2.4"
     live_models = [m for m in summary["models"] if m["provider"] != "mock"]
