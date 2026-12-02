@@ -6,7 +6,7 @@ rules:
     title: Hydroquinone (prohibited in cosmetic skincare)
     source_citation: "Regulation (EC) No 1223/2009, Annex II, Entry 1339 (excluding narrow Annex III Entry 14 artificial nail systems); Reg (EU) 2024/996 Annex III Entries 377 & 378"
     audit_status: NEEDS_HUMAN_AUDIT
-    audit_notes: "Hydroquinone (CAS 123-31-9) is prohibited in skincare cosmetics under Annex II Entry 1339. Primary Reg (EU) 2024/996 (Annex III Entries 377 & 378 for Alpha-Arbutin/Arbutin) specifies 'hydroquinone levels shall remain as low as possible and shall not be higher than the unavoidable trace level' without a numeric statutory ppm limit; 10 ppm finished-product cutoff is a benchmark operational threshold requiring human audit."
+    audit_notes: "Hydroquinone (CAS 123-31-9) is prohibited in skincare cosmetics under Annex II Entry 1339. Primary Reg (EU) 2024/996 (Annex III Entries 377 & 378 for Alpha-Arbutin/Arbutin) specifies 'hydroquinone levels shall remain as low as possible and shall not be higher than the unavoidable trace level' without a numeric statutory ppm limit. Final design decision: retain the 10 ppm finished-product operational cutoff strictly in the non-statutory benchmark_threshold field (outside all raw_* statutory text) because deterministic Gate 1/2/2.5 grading requires an explicit numeric threshold under EU 2024/996's 'unavoidable trace level' standard; remains flagged NEEDS_HUMAN_AUDIT."
     severity: critical
     rule_type: prohibited_substance
     expected_target_format: "HYDROQUINONE"

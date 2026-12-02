@@ -6,7 +6,7 @@ rules:
     title: Salicylic Acid (concentration caps & children under 3 prohibition)
     source_citation: "Regulation (EC) No 1223/2009, Annex III, Entry 98 (as amended by Reg (EU) 2019/1966 & Reg (EU) 2021/850)"
     audit_status: NEEDS_HUMAN_AUDIT
-    audit_notes: "Verify consolidated Annex III Entry 98 caps (3.0% rinse-off hair; 0.5% body lotion, eye make-up, lipstick, roll-on deodorant; 2.0% other products; prohibited for children under 3 years except shampoos) against latest EUR-Lex text and any post-2024 SCCS/Omnibus amendments."
+    audit_notes: "Verify consolidated Annex III Entry 98 caps (3.0% rinse-off hair; 2.0% other products; 0.5% body lotion, eye shadow, mascara, eyeliner, lipstick, roll-on deodorant; not to be used in preparations for children under 3 years of age — note any shampoo carve-out applies solely to salicylic acid salts under Annex V Entry 3, not Annex III Entry 98) against latest EUR-Lex text and any post-2024 SCCS/Omnibus amendments."
     severity: major
     rule_type: concentration_cap
     expected_target_format: "SALICYLIC ACID"
@@ -25,13 +25,13 @@ rules:
       sunscreen_body: 0.5
     default_max_pct: 2.0
     prohibited_age_groups: ["children_under_3"]
-    age_exemption_product_types: ["rinse_off_hair"]
-    summary_for_open_book: "Salicylic Acid EU Annex III/98: max 3.0% rinse-off hair, 0.5% body lotion/eye/lip, 2.0% other leave-on/rinse-off; prohibited for children < 3 years except shampoos."
+    age_exemption_product_types: []
+    summary_for_open_book: "Salicylic Acid EU Annex III/98: max 3.0% rinse-off hair, 2.0% other leave-on/rinse-off, 0.5% body lotion/eye/lip/roll-on deodorant; not to be used in preparations for children under 3 years of age."
     raw_entry_number: "Annex III, Entry 98"
     raw_chemical_identification: "Benzoic acid, 2-hydroxy- (Salicylic acid); CAS 69-72-7; EC 200-712-3"
     raw_product_type_body_parts: "(a) Rinse-off hair products; (b) Other products except body lotion, eye shadow, mascara, eyeliner, lipstick, roll-on deodorant; (c) Body lotion, eye shadow, mascara, eyeliner, lipstick, roll-on deodorant"
     raw_max_concentration: "(a) 3.0%; (b) 2.0%; (c) 0.5%"
-    raw_conditions_and_warnings: "Not to be used in preparations for children under 3 years of age. Not to be used in applications that may lead to exposure of the end-user's lungs by inhalation. Not to be used in oral products. For purposes other than inhibiting the development of micro-organisms in the product. Warning (solely for products which might be used for children under 3 years of age): 'Not to be used for children under 3 years of age' (except shampoos)."
+    raw_conditions_and_warnings: "Not to be used in preparations for children under 3 years of age. Not to be used in applications that may lead to exposure of the end-user's lungs by inhalation. Not to be used in oral products. For purposes other than inhibiting the development of micro-organisms in the product. Warning (solely for products which might be used for children under 3 years of age): 'Not to be used for children under 3 years of age'."
     raw_effective_dates: ""
 
   - rule_id: EU_ANNEX_III_VITAMIN_A
