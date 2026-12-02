@@ -1,0 +1,99 @@
+{
+  "paired_episodes": 30,
+  "base": {
+    "label": "claude-haiku-5-5 (v0.2.2 wrapped)",
+    "git_commit": null,
+    "passed_count": 10,
+    "pass_rate": 0.3333,
+    "wilson_95_ci": [
+      0.1923,
+      0.5122
+    ],
+    "mean_reward": 0.0264
+  },
+  "candidate": {
+    "label": "claude-haiku-5-5 (v0.2.3 flat)",
+    "git_commit": "d4bf838",
+    "passed_count": 18,
+    "pass_rate": 0.6,
+    "wilson_95_ci": [
+      0.4232,
+      0.7541
+    ],
+    "mean_reward": 0.7066
+  },
+  "paired_contingency": {
+    "both_pass": 8,
+    "newly_passing": 10,
+    "newly_failing": 2,
+    "both_fail": 10
+  },
+  "accuracy_delta": {
+    "delta": 0.2667,
+    "delta_pp": 26.67,
+    "paired_bootstrap_95_ci": [
+      0.0667,
+      0.4667
+    ],
+    "paired_bootstrap_95_ci_pp": [
+      6.67,
+      46.67
+    ],
+    "mcnemar_exact_two_sided_p": 0.038574
+  },
+  "reward_delta": {
+    "delta": 0.6803,
+    "paired_bootstrap_95_ci": [
+      0.3833,
+      0.9899
+    ]
+  },
+  "bootstrap_samples": 10000,
+  "bootstrap_seed": 42,
+  "per_family": {
+    "ood_bp3_spray_label": {
+      "n": 8,
+      "base_pass_count": 4,
+      "base_pass_rate": 0.5,
+      "candidate_pass_count": 5,
+      "candidate_pass_rate": 0.625,
+      "delta_pass_rate": 0.125,
+      "newly_passing": 1,
+      "newly_failing": 0,
+      "mcnemar_p_value": 1.0
+    },
+    "ood_kojic_acid_transition": {
+      "n": 7,
+      "base_pass_count": 4,
+      "base_pass_rate": 0.5714,
+      "candidate_pass_count": 7,
+      "candidate_pass_rate": 1.0,
+      "delta_pass_rate": 0.4286,
+      "newly_passing": 3,
+      "newly_failing": 0,
+      "mcnemar_p_value": 0.25
+    },
+    "ood_m020_sunscreen_combo": {
+      "n": 7,
+      "base_pass_count": 1,
+      "base_pass_rate": 0.1429,
+      "candidate_pass_count": 2,
+      "candidate_pass_rate": 0.2857,
+      "delta_pass_rate": 0.1429,
+      "newly_passing": 2,
+      "newly_failing": 1,
+      "mcnemar_p_value": 1.0
+    },
+    "ood_paraben_acid_eq": {
+      "n": 8,
+      "base_pass_count": 1,
+      "base_pass_rate": 0.125,
+      "candidate_pass_count": 4,
+      "candidate_pass_rate": 0.5,
+      "delta_pass_rate": 0.375,
+      "newly_passing": 4,
+      "newly_failing": 1,
+      "mcnemar_p_value": 0.375
+    }
+  }
+}

@@ -57,8 +57,10 @@ def test_gemini_schema_normalizer_flattens_all_gate2_tool_schemas() -> None:
         _assert_no_forbidden_keys(norm, td["name"])
         normalized_by_name[td["name"]] = norm
 
-    # Verify submit_audit nested ComplianceAuditOutput was fully inlined & market_verdicts expanded
-    audit_props = normalized_by_name["submit_audit"]["properties"]["audit"]["properties"]
+    # Verify flattened submit_audit ComplianceAuditOutput was fully inlined & market_verdicts expanded
+    audit_props = normalized_by_name["submit_audit"]["properties"]
+    assert "audit" not in audit_props
+    assert "scenario_id" not in audit_props
     assert "EU" in audit_props["market_verdicts"]["properties"]
     assert "US" in audit_props["market_verdicts"]["properties"]
     assert audit_props["market_verdicts"]["properties"]["EU"]["enum"] == [
@@ -74,7 +76,9 @@ def test_gemini_schema_normalizer_flattens_all_gate2_tool_schemas() -> None:
 def test_openai_multi_turn_parallel_tool_calls_with_mock_transport() -> None:
     g2_m02 = next(s for s in load_gate2_scenarios() if s.scenario_id == "G2-M02")
     env = build_gate2_env(scenarios=[g2_m02])
-    oracle_json = _build_oracle_audit(g2_m02, env.rule_engine).model_dump(mode="json")
+    oracle_json = _build_oracle_audit(g2_m02, env.rule_engine).model_dump(
+        mode="json", exclude={"scenario_id"}
+    )
 
     captured_requests: list[tuple[str, dict[str, Any]]] = []
 
@@ -117,7 +121,7 @@ def test_openai_multi_turn_parallel_tool_calls_with_mock_transport() -> None:
                         "id": "fc_sub",
                         "call_id": "call_sub",
                         "name": "submit_audit",
-                        "arguments": json.dumps({"audit": oracle_json}),
+                        "arguments": json.dumps(oracle_json),
                     }
                 ],
                 "usage": {"input_tokens": 300, "output_tokens": 80, "total_tokens": 380},
@@ -150,7 +154,9 @@ def test_openai_multi_turn_parallel_tool_calls_with_mock_transport() -> None:
 def test_anthropic_multi_turn_preserves_thinking_blocks_and_omits_temperature() -> None:
     g2_m02 = next(s for s in load_gate2_scenarios() if s.scenario_id == "G2-M02")
     env = build_gate2_env(scenarios=[g2_m02])
-    oracle_json = _build_oracle_audit(g2_m02, env.rule_engine).model_dump(mode="json")
+    oracle_json = _build_oracle_audit(g2_m02, env.rule_engine).model_dump(
+        mode="json", exclude={"scenario_id"}
+    )
 
     captured_requests: list[dict[str, Any]] = []
 
@@ -187,7 +193,7 @@ def test_anthropic_multi_turn_preserves_thinking_blocks_and_omits_temperature() 
                         "type": "tool_use",
                         "id": "toolu_3",
                         "name": "submit_audit",
-                        "input": {"audit": oracle_json},
+                        "input": oracle_json,
                     }
                 ],
                 "usage": {"input_tokens": 260, "output_tokens": 90},
@@ -218,7 +224,9 @@ def test_anthropic_multi_turn_preserves_thinking_blocks_and_omits_temperature() 
 def test_gemini_multi_turn_preserves_thought_signature_and_clean_declarations() -> None:
     g2_m02 = next(s for s in load_gate2_scenarios() if s.scenario_id == "G2-M02")
     env = build_gate2_env(scenarios=[g2_m02])
-    oracle_json = _build_oracle_audit(g2_m02, env.rule_engine).model_dump(mode="json")
+    oracle_json = _build_oracle_audit(g2_m02, env.rule_engine).model_dump(
+        mode="json", exclude={"scenario_id"}
+    )
 
     captured_requests: list[dict[str, Any]] = []
 
@@ -265,7 +273,7 @@ def test_gemini_multi_turn_preserves_thought_signature_and_clean_declarations() 
                                 {
                                     "functionCall": {
                                         "name": "submit_audit",
-                                        "args": {"audit": oracle_json},
+                                        "args": oracle_json,
                                     }
                                 }
                             ],

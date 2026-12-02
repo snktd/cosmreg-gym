@@ -138,7 +138,9 @@ def test_schema_retry_allows_recovery_with_penalty_and_terminates_on_second_erro
     gold = _build_oracle_audit(scenario, engine)
     malformed = {"scenario_id": scenario.scenario_id, "unexpected_extra_field": 123}
 
-    # Case A: 1-retry recovery succeeds with -0.10 penalty and passed=True
+    gold_flat = gold.model_dump(mode="json", exclude={"scenario_id"})
+
+    # Case A: 1-retry recovery succeeds with -0.10 penalty and passed=True (and auto-fills scenario_id!)
     env = CosmRegEnv.gate2_5(
         scenarios=[scenario],
         rule_engine=engine,
@@ -148,7 +150,7 @@ def test_schema_retry_allows_recovery_with_penalty_and_terminates_on_second_erro
     env.reset(scenario_id=scenario.scenario_id)
 
     _, r1, done1, trunc1, info1 = env.step_tool_calls(
-        [{"id": "s1", "name": "submit_audit", "arguments": {"audit": malformed}}]
+        [{"id": "s1", "name": "submit_audit", "arguments": malformed}]
     )
     assert done1 is False
     assert trunc1 is False
@@ -161,7 +163,7 @@ def test_schema_retry_allows_recovery_with_penalty_and_terminates_on_second_erro
     assert len(tool_res1["validation_errors"]) >= 1
 
     _, r2, done2, trunc2, info2 = env.step_tool_calls(
-        [{"id": "s2", "name": "submit_audit", "arguments": {"audit": gold.model_dump(mode="json")}}]
+        [{"id": "s2", "name": "submit_audit", "arguments": gold_flat}]
     )
     assert done2 is True
     assert trunc2 is False
@@ -174,6 +176,8 @@ def test_schema_retry_allows_recovery_with_penalty_and_terminates_on_second_erro
     assert r2 == 0.90
     assert v2.reward == 0.90
     assert v2.failure_tags == []
+    # Verify scenario_id was auto-injected into the stored audit result
+    assert info2["tool_results"][0]["result"]["audit"]["scenario_id"] == scenario.scenario_id
 
     # Case B: Second invalid submission terminates with -1.0 and schema_validation_error
     env_fail = CosmRegEnv.gate2_5(
@@ -183,11 +187,11 @@ def test_schema_retry_allows_recovery_with_penalty_and_terminates_on_second_erro
     )
     env_fail.reset(scenario_id=scenario.scenario_id)
     _, _, done_a, _, _ = env_fail.step_tool_calls(
-        [{"id": "s1", "name": "submit_audit", "arguments": {"audit": malformed}}]
+        [{"id": "s1", "name": "submit_audit", "arguments": malformed}]
     )
     assert done_a is False
     _, r_b, done_b, _, info_b = env_fail.step_tool_calls(
-        [{"id": "s2", "name": "submit_audit", "arguments": {"audit": malformed}}]
+        [{"id": "s2", "name": "submit_audit", "arguments": malformed}]
     )
     assert done_b is True
     assert r_b == -1.0
@@ -203,13 +207,43 @@ def test_schema_retry_allows_recovery_with_penalty_and_terminates_on_second_erro
     )
     env_zero.reset(scenario_id=scenario.scenario_id)
     _, r_z, done_z, _, info_z = env_zero.step_tool_calls(
-        [{"id": "s1", "name": "submit_audit", "arguments": {"audit": malformed}}]
+        [{"id": "s1", "name": "submit_audit", "arguments": malformed}]
     )
     assert done_z is True
     assert r_z == -1.0
     assert info_z["verification"].passed is False
     assert FailureTag.SCHEMA_VALIDATION_ERROR in info_z["verification"].failure_tags
     assert info_z["trajectory_metrics"].schema_retries == 0
+
+    # Case D: Targeted retry hints for extra 'audit' wrapper, stringified JSON, and trailing chars
+    env_hints = CosmRegEnv.gate2_5(scenarios=[scenario], rule_engine=engine, max_schema_retries=3)
+    env_hints.reset(scenario_id=scenario.scenario_id)
+
+    _, _, d_wrap, _, info_wrap = env_hints.step_tool_calls(
+        [{"id": "w1", "name": "submit_audit", "arguments": {"audit": gold_flat}}]
+    )
+    assert d_wrap is False
+    assert "Remove the extra 'audit' wrapper" in info_wrap["tool_results"][0]["result"]["error"]
+
+    _, _, d_str, _, info_str = env_hints.step_tool_calls(
+        [{"id": "w2", "name": "submit_audit", "arguments": json.dumps(gold_flat)}]
+    )
+    assert d_str is False
+    assert "Pass a JSON object, not a JSON-encoded string" in info_str["tool_results"][0]["result"]["error"]
+
+    _, _, d_trail, _, info_trail = env_hints.step_tool_calls(
+        [{"id": "w3", "name": "submit_audit", "arguments": '{"overall_verdict": "COMPLIANT"} trailing'}]
+    )
+    assert d_trail is False
+    assert "Extra data" in info_trail["tool_results"][0]["result"]["error"]
+
+    # Recover cleanly on retry with flat payload (no scenario_id needed)
+    _, r_ok, d_ok, _, info_ok = env_hints.step_tool_calls(
+        [{"id": "w4", "name": "submit_audit", "arguments": gold_flat}]
+    )
+    assert d_ok is True
+    assert info_ok["verification"].passed is True
+    assert r_ok == 0.70  # 3 retries * 0.10 = 0.30 penalty
 
 
 def test_split_metrics_in_harness_and_aggregator(tmp_path: Path) -> None:

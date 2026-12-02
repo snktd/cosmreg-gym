@@ -17,11 +17,11 @@ temperature = 0.0
 max_retries = 3
 
 [[eval]]
-name = "cosmreg-v03-val-messy-30"
-num_examples = 30
-env_args = { suite = "procedural", split = "val", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 30, start_index = 0 }
+name = "cosmreg-v03-val-messy-120"
+num_examples = 120
+env_args = { suite = "procedural", split = "val", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 120, start_index = 0 }
 
 [[eval]]
-name = "cosmreg-v03-ood-test-messy-30"
-num_examples = 30
-env_args = { suite = "procedural", split = "ood_test", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 30, start_index = 0 }
+name = "cosmreg-v03-ood-test-messy-120"
+num_examples = 120
+env_args = { suite = "procedural", split = "ood_test", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 120, start_index = 0 }

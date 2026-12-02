@@ -12,7 +12,7 @@ name = "cosmreg-v03-grpo-qwen36-35b-a3b"
 volume = "cosmreg-stage3"
 volume_size = "100Gi"
 
-# Keep step count conservative (80 steps) to fit comfortably under the $75 Stage 3 hard cap.
+# Target 80 steps (~$180-$320 at 48k context; see configs/stage3/README.md for cost controls).
 max_steps = 80
 seq_len = 49152
 

@@ -441,34 +441,44 @@ class LookupRegulationTool(BaseGate2Tool):
 
 def _build_submit_audit_schema() -> dict[str, Any]:
     audit_schema = ComplianceAuditOutput.model_json_schema()
-    defs = audit_schema.pop("$defs", None)
-    root: dict[str, Any] = {
-        "type": "object",
-        "properties": {
-            "audit": audit_schema,
-        },
-        "required": ["audit"],
-        "additionalProperties": False,
-    }
-    if defs:
-        root["$defs"] = defs
-    return root
+    audit_schema.pop("title", None)
+    props = audit_schema.get("properties")
+    if isinstance(props, dict):
+        props.pop("scenario_id", None)
+    req = audit_schema.get("required")
+    if isinstance(req, list):
+        audit_schema["required"] = [field for field in req if field != "scenario_id"]
+    audit_schema["additionalProperties"] = False
+    return audit_schema
 
 
 class SubmitAuditTool(BaseGate2Tool):
     name = "submit_audit"
     description = (
-        "Terminal tool: submit your final ComplianceAuditOutput JSON to end the investigation "
-        "and receive deterministic compliance grading. Call this ONLY once you have completed "
-        "your QMS, supplier catalog, and regulatory investigation."
+        "Terminal tool: submit your final compliance audit as flat top-level JSON arguments "
+        "(overall_verdict, market_verdicts, violations, claim_audits, resolved_concentrations_pct, "
+        "missing_blocking_documents) to end the investigation and receive deterministic grading. "
+        "Do NOT wrap arguments in an outer 'audit' key or pass a JSON-encoded string; "
+        "scenario_id is populated automatically. Call this ONLY once your investigation is complete."
     )
     parameters_schema: ClassVar[dict[str, Any]] = _build_submit_audit_schema()
 
     def execute(self, arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         if not isinstance(arguments, dict):
-            return {"error": "submit_audit arguments must be an object."}, True
-        audit_payload = arguments.get("audit", arguments)
-        return {"submitted": True, "audit": audit_payload}, False
+            return {
+                "error": (
+                    "Pass a JSON object, not a JSON-encoded string or non-object, for submit_audit."
+                )
+            }, True
+        if "audit" in arguments:
+            return {
+                "error": (
+                    "Remove the extra 'audit' wrapper; pass overall_verdict, market_verdicts, "
+                    "violations, claim_audits, resolved_concentrations_pct, and "
+                    "missing_blocking_documents directly at top level."
+                )
+            }, True
+        return {"submitted": True, "audit": arguments}, False
 
 
 def build_gate2_tools(

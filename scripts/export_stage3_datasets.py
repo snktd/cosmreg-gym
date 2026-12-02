@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Stage 3 (Phase 3.1) CPU-only curriculum dataset exporter for CosmReg-Gym v0.2.2.
+"""Stage 3 (Phase 3.1) CPU-only curriculum dataset exporter for CosmReg-Gym v0.2.3.
 
 Exports strictly disjoint, verified RL and SFT datasets into gitignored `data_rl/stage3/`:
-- 500 strictly causal +1.0 SFT warm-start trajectories (train split ONLY) with explicit
-  worked Decimal arithmetic reasoning on every assistant turn:
+- 500 strictly causal +1.0 SFT warm-start trajectories (train split ONLY) using the flattened
+  `submit_audit` schema with explicit worked Decimal arithmetic reasoning on every assistant turn:
     150 small_rl (train 0..149) + 150 lot_indexed_hard (train 150..299) + 200 messy_compound (train 300..499)
     in both OpenAI tool-calling JSONL and ChatML JSONL formats.
 - RL rollout prompt sets:
-    - rl_train_1000.jsonl: 250 small_rl (0..249) + 350 lot_indexed_hard (250..599) + 400 messy_compound (600..999)
-    - rl_val_60.jsonl:     30 lot_indexed_hard (val 0..29) + 30 messy_compound (val 30..59)
-    - rl_val_30_messy.jsonl: 30 messy_compound (val 0..29, seeds 100000..100029)
-    - rl_ood_test_30.jsonl:  30 frozen v0.2.2 messy_compound (ood_test 0..29, seeds 200000..200029 — matching benchmarks/v0.2.2/)
+    - rl_train_1000.jsonl:    250 small_rl (0..249) + 350 lot_indexed_hard (250..599) + 400 messy_compound (600..999)
+    - rl_val_120.jsonl:       120 frozen v0.2.3 messy_compound (val 0..119, seeds 100000..100119)
+    - rl_ood_test_120.jsonl:  120 frozen v0.2.3 messy_compound (ood_test 0..119, seeds 200000..200119; 30 per OOD family)
 
 Usage:
     uv run python scripts/export_stage3_datasets.py --out-dir data_rl/stage3
@@ -54,9 +53,8 @@ RL_TRAIN_CURRICULUM_SPEC: tuple[tuple[GeneratorDifficulty, int, int], ...] = (
     ("messy_compound", 600, 400),
 )
 
-RL_VAL_60_SPEC: tuple[tuple[GeneratorDifficulty, int, int], ...] = (
-    ("lot_indexed_hard", 0, 30),
-    ("messy_compound", 30, 30),
+RL_VAL_120_SPEC: tuple[tuple[GeneratorDifficulty, int, int], ...] = (
+    ("messy_compound", 0, 120),
 )
 
 
@@ -253,16 +251,15 @@ def export_all_stage3_datasets(
     *,
     sft_spec: Sequence[tuple[GeneratorDifficulty, int, int]] = SFT_CURRICULUM_SPEC,
     rl_train_spec: Sequence[tuple[GeneratorDifficulty, int, int]] = RL_TRAIN_CURRICULUM_SPEC,
-    rl_val_60_spec: Sequence[tuple[GeneratorDifficulty, int, int]] = RL_VAL_60_SPEC,
-    rl_val_messy_count: int = 30,
-    rl_ood_count: int = 30,
+    rl_val_120_spec: Sequence[tuple[GeneratorDifficulty, int, int]] = RL_VAL_120_SPEC,
+    rl_ood_count: int = 120,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     engine = RuleEngine()
 
     # Export frozen ood_test FIRST so its exact SKUs are guaranteed excluded from train/val exports
     ood_meta, ood_skus = _export_rl_jsonl(
-        out_dir / "rl_ood_test_30.jsonl",
+        out_dir / "rl_ood_test_120.jsonl",
         split="ood_test",
         spec=[("messy_compound", 0, rl_ood_count)],
         engine=engine,
@@ -276,34 +273,27 @@ def export_all_stage3_datasets(
         engine=engine,
         forbidden_skus=forbidden,
     )
-    rl_val_60_meta, _ = _export_rl_jsonl(
-        out_dir / "rl_val_60.jsonl",
+    rl_val_120_meta, _ = _export_rl_jsonl(
+        out_dir / "rl_val_120.jsonl",
         split="val",
-        spec=rl_val_60_spec,
-        engine=engine,
-        forbidden_skus=forbidden,
-    )
-    rl_val_messy_meta, _ = _export_rl_jsonl(
-        out_dir / "rl_val_30_messy.jsonl",
-        split="val",
-        spec=[("messy_compound", 0, rl_val_messy_count)],
+        spec=rl_val_120_spec,
         engine=engine,
         forbidden_skus=forbidden,
     )
 
     ood_meta["provenance"] = (
-        "Freezes v0.2.2 ood_test seeds 200000..200029 (matching benchmarks/v0.2.2/)"
+        f"Freezes v0.2.3 ood_test seeds 200000..{200000 + rl_ood_count - 1} "
+        f"(30 per OOD holdout family when count=120; first 30 match benchmarks/v0.2.2/)"
     )
     manifest: dict[str, Any] = {
-        "cosmreg_version": "0.2.2",
+        "cosmreg_version": "0.2.3",
         "regulation_mode": "raw_statute",
         "sft_train": _export_sft_curriculum(
             out_dir, engine=engine, spec=sft_spec, forbidden_skus=forbidden
         ),
         "rl_train": rl_train_meta,
-        "rl_val_60": rl_val_60_meta,
-        "rl_val_30_messy": rl_val_messy_meta,
-        "rl_ood_test_30": ood_meta,
+        "rl_val_120": rl_val_120_meta,
+        "rl_ood_test_120": ood_meta,
     }
     manifest_path = out_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -312,7 +302,7 @@ def export_all_stage3_datasets(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Export disjoint Stage 3 curriculum SFT (500) + RL (1000 train / 60 val / 30 ood_test) datasets."
+        description="Export disjoint Stage 3 curriculum SFT (500) + RL (1000 train / 120 val / 120 ood_test) datasets."
     )
     parser.add_argument(
         "--out-dir",
@@ -325,9 +315,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"Exported Stage 3 datasets -> {args.out_dir}/manifest.json")
     print(f"  SFT train:     {manifest['sft_train']['count']} causal +1.0 reasoned trajectories ({manifest['sft_train']['difficulty_counts']})")
     print(f"  RL train:      {manifest['rl_train']['count']} prompts ({manifest['rl_train']['difficulty_counts']})")
-    print(f"  RL val (60):   {manifest['rl_val_60']['count']} prompts ({manifest['rl_val_60']['difficulty_counts']})")
-    print(f"  RL val messy:  {manifest['rl_val_30_messy']['count']} prompts")
-    print(f"  RL ood_test:   {manifest['rl_ood_test_30']['count']} frozen v0.2.2 messy_compound prompts (seeds 200000..200029)")
+    print(f"  RL val (120):  {manifest['rl_val_120']['count']} frozen v0.2.3 messy_compound prompts (seeds 100000..100119)")
+    print(f"  RL ood_test:   {manifest['rl_ood_test_120']['count']} frozen v0.2.3 messy_compound prompts (seeds 200000..200119)")
     return 0
 
 

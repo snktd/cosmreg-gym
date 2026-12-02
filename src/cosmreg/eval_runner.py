@@ -240,6 +240,9 @@ def evaluate_model(
                 records.append(fut.result())
         records.sort(key=lambda r: r["scenario_id"])
 
+    from cosmreg.harness import get_git_metadata
+
+    git_commit, git_dirty = get_git_metadata()
     run_payload: dict[str, Any] = {
         "run_id": run_id,
         "provider": provider,
@@ -248,6 +251,17 @@ def evaluate_model(
         "open_book": open_book,
         "tier_filter": tier,
         "timestamp_utc": timestamp.isoformat(),
+        "git_commit": git_commit,
+        "git_dirty": git_dirty,
+        "eval_config": {
+            "provider": provider,
+            "model": model,
+            "reasoning_effort": reasoning_effort,
+            "open_book": open_book,
+            "tier_filter": tier,
+            "git_commit": git_commit,
+            "git_dirty": git_dirty,
+        },
         "metrics": aggregate_run_metrics(records),
         "results": records,
     }

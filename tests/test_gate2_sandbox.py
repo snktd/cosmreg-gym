@@ -184,10 +184,23 @@ def test_lookup_regulation_blocks_wildcard_dumps_and_caps_results() -> None:
     assert any(m["rule_id"].startswith("EU_ANNEX_III_98") for m in cas_res["matches"])
 
 
-def test_submit_audit_tool_wraps_payload() -> None:
+def test_submit_audit_tool_is_flattened_without_scenario_id() -> None:
     ws = QMSWorkspace.from_scenario(_sample_gate2_scenario(), load_rule_store())
     tools = build_gate2_tools(ws)
-    res, inv = tools["submit_audit"].execute({"audit": {"overall_verdict": "COMPLIANT"}})
+    schema = tools["submit_audit"].parameters_schema
+    assert "audit" not in schema["properties"]
+    assert "scenario_id" not in schema["properties"]
+    assert "scenario_id" not in schema["required"]
+    assert "overall_verdict" in schema["properties"]
+    assert "market_verdicts" in schema["properties"]
+
+    res, inv = tools["submit_audit"].execute(
+        {"overall_verdict": "COMPLIANT", "market_verdicts": {"EU": "COMPLIANT"}}
+    )
     assert inv is False
     assert res["submitted"] is True
     assert res["audit"]["overall_verdict"] == "COMPLIANT"
+
+    bad_res, bad_inv = tools["submit_audit"].execute({"audit": {"overall_verdict": "COMPLIANT"}})
+    assert bad_inv is True
+    assert "extra 'audit' wrapper" in bad_res["error"]

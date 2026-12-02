@@ -499,24 +499,129 @@ class CosmRegEnv:
         )
         return timeout_res, metrics
 
-    @staticmethod
     def _validate_audit_submission(
+        self,
         audit_payload: Any,
-    ) -> tuple[ComplianceAuditOutput | None, list[dict[str, Any]]]:
+        *,
+        allow_json_string: bool = False,
+    ) -> tuple[ComplianceAuditOutput | None, list[dict[str, Any]], str | None]:
+        """Validate a submit_audit payload, auto-injecting active scenario_id and returning targeted hints."""
         if isinstance(audit_payload, ComplianceAuditOutput):
-            return audit_payload, []
+            return audit_payload, [], None
+
+        if isinstance(audit_payload, str):
+            if allow_json_string:
+                try:
+                    parsed = json.loads(audit_payload)
+                except json.JSONDecodeError as exc:
+                    return (
+                        None,
+                        [
+                            {
+                                "loc": "",
+                                "msg": f"Invalid JSON syntax ({exc.msg} at char {exc.pos}).",
+                                "type": "json_invalid",
+                            }
+                        ],
+                        f"Malformed JSON ({exc.msg} at char {exc.pos}); return valid JSON with no trailing characters.",
+                    )
+                return self._validate_audit_submission(parsed, allow_json_string=False)
+
+            hint = (
+                "Pass a JSON object, not a JSON-encoded string; provide overall_verdict, "
+                "market_verdicts, violations, claim_audits, resolved_concentrations_pct, "
+                "and missing_blocking_documents as top-level tool arguments."
+            )
+            detail = "Expected a JSON object for submit_audit, got a JSON-encoded string."
+            try:
+                json.loads(audit_payload)
+            except json.JSONDecodeError as exc:
+                detail = (
+                    f"Malformed JSON string argument ({exc.msg} at char {exc.pos}); "
+                    "pass a valid JSON object directly without extra trailing characters."
+                )
+                hint = (
+                    f"Pass a valid JSON object, not a malformed string ({exc.msg} at char {exc.pos})."
+                )
+            return (
+                None,
+                [{"loc": "", "msg": detail, "type": "json_string_argument"}],
+                hint,
+            )
+
+        if not isinstance(audit_payload, dict):
+            hint = (
+                f"Pass a JSON object for submit_audit (got {type(audit_payload).__name__}) with "
+                "overall_verdict, market_verdicts, violations, claim_audits, "
+                "resolved_concentrations_pct, and missing_blocking_documents at top level."
+            )
+            return (
+                None,
+                [
+                    {
+                        "loc": "",
+                        "msg": f"Expected a JSON object for ComplianceAuditOutput, got {type(audit_payload).__name__}.",
+                        "type": "model_type",
+                    }
+                ],
+                hint,
+            )
+
+        if "audit" in audit_payload:
+            inner = audit_payload["audit"]
+            if isinstance(inner, str):
+                hint = (
+                    "Pass a JSON object, not a JSON-encoded string, and remove the extra 'audit' "
+                    "wrapper; pass overall_verdict, market_verdicts, violations, claim_audits, "
+                    "resolved_concentrations_pct, and missing_blocking_documents directly at top level."
+                )
+                err_type = "wrapped_json_string"
+            else:
+                hint = (
+                    "Remove the extra 'audit' wrapper; pass overall_verdict, market_verdicts, "
+                    "violations, claim_audits, resolved_concentrations_pct, and "
+                    "missing_blocking_documents directly at top level."
+                )
+                err_type = "extra_audit_wrapper"
+            return (
+                None,
+                [{"loc": "audit", "msg": hint, "type": err_type}],
+                hint,
+            )
+
+        # Check for stringified structured sub-fields before Pydantic validation
+        structured_fields = (
+            "market_verdicts",
+            "violations",
+            "claim_audits",
+            "resolved_concentrations_pct",
+            "missing_blocking_documents",
+        )
+        stringified_errors: list[dict[str, Any]] = []
+        for fname in structured_fields:
+            if isinstance(audit_payload.get(fname), str):
+                stringified_errors.append(
+                    {
+                        "loc": fname,
+                        "msg": (
+                            f"Field '{fname}' must be a JSON object/array, not a JSON-encoded string."
+                        ),
+                        "type": "json_string_field",
+                    }
+                )
+        if stringified_errors:
+            bad_names = ", ".join(e["loc"] for e in stringified_errors)
+            hint = (
+                f"Pass JSON objects/arrays, not JSON-encoded strings, for field(s): {bad_names}."
+            )
+            return None, stringified_errors, hint
+
+        payload = dict(audit_payload)
+        if self._current_scenario is not None:
+            payload["scenario_id"] = self._current_scenario.scenario_id
+
         try:
-            if isinstance(audit_payload, str):
-                return ComplianceAuditOutput.model_validate_json(audit_payload), []
-            if isinstance(audit_payload, dict):
-                return ComplianceAuditOutput.model_validate(audit_payload), []
-            return None, [
-                {
-                    "loc": "audit",
-                    "msg": f"Expected a JSON object for ComplianceAuditOutput, got {type(audit_payload).__name__}.",
-                    "type": "model_type",
-                }
-            ]
+            return ComplianceAuditOutput.model_validate(payload), [], None
         except ValidationError as exc:
             errors = [
                 {
@@ -526,16 +631,36 @@ class CosmRegEnv:
                 }
                 for err in exc.errors()
             ]
-            return None, errors
+            summary_bits = [
+                f"{e['loc'] or '<root>'}: {e['msg']}" for e in errors[:4]
+            ]
+            hint = (
+                "Fix the validation error(s) and call submit_audit again with flat top-level fields "
+                f"(scenario_id is auto-filled): {'; '.join(summary_bits)}."
+            )
+            return None, errors, hint
 
     def _handle_submit_audit(
         self,
         audit_payload: Any,
     ) -> tuple[dict[str, Any], bool, bool, Any]:
-        validated, errors = self._validate_audit_submission(audit_payload)
+        validated, errors, hint = self._validate_audit_submission(audit_payload)
         if validated is not None:
-            return {"submitted": True, "audit": audit_payload}, False, True, validated
+            return (
+                {"submitted": True, "audit": validated.model_dump(mode="json")},
+                False,
+                True,
+                validated,
+            )
 
+        base_msg = (
+            hint
+            if hint
+            else (
+                "ComplianceAuditOutput schema validation failed. Fix the listed "
+                "validation errors and call submit_audit again."
+            )
+        )
         if self._schema_retries < self.max_schema_retries:
             self._schema_retries += 1
             remaining = self.max_schema_retries - self._schema_retries
@@ -546,10 +671,7 @@ class CosmRegEnv:
                     "schema_retries_used": self._schema_retries,
                     "schema_retries_remaining": remaining,
                     "schema_retry_penalty_applied": self.schema_retry_penalty,
-                    "error": (
-                        "ComplianceAuditOutput schema validation failed. Fix the listed "
-                        "validation errors and call submit_audit again."
-                    ),
+                    "error": f"ComplianceAuditOutput schema validation failed: {base_msg}",
                     "validation_errors": errors,
                 },
                 False,
@@ -563,7 +685,9 @@ class CosmRegEnv:
                 "retry_allowed": False,
                 "schema_retries_used": self._schema_retries,
                 "schema_retries_remaining": 0,
-                "error": "ComplianceAuditOutput schema validation failed and no schema retries remain.",
+                "error": (
+                    f"ComplianceAuditOutput schema validation failed and no schema retries remain: {base_msg}"
+                ),
                 "validation_errors": errors,
             },
             False,
@@ -579,10 +703,7 @@ class CosmRegEnv:
     ) -> tuple[dict[str, Any], bool, bool, Any]:
         """Run one tool call; returns (result_payload, is_invalid, is_submission, audit_payload)."""
         if tool_name == "submit_audit" and tool_name in self.tools:
-            audit_payload = (
-                tool_args.get("audit", tool_args) if isinstance(tool_args, dict) else tool_args
-            )
-            return self._handle_submit_audit(audit_payload)
+            return self._handle_submit_audit(tool_args)
 
         if not isinstance(tool_args, dict):
             self._invalid_tool_calls += 1

@@ -68,7 +68,13 @@ def test_ood_test_exercises_all_4_families_with_violations_and_compliant_decoys(
             env.reset(scenario_id=s.scenario_id)
             audit = _build_oracle_audit(s, env.rule_engine)
             _, reward, done, _, info = env.step_tool_calls(
-                [{"id": "s1", "name": "submit_audit", "arguments": {"audit": audit.model_dump(mode="json")}}]
+                [
+                    {
+                        "id": "s1",
+                        "name": "submit_audit",
+                        "arguments": audit.model_dump(mode="json", exclude={"scenario_id"}),
+                    }
+                ]
             )
             assert done and reward == 1.0 and info["verification"].passed
 
@@ -205,7 +211,11 @@ def test_verifiers_taskset_concurrent_rollout_isolation_and_lazy_import() -> Non
         assert rollout.scenario.sku in read_res["title"]
 
         audit = _build_oracle_audit(rollout.scenario, rollout.env.rule_engine)
-        taskset.call_tool(rollout, "submit_audit", {"audit": audit.model_dump(mode="json")})
+        taskset.call_tool(
+            rollout,
+            "submit_audit",
+            audit.model_dump(mode="json", exclude={"scenario_id"}),
+        )
         score = taskset.score_rollout(rollout)
         assert CosmRegVerifiersRubric.outcome_reward(rollout) == 1.0
         assert CosmRegVerifiersRubric.safety_recall_metric(rollout) == 1.0

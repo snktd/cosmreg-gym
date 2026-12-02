@@ -446,7 +446,7 @@ def collect_oracle_trajectory(
                 read_ids.add(did)
                 read_texts.append(f"{res.get('title', '')}\n{res.get('content', '')}")
 
-    # Final turn: submit authoritative verified audit
+    # Final turn: submit authoritative verified audit (flat top-level schema; scenario_id auto-filled)
     oracle_audit: ComplianceAuditOutput | None = None
     if not done:
         oracle_audit = _build_oracle_audit(scenario, env.rule_engine)
@@ -455,7 +455,7 @@ def collect_oracle_trajectory(
                 {
                     "id": _next_id("sub"),
                     "name": "submit_audit",
-                    "arguments": {"audit": oracle_audit.model_dump(mode="json")},
+                    "arguments": oracle_audit.model_dump(mode="json", exclude={"scenario_id"}),
                 }
             ]
         )

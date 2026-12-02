@@ -82,6 +82,9 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     assert eval_cfg["max_tokens"] == 8192
     eval_splits = {e["env_args"]["split"] for e in eval_cfg["eval"]}
     assert eval_splits == {"val", "ood_test"}
+    for entry in eval_cfg["eval"]:
+        assert entry["num_examples"] == 120
+        assert entry["env_args"]["num_examples"] == 120
 
     # 4. Runbook documents realistic 48k GPU budget, <$100 cost controls, prime train models, Branch Rule, Pure GRPO, & enable_thinking
     readme = (cfg_dir / "README.md").read_text(encoding="utf-8")
@@ -94,6 +97,7 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     assert "enable_thinking" in readme
     assert "benchmarks/v0.2.2/" in readme
     assert "../../benchmarks/v0.2.2/leaderboard.md" in readme
+    assert "compare_checkpoints.py" in readme
     assert "matching `benchmarks/v0.2/`" not in readme
 
 
@@ -122,7 +126,12 @@ def test_sft_warmstart_worked_arithmetic_reasoning() -> None:
             for amsg in assistant_msgs:
                 assert isinstance(amsg["content"], str) and len(amsg["content"].strip()) >= 25
             final_msg = assistant_msgs[-1]
-            assert any(tc["function"]["name"] == "submit_audit" for tc in final_msg["tool_calls"])
+            submit_tcs = [tc for tc in final_msg["tool_calls"] if tc["function"]["name"] == "submit_audit"]
+            assert len(submit_tcs) == 1
+            submit_args = json.loads(submit_tcs[0]["function"]["arguments"])
+            assert "overall_verdict" in submit_args
+            assert "audit" not in submit_args
+            assert "scenario_id" not in submit_args
             assert "1. Worked Concentration & Stoichiometric Arithmetic:" in final_msg["content"]
             assert "=" in final_msg["content"]
             assert ("*" in final_msg["content"] or "/" in final_msg["content"] or "+" in final_msg["content"])
@@ -145,8 +154,7 @@ def test_stage3_export_and_leakage_auditor_positive_and_negative(tmp_path: Path)
         data_dir,
         sft_spec=(("small_rl", 0, 2), ("lot_indexed_hard", 2, 2), ("messy_compound", 4, 2)),
         rl_train_spec=(("small_rl", 0, 3), ("lot_indexed_hard", 3, 3), ("messy_compound", 6, 3)),
-        rl_val_60_spec=(("lot_indexed_hard", 0, 2), ("messy_compound", 2, 2)),
-        rl_val_messy_count=2,
+        rl_val_120_spec=(("messy_compound", 0, 4),),
         rl_ood_count=16,
     )
 
@@ -160,7 +168,7 @@ def test_stage3_export_and_leakage_auditor_positive_and_negative(tmp_path: Path)
     # Negative check 1: inject OOD holdout rule + OOD vendor + overlapping SKU into rl_train
     rl_train_path = data_dir / "rl_train_1000.jsonl"
     orig_train_lines = rl_train_path.read_text(encoding="utf-8").splitlines()
-    ood_first = json.loads((data_dir / "rl_ood_test_30.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    ood_first = json.loads((data_dir / "rl_ood_test_120.jsonl").read_text(encoding="utf-8").splitlines()[0])
 
     tampered = json.loads(orig_train_lines[0])
     tampered["sku"] = ood_first["sku"]
@@ -204,6 +212,19 @@ def test_stage3_export_and_leakage_auditor_positive_and_negative(tmp_path: Path)
     bad_sft_report = auditor.audit_stage3_directory(data_dir)
     assert not bad_sft_report.passed
     assert any("causality" in e.lower() for e in bad_sft_report.errors)
+
+    # Restore SFT and test negative check 3: legacy wrapped {"audit": ...} in submit_audit is caught
+    wrapped_sft = json.loads(sft_lines[0])
+    for msg in wrapped_sft["messages"]:
+        if msg.get("role") == "assistant":
+            for tc in msg.get("tool_calls", []):
+                if tc["function"]["name"] == "submit_audit":
+                    orig_args = json.loads(tc["function"]["arguments"])
+                    tc["function"]["arguments"] = json.dumps({"audit": orig_args})
+    sft_path.write_text("\n".join([json.dumps(wrapped_sft), *sft_lines[1:]]) + "\n", encoding="utf-8")
+    wrapped_report = auditor.audit_stage3_directory(data_dir)
+    assert not wrapped_report.passed
+    assert any("flattened top-level fields without 'audit'" in e for e in wrapped_report.errors)
 
 
 def test_stage3_checkpoint_evaluator_v02_compat_and_branch_rule(tmp_path: Path) -> None:
@@ -288,3 +309,116 @@ def test_stage3_checkpoint_evaluator_v02_compat_and_branch_rule(tmp_path: Path) 
     low_valid = {"metrics": {"valid_json_rate": 0.5667, "pass_rate": 0.15, "audit_pass_rate_given_valid_json": 0.26}}
     assert eval_mod.evaluate_phase_3_3_branch_rule(high_valid)["recommendation"] == "pure_grpo_ablation_eligible"
     assert eval_mod.evaluate_phase_3_3_branch_rule(low_valid)["recommendation"] == "sft_warmstart_recommended"
+
+
+def test_compare_checkpoints_paired_statistics(tmp_path: Path) -> None:
+    """Verify scripts/compare_checkpoints.py Wilson 95% CIs, exact McNemar p-value, flips, and paired bootstrap CI."""
+    import math
+
+    import pytest
+
+    cmp_mod = _load_script_module("compare_checkpoints.py")
+
+    # Unit check exact McNemar two-sided p-value: b=12, c=2 -> 2 * sum_{i=0..2} C(14, i) / 2^14
+    expected_p = 2.0 * (1 + 14 + 91) / (2**14)
+    assert math.isclose(cmp_mod.exact_mcnemar_two_sided_p(12, 2), expected_p, rel_tol=1e-12)
+    assert cmp_mod.exact_mcnemar_two_sided_p(0, 0) == 1.0
+    assert cmp_mod.exact_mcnemar_two_sided_p(5, 5) == 1.0
+
+    # Unit check Wilson 95% CI bounds sanity
+    lo, hi = cmp_mod.wilson_ci(60, 120)
+    assert 0.40 < lo < 0.50 < hi < 0.60
+
+    # Build a synthetic 120-episode paired run:
+    # 40 both_pass, 24 newly_passing, 4 newly_failing, 52 both_fail
+    # Base: 44/120 (36.67%), Cand: 64/120 (53.33%), delta = +16.67 pp
+    families = (
+        "ood_kojic_acid_transition",
+        "ood_paraben_acid_eq",
+        "ood_bp3_spray_label",
+        "ood_grouped_botanical_allergen",
+    )
+    base_scenarios: list[dict[str, Any]] = []
+    cand_scenarios: list[dict[str, Any]] = []
+    for idx in range(120):
+        sid = f"G3-OD-{200000 + idx}"
+        fam = families[idx % 4]
+        if idx < 40:
+            b_pass, c_pass = True, True
+        elif idx < 64:
+            b_pass, c_pass = False, True
+        elif idx < 68:
+            b_pass, c_pass = True, False
+        else:
+            b_pass, c_pass = False, False
+        base_scenarios.append(
+            {
+                "scenario_id": sid,
+                "title": f"Synthetic Case ({fam})",
+                "verification": {"passed": b_pass, "reward": 1.0 if b_pass else -0.25},
+            }
+        )
+        cand_scenarios.append(
+            {
+                "scenario_id": sid,
+                "title": f"Synthetic Case ({fam})",
+                "verification": {"passed": c_pass, "reward": 1.0 if c_pass else -0.25},
+            }
+        )
+
+    base_payload = {
+        "provider": "vllm",
+        "model": "Qwen/Qwen3.5-9B",
+        "git_commit": "abc1234",
+        "git_dirty": False,
+        "scenarios": base_scenarios,
+    }
+    cand_payload = {
+        "provider": "vllm",
+        "model": "Qwen/Qwen3.5-9B-GRPO",
+        "git_commit": "def5678",
+        "git_dirty": False,
+        "scenarios": cand_scenarios,
+    }
+
+    base_path = tmp_path / "base.json"
+    cand_path = tmp_path / "cand.json"
+    out_json = tmp_path / "paired.json"
+    out_md = tmp_path / "paired.md"
+    base_path.write_text(json.dumps(base_payload), encoding="utf-8")
+    cand_path.write_text(json.dumps(cand_payload), encoding="utf-8")
+
+    rc = cmp_mod.main(
+        [
+            "--base", str(base_path),
+            "--candidate", str(cand_path),
+            "--bootstrap-samples", "2000",
+            "--seed", "42",
+            "--out-json", str(out_json),
+            "--out-md", str(out_md),
+        ]
+    )
+    assert rc == 0
+    res = json.loads(out_json.read_text(encoding="utf-8"))
+    assert res["paired_episodes"] == 120
+    assert res["paired_contingency"] == {
+        "both_pass": 40,
+        "newly_passing": 24,
+        "newly_failing": 4,
+        "both_fail": 52,
+    }
+    assert res["base"]["passed_count"] == 44
+    assert res["candidate"]["passed_count"] == 64
+    assert res["accuracy_delta"]["mcnemar_exact_two_sided_p"] < 0.001
+    assert res["accuracy_delta"]["paired_bootstrap_95_ci_pp"][0] > 0.0
+    assert res["reward_delta"]["paired_bootstrap_95_ci"][0] > 0.0
+    assert set(res["per_family"].keys()) == set(families)
+    md = out_md.read_text(encoding="utf-8")
+    assert "McNemar" in md and "Wilson 95% CI" in md and "Newly Passing" in md
+
+    # Verify mismatched scenario_id sets fail loudly
+    bad_cand = dict(cand_payload)
+    bad_cand["scenarios"] = cand_scenarios[:-1]
+    with pytest.raises(ValueError, match="identical scenario_id sets"):
+        cmp_mod.compare_run_payloads(base_payload, bad_cand)
+

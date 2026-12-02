@@ -25,32 +25,32 @@ This directory holds reproducible Prime Intellect **Model Factory Hosted Trainin
 
 ## Phase 3.1 (Completed Locally, CPU-Only, \$0)
 
-1. Export strictly disjoint `v0.2.2` curriculum datasets into gitignored `data_rl/stage3/`:
+1. Export strictly disjoint `v0.2.3` curriculum datasets into gitignored `data_rl/stage3/`:
    ```bash
    uv run python scripts/export_stage3_datasets.py --out-dir data_rl/stage3
    ```
-   - `sft_train_500_openai.jsonl` & `sft_train_500_chatml.jsonl`: **500** strictly causal `+1.0` `train` trajectories (`150 small_rl` + `150 lot_indexed_hard` + `200 messy_compound`, seeds `0..499`) with explicit worked `Decimal` arithmetic reasoning on every assistant turn.
+   - `sft_train_500_openai.jsonl` & `sft_train_500_chatml.jsonl`: **500** strictly causal `+1.0` `train` trajectories (`150 small_rl` + `150 lot_indexed_hard` + `200 messy_compound`, seeds `0..499`) using the flattened `submit_audit` schema with explicit worked `Decimal` arithmetic reasoning on every assistant turn.
    - `rl_train_1000.jsonl`: **1,000** `train` rollout prompts (`250 small_rl` + `350 lot_indexed_hard` + `400 messy_compound`, seeds `0..999`).
-   - `rl_val_60.jsonl`: **60** `val` prompts (`30 lot_indexed_hard` + `30 messy_compound`, seeds `100000..100059`).
-   - `rl_val_30_messy.jsonl`: **30** `messy_compound` `val` prompts (`seeds 100000..100029`).
-   - `rl_ood_test_30.jsonl`: **30** frozen `v0.2.2` `messy_compound` `ood_test` prompts (`seeds 200000..200029`, matching [`benchmarks/v0.2.2/`](../../benchmarks/v0.2.2/leaderboard.md)).
+   - `rl_val_120.jsonl`: **120** frozen `v0.2.3` `messy_compound` `val` prompts (`seeds 100000..100119`).
+   - `rl_ood_test_120.jsonl`: **120** frozen `v0.2.3` `messy_compound` `ood_test` prompts (`seeds 200000..200119`, **30 per OOD holdout family**; first 30 seeds match [`benchmarks/v0.2.2/`](../../benchmarks/v0.2.2/leaderboard.md) and [`benchmarks/v0.2.3/`](../../benchmarks/v0.2.3/leaderboard.md)).
+   - **Clean Small-Model Reference Target (`v0.2.3` flattened schema):** On `seeds 200000..200029`, `claude-haiku-5-5 (medium)` achieves **60.0%** (18/30) overall, **100.0%** Valid-JSON (`0` retries), and **+0.707** mean reward (`+26.67 pp` over `v0.2.2`, exact McNemar `p = 0.0386`), with 100% genuine compliance failures (`ood_m020_sunscreen_combo` **28.6%**, `ood_paraben_acid_eq` **50.0%**, `ood_bp3_spray_label` **62.5%**, `ood_kojic_acid_transition` **100.0%**; see [`benchmarks/v0.2.3/paired_v022_vs_v023.md`](../../benchmarks/v0.2.3/paired_v022_vs_v023.md)).
 
 2. Run the automated zero-leakage, causality & reasoned-SFT audit:
    ```bash
    uv run python scripts/audit_stage3_datasets.py --data-dir data_rl/stage3
    ```
-   Asserts **0 overlap** in seeds, SKUs, vendor pools (`TRAIN_VAL_VENDORS` vs. `OOD_TEST_VENDORS`), and the 4 OOD holdout rule families (`EU_ANNEX_V_12A`, `EU_ANNEX_VI_4`, `US_FDA_M020_COMBO`, `EU_ANNEX_III_KOJIC_ACID`), **0 `verify_trajectory_causality` violations**, and **100% reasoned assistant turns + worked `submit_audit` arithmetic** across all 500 SFT trajectories.
+   Asserts **0 overlap** in seeds, SKUs, vendor pools (`TRAIN_VAL_VENDORS` vs. `OOD_TEST_VENDORS`), and the 4 OOD holdout rule families (`EU_ANNEX_V_12A`, `EU_ANNEX_VI_4`, `US_FDA_M020_COMBO`, `EU_ANNEX_III_KOJIC_ACID`), **0 `verify_trajectory_causality` violations**, flattened `submit_audit` arguments, and **100% reasoned assistant turns + worked `submit_audit` arithmetic** across all 500 SFT trajectories.
 
 ---
 
-## Phase 3.2 — Authenticate & Push `cosmreg-gym` `0.2.2` *(Approval Gate #1)*
+## Phase 3.2 — Authenticate & Push `cosmreg-gym` `0.2.3` *(Approval Gate #1)*
 
 ```bash
 # Authenticate (use your shell or store PRIME_API_KEY outside the repo, NEVER commit)
 prime --plain whoami
 prime --plain train models --output json
 
-# Push standalone verifiers.v1 package (`cosmreg @ v0.2.2`) to Prime Environments Hub
+# Push standalone verifiers.v1 package (`cosmreg @ v0.2.3`) to Prime Environments Hub
 prime env push --path environments/cosmreg_gym --visibility PUBLIC --runtime v1
 
 # Replace <OWNER> in configs/stage3/*.toml with your Prime Hub handle, then validate:
@@ -62,7 +62,7 @@ prime --plain train validate configs/stage3/sft_warmstart_qwen3_5_9b.toml
 
 ## Phase 3.3 — Base Model Evaluation & Explicit Branch Rule *(Approval Gate #2)*
 
-Evaluate the base model on `val` (`30` `messy_compound`, `seeds 100000..100029`) and frozen `v0.2.2` `ood_test` (`30` `messy_compound`, `seeds 200000..200029`) using our `v0.2`-compatible evaluator:
+Evaluate the base model on `val` (`120` `messy_compound`, `seeds 100000..100119`) and frozen `v0.2.3` `ood_test` (`120` `messy_compound`, `seeds 200000..200119`, 30 per OOD holdout family) using our `v0.2`-compatible evaluator:
 
 ```bash
 uv run python scripts/eval_stage3_checkpoint.py eval \
@@ -71,7 +71,7 @@ uv run python scripts/eval_stage3_checkpoint.py eval \
   --api-key-env PRIME_API_KEY \
   --model Qwen/Qwen3.5-9B \
   --checkpoint-label base \
-  --split val --difficulty messy_compound --count 30 \
+  --split val --difficulty messy_compound --count 120 \
   --out-dir results/stage3/eval_val
 ```
 
@@ -94,7 +94,7 @@ uv run python scripts/eval_stage3_checkpoint.py eval \
    prime volumes put cosmreg-stage3 data_rl/stage3/sft_train_500_openai.jsonl datasets/cosmreg_sft_500/train.jsonl
    prime train configs/stage3/sft_warmstart_qwen3_5_9b.toml
    ```
-2. **Launch Hosted GRPO / RLVR (80–100 steps on `train` split only):**
+2. **Launch Hosted GRPO / RLVR (50–100 steps on `train` split only):**
    ```bash
    prime train configs/stage3/rl_grpo_qwen3_5_9b.toml
    # Monitor cost & reward curve:
@@ -105,21 +105,28 @@ uv run python scripts/eval_stage3_checkpoint.py eval \
 
 ---
 
-## Phase 3.5 — Deploy Checkpoint, Evaluate Frozen `ood_test` & Publish `v0.3` *(Approval Gate #4)*
+## Phase 3.5 — Deploy Checkpoint, Evaluate Frozen `ood_test` (120 Paired Episodes) & Publish `v0.3` *(Approval Gate #4)*
 
 ```bash
 # Deploy best checkpoint as an OpenAI-compatible endpoint
 prime --plain train deploy <RUN_ID> --step <BEST_STEP> --wait --output json
 
-# Evaluate deployed checkpoint on frozen ood_test (seeds 200000..200029)
+# Evaluate deployed checkpoint on frozen ood_test (120 episodes, seeds 200000..200119)
 uv run python scripts/eval_stage3_checkpoint.py eval \
   --provider openai \
   --base-url <DEPLOYED_ENDPOINT_URL> \
   --api-key-env PRIME_API_KEY \
   --model <SERVED_MODEL_ALIAS> \
   --checkpoint-label grpo_step100 \
-  --split ood_test --difficulty messy_compound --count 30 \
+  --split ood_test --difficulty messy_compound --count 120 \
   --out-dir results/stage3/eval_ood
+
+# Paired statistical comparison (Wilson 95% CIs, exact two-sided McNemar p, flip counts, paired bootstrap 95% CI)
+uv run python scripts/compare_checkpoints.py \
+  --base results/stage3/eval_ood/gate3_ood_test_messy_compound_openai_Qwen_Qwen3.5-9B_base.json \
+  --candidate results/stage3/eval_ood/gate3_ood_test_messy_compound_openai_*_grpo_step100.json \
+  --out-md results/stage3/eval_ood/paired_stats.md \
+  --out-json results/stage3/eval_ood/paired_stats.json
 
 # Render apples-to-apples before/after delta table (plus v0.2 aggregation)
 uv run python scripts/eval_stage3_checkpoint.py compare \

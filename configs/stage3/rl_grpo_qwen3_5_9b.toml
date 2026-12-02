@@ -6,7 +6,7 @@
 # 2. Replace `<OWNER>` below with your Prime Hub owner slug (from `prime whoami`).
 # 3. Validate config against live hosted runtime schema before launching:
 #      prime --plain train validate configs/stage3/rl_grpo_qwen3_5_9b.toml
-# 4. Launch (ONLY after explicit GPU spend approval; Stage 3 hard cap = $75 total):
+# 4. Launch (ONLY after explicit GPU spend approval; see configs/stage3/README.md budget guidance):
 #      prime train configs/stage3/rl_grpo_qwen3_5_9b.toml
 
 mode = "rl"
@@ -14,7 +14,7 @@ name = "cosmreg-v03-grpo-qwen35-9b"
 volume = "cosmreg-stage3"
 volume_size = "100Gi"
 
-# Target 80-120 GRPO steps within the $40-$65 working budget ($75 hard cap).
+# Target 80-120 GRPO steps (~$110-$190 at 48k context; reduce to 50-70 steps for <$100).
 max_steps = 100
 seq_len = 49152
 
@@ -33,7 +33,7 @@ max_tokens = 8192
 temperature = 0.7
 
 # Strictly `train` split ONLY (seeds 0..99999; ZERO OOD holdout rule families).
-# `ood_test` (seeds 200000..200029) is NEVER mounted during training.
+# `ood_test` (seeds 200000..200119) is NEVER mounted during training.
 [[orchestrator.env]]
 id = "<OWNER>/cosmreg-gym"
 args = { suite = "procedural", split = "train", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 1000, start_index = 0 }

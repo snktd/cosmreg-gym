@@ -218,9 +218,29 @@ class CosmRegToolset(vf.Toolset[vf.ToolsetConfig, CosmRegState]):
         )
 
     @vf.tool
-    def submit_audit(self, audit: dict[str, Any]) -> str:
-        """Submit the final structured ComplianceAuditOutput JSON to terminate and grade the audit."""
-        return self._dispatch("submit_audit", {"audit": audit})
+    def submit_audit(
+        self,
+        overall_verdict: str,
+        market_verdicts: dict[str, str],
+        violations: list[dict[str, Any]] | None = None,
+        claim_audits: list[dict[str, Any]] | None = None,
+        resolved_concentrations_pct: dict[str, float] | None = None,
+        missing_blocking_documents: list[dict[str, Any]] | None = None,
+    ) -> str:
+        """Submit the final structured compliance audit as flat top-level arguments (scenario_id is injected automatically)."""
+        args: dict[str, Any] = {
+            "overall_verdict": overall_verdict,
+            "market_verdicts": market_verdicts,
+            "violations": violations if violations is not None else [],
+            "claim_audits": claim_audits if claim_audits is not None else [],
+            "resolved_concentrations_pct": (
+                resolved_concentrations_pct if resolved_concentrations_pct is not None else {}
+            ),
+            "missing_blocking_documents": (
+                missing_blocking_documents if missing_blocking_documents is not None else []
+            ),
+        }
+        return self._dispatch("submit_audit", args)
 
 
 def default_budgets(

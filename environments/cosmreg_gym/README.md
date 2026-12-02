@@ -13,7 +13,7 @@ Agents use 6 unified MCP tools to gather lot-specific evidence across 1-hop or 2
 - `search_qms_text(query, folder?)`
 - `search_supplier_catalog(query)`
 - `lookup_regulation(jurisdiction, query)`
-- `submit_audit(audit)`
+- `submit_audit(overall_verdict, market_verdicts, violations?, claim_audits?, resolved_concentrations_pct?, missing_blocking_documents?)`
 
 ## Deterministic Verifier & Reward
 

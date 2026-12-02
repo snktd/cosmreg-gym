@@ -1109,7 +1109,9 @@ def test_harness_parity_and_stop_reason_logging(tmp_path) -> None:
     """
     engine = RuleEngine()
     scenario = load_gate2_5_scenarios()[0]
-    oracle_dict = _build_oracle_audit(scenario, engine).model_dump(mode="json")
+    oracle_flat = _build_oracle_audit(scenario, engine).model_dump(
+        mode="json", exclude={"scenario_id"}
+    )
 
     # 1. Anthropic: prose turn (end_turn) -> tool submit (tool_use) + verify max_tokens == 16384 without reasoning_effort
     anth_requests: list[dict[str, Any]] = []
@@ -1137,7 +1139,7 @@ def test_harness_parity_and_stop_reason_logging(tmp_path) -> None:
                         "type": "tool_use",
                         "id": "tu_1",
                         "name": "submit_audit",
-                        "input": {"audit": oracle_dict},
+                        "input": oracle_flat,
                     }
                 ],
             },
@@ -1154,6 +1156,10 @@ def test_harness_parity_and_stop_reason_logging(tmp_path) -> None:
         )
     assert anth_requests[0]["max_tokens"] == DEFAULT_MAX_OUTPUT_TOKENS == 16384
     assert payload["eval_config"]["max_tokens"] == 16384
+    assert isinstance(payload["git_commit"], str) and len(payload["git_commit"]) >= 7
+    assert isinstance(payload["git_dirty"], bool)
+    assert payload["eval_config"]["git_commit"] == payload["git_commit"]
+    assert payload["eval_config"]["git_dirty"] == payload["git_dirty"]
     rec = payload["scenarios"][0]
     assert rec["verification"]["passed"] is True
     assert rec["trajectory_metrics"]["text_only_turns"] == 1
@@ -1212,7 +1218,7 @@ def test_harness_parity_and_stop_reason_logging(tmp_path) -> None:
                                     "type": "function",
                                     "function": {
                                         "name": "submit_audit",
-                                        "arguments": json.dumps({"audit": oracle_dict}),
+                                        "arguments": json.dumps(oracle_flat),
                                     },
                                 }
                             ],
@@ -1317,7 +1323,7 @@ def test_harness_parity_and_stop_reason_logging(tmp_path) -> None:
                         "type": "tool_use",
                         "id": "tu_med",
                         "name": "submit_audit",
-                        "input": {"audit": oracle_dict},
+                        "input": oracle_flat,
                     }
                 ],
             },
@@ -1371,4 +1377,5 @@ def test_harness_parity_and_stop_reason_logging(tmp_path) -> None:
     assert gem_med_payload["reasoning_effort"] == "medium"
     assert gem_med_payload["eval_config"]["reasoning_effort"] == "medium"
     assert gem_med_payload["eval_config"]["max_tokens"] == 16384
+
 

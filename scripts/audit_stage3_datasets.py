@@ -115,8 +115,8 @@ def audit_stage3_directory(data_dir: Path) -> LeakageAuditReport:
     required_files = (
         "sft_train_500_openai.jsonl",
         "rl_train_1000.jsonl",
-        "rl_val_60.jsonl",
-        "rl_ood_test_30.jsonl",
+        "rl_val_120.jsonl",
+        "rl_ood_test_120.jsonl",
     )
     for fname in required_files:
         if not (data_dir / fname).is_file():
@@ -126,10 +126,8 @@ def audit_stage3_directory(data_dir: Path) -> LeakageAuditReport:
 
     sft_rows = _read_jsonl(data_dir / "sft_train_500_openai.jsonl")
     rl_train_rows = _read_jsonl(data_dir / "rl_train_1000.jsonl")
-    rl_val_rows = _read_jsonl(data_dir / "rl_val_60.jsonl")
-    if (data_dir / "rl_val_30_messy.jsonl").is_file():
-        rl_val_rows.extend(_read_jsonl(data_dir / "rl_val_30_messy.jsonl"))
-    rl_ood_rows = _read_jsonl(data_dir / "rl_ood_test_30.jsonl")
+    rl_val_rows = _read_jsonl(data_dir / "rl_val_120.jsonl")
+    rl_ood_rows = _read_jsonl(data_dir / "rl_ood_test_120.jsonl")
 
     train_val_seeds: set[int] = set()
     train_seeds: set[int] = set()
@@ -230,13 +228,22 @@ def audit_stage3_directory(data_dir: Path) -> LeakageAuditReport:
                     "missing or empty reasoning text"
                 )
             tcalls = amsg.get("tool_calls") or []
-            if any((tc.get("function") or {}).get("name") == "submit_audit" for tc in tcalls):
-                c_str = str(content or "")
-                if "=" not in c_str or "Worked Concentration" not in c_str:
-                    report.errors.append(
-                        f"SFT row {idx} ({row.get('scenario_id')}): submit_audit turn missing "
-                        "explicit worked arithmetic reasoning"
-                    )
+            for tc in tcalls:
+                fn = tc.get("function") or {}
+                if fn.get("name") == "submit_audit":
+                    c_str = str(content or "")
+                    if "=" not in c_str or "Worked Concentration" not in c_str:
+                        report.errors.append(
+                            f"SFT row {idx} ({row.get('scenario_id')}): submit_audit turn missing "
+                            "explicit worked arithmetic reasoning"
+                        )
+                    raw_sub = fn.get("arguments", "{}")
+                    sub_args = json.loads(raw_sub) if isinstance(raw_sub, str) else dict(raw_sub)
+                    if "audit" in sub_args or "scenario_id" in sub_args or "overall_verdict" not in sub_args:
+                        report.errors.append(
+                            f"SFT row {idx} ({row.get('scenario_id')}): submit_audit arguments must be "
+                            f"flattened top-level fields without 'audit' or 'scenario_id' (got keys={sorted(sub_args)})"
+                        )
 
     # 2. Audit RL train & val rows
     for label, rows, lo, hi, target_set in (

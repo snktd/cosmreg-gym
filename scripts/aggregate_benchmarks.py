@@ -528,6 +528,9 @@ def build_summary(
         if use_v02:
             entry["regulation_mode"] = run.get("regulation_mode", "raw_statute")
             entry["max_schema_retries"] = int(run.get("max_schema_retries", 0))
+            if "git_commit" in run:
+                entry["git_commit"] = run.get("git_commit")
+                entry["git_dirty"] = run.get("git_dirty")
         entry["metrics"] = metrics_dict
         entry["scenarios"] = scenarios_out
         models_entries.append(entry)
@@ -549,12 +552,14 @@ def build_summary(
 
     if use_v02:
         sample_model = models_entries[0]
+        is_v023 = any("git_commit" in m for m in models_entries)
         is_v022 = any(
             "total_output_truncated_turns" in m["metrics"] for m in models_entries
         )
+        rel_version = "0.2.3" if is_v023 else ("0.2.2" if is_v022 else "0.2.0")
         return {
             "benchmark": "CosmReg-Gym",
-            "release_version": "0.2.2" if is_v022 else "0.2.0",
+            "release_version": rel_version,
             "suite": suite_name,
             "regulation_mode": sample_model.get("regulation_mode", "raw_statute"),
             "max_schema_retries": sample_model.get("max_schema_retries", 1),
@@ -571,7 +576,7 @@ def build_summary(
                 "max_turns": sample_model["max_turns"],
                 "max_tool_calls": sample_model["max_tool_calls"],
             },
-            "snapshot_date": max(timestamps).strftime("%B %Y") if is_v022 else SNAPSHOT_DATE,
+            "snapshot_date": max(timestamps).strftime("%B %Y") if (is_v022 or is_v023) else SNAPSHOT_DATE,
             "generated_utc": latest_ts,
             "models": models_entries,
         }
@@ -634,7 +639,7 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
         total_ep = summary["suite_composition"]["total_episodes"]
         reg_mode = summary.get("regulation_mode", "raw_statute")
         retries = summary.get("max_schema_retries", 1)
-        ver_label = f"v{rel_ver}" if rel_ver in ("0.2.1", "0.2.2") else "v0.2.0"
+        ver_label = f"v{rel_ver}" if rel_ver in ("0.2.1", "0.2.2", "0.2.3") else "v0.2.0"
         title = (
             f"# CosmReg-Gym v0.2.0 — Superseded Historical Leaderboard ({summary['snapshot_date']})"
             if rel_ver == "0.2.0"
@@ -646,6 +651,14 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
                 [
                     "> [!WARNING]",
                     "> **Superseded (`v0.2.0` Historical / Invalidated Answer Key):** Retained untouched for git reproducibility only. External auditing found that **25/30** frozen `v0.2.0` EU labels printed species-only botanical names without mandated Reg (EU) 2023/1545 Annex III Column (i) grouping names (under strict Column (i) grading, frozen `v0.2.0` scores drop to `gpt-6.2-sol` **7/30**, `gemini-4-hydrogen` **5/30**, and `oracle_tool_agent` **5/30**), and the `v0.2.0` generator had a raw-BOM threshold shortcut. Both defects—plus the `v0.2.1` COA assay range shortcut—are eliminated in **`v0.2.2`**.",
+                    "",
+                ]
+            )
+        elif rel_ver == "0.2.3":
+            lines.extend(
+                [
+                    "> [!NOTE]",
+                    "> **Provenance & Scope (`v0.2.3` Flattened-Schema Ablation):** Evaluated on the exact committed `v0.2.3` code immediately prior to committing (zero code edits afterward; immutable raw trajectory JSONs preserve `git_commit=d4bf838, git_dirty=True` unmodified). `gpt-6.2-sol (medium)` and `gemini-4-hydrogen (medium)` were not re-run since both already scored `100.0%` Audit Pass \\| Valid JSON on [`v0.2.2`](../v0.2.2/leaderboard.md). See [`paired_v022_vs_v023.md`](paired_v022_vs_v023.md) for the paired `claude-haiku-5-5` statistical comparison (`+26.67 pp`, exact two-sided McNemar `p = 0.0386`, Wilson 95% CIs).",
                     "",
                 ]
             )

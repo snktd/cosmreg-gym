@@ -270,8 +270,10 @@ def build_gate2_system_prompt(*, enable_text_search: bool = False) -> str:
         "   across cosmetics in that jurisdiction; use 'prohibited_product_type' when permitted in\n"
         "   other product/age categories under a restricted annex.\n"
         "7. Populate `resolved_concentrations_pct` for every target listed in 'Targets to Resolve'.\n"
-        "8. When finished, call `submit_audit` with a strictly valid ComplianceAuditOutput object\n"
-        "   (no extra keys).\n"
+        "8. When finished, call `submit_audit` with flat top-level JSON arguments "
+        "(`overall_verdict`, `market_verdicts`, `violations`, `claim_audits`, "
+        "`resolved_concentrations_pct`, `missing_blocking_documents`) — do NOT wrap them in an "
+        "outer `audit` key or pass JSON-encoded strings (`scenario_id` is populated automatically).\n"
     )
 
 

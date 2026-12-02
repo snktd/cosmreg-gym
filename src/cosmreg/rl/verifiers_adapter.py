@@ -360,12 +360,29 @@ def build_verifiers_env(
         )
 
     def submit_audit(
-        audit: dict[str, Any],
+        overall_verdict: str,
+        market_verdicts: dict[str, str],
+        violations: list[dict[str, Any]] | None = None,
+        claim_audits: list[dict[str, Any]] | None = None,
+        resolved_concentrations_pct: dict[str, float] | None = None,
+        missing_blocking_documents: list[dict[str, Any]] | None = None,
         _rollout_state: EpisodeRolloutState | None = None,
     ) -> str:
-        """Submit the final structured ComplianceAuditOutput JSON to terminate and grade the audit."""
+        """Submit the final structured compliance audit as flat top-level arguments (scenario_id is injected automatically)."""
         assert _rollout_state is not None
-        return json.dumps(taskset.call_tool(_rollout_state, "submit_audit", {"audit": audit}))
+        args: dict[str, Any] = {
+            "overall_verdict": overall_verdict,
+            "market_verdicts": market_verdicts,
+            "violations": violations if violations is not None else [],
+            "claim_audits": claim_audits if claim_audits is not None else [],
+            "resolved_concentrations_pct": (
+                resolved_concentrations_pct if resolved_concentrations_pct is not None else {}
+            ),
+            "missing_blocking_documents": (
+                missing_blocking_documents if missing_blocking_documents is not None else []
+            ),
+        }
+        return json.dumps(taskset.call_tool(_rollout_state, "submit_audit", args))
 
     class CosmRegStatefulToolEnv(vf.StatefulToolEnv):  # type: ignore[misc]
         def __init__(self) -> None:

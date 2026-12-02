@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import subprocess
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -46,6 +47,36 @@ from cosmreg.schemas import (
     Scenario,
     Verdict,
 )
+
+
+def get_git_metadata(cwd: Path | None = None) -> tuple[str | None, bool | None]:
+    """Return ``(short_commit_hash, is_dirty)`` for the current git checkout, or ``(None, None)``."""
+    repo_dir = cwd or Path(__file__).resolve().parents[2]
+    try:
+        rev = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        if rev.returncode != 0:
+            return None, None
+        commit = rev.stdout.strip() or None
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        dirty = bool(status.stdout.strip()) if status.returncode == 0 else None
+        return commit, dirty
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+
 
 GATE2_BASELINE_NAMES: tuple[str, ...] = (
     "oracle_tool_agent",
@@ -295,14 +326,14 @@ def _run_mock_agent(
                 ]
             )
         if not done:
-            # Turn 4: submit exact ground truth audit
+            # Turn 4: submit exact ground truth audit (flat top-level schema; scenario_id auto-filled)
             oracle_audit = _build_oracle_audit(scenario, env.rule_engine)
             _, _, done, _, step_info = env.step_tool_calls(
                 [
                     {
                         "id": "sub_1",
                         "name": "submit_audit",
-                        "arguments": {"audit": oracle_audit.model_dump(mode="json")},
+                        "arguments": oracle_audit.model_dump(mode="json", exclude={"scenario_id"}),
                     }
                 ]
             )
@@ -330,7 +361,7 @@ def _run_mock_agent(
                     {
                         "id": "sub_1",
                         "name": "submit_audit",
-                        "arguments": {"audit": audit.model_dump(mode="json")},
+                        "arguments": audit.model_dump(mode="json", exclude={"scenario_id"}),
                     }
                 ]
             )
@@ -378,7 +409,7 @@ def _run_mock_agent(
                 {
                     "id": "sub_1",
                     "name": "submit_audit",
-                    "arguments": {"audit": audit.model_dump(mode="json")},
+                    "arguments": audit.model_dump(mode="json", exclude={"scenario_id"}),
                 }
             ]
         )
@@ -1514,11 +1545,14 @@ def evaluate_gate2_model(
                 records.append(fut.result())
         records.sort(key=lambda r: r["scenario_id"])
 
+    git_commit, git_dirty = get_git_metadata()
     payload: dict[str, Any] = {
         "benchmark": "CosmReg-Gym",
         "gate": gate_label,
         "suite": eff_suite,
         "timestamp_utc": datetime.now(UTC).isoformat(),
+        "git_commit": git_commit,
+        "git_dirty": git_dirty,
         "provider": provider,
         "model": model,
         "reasoning_effort": reasoning_effort,
@@ -1537,6 +1571,8 @@ def evaluate_gate2_model(
             "max_schema_retries": max_schema_retries,
             "max_turns": eff_max_turns,
             "max_tool_calls": eff_max_calls,
+            "git_commit": git_commit,
+            "git_dirty": git_dirty,
         },
         "metrics": _compute_gate2_metrics(records),
         "scenarios": records,

@@ -53,7 +53,13 @@ def test_excess_turns_trims_reward_without_flipping_passed_flag() -> None:
 
     oracle = _build_oracle_audit(g2_m02, env.rule_engine)
     _, reward, done, trunc, info = env.step_tool_calls(
-        [{"id": "sub", "name": "submit_audit", "arguments": {"audit": oracle.model_dump(mode="json")}}]
+        [
+            {
+                "id": "sub",
+                "name": "submit_audit",
+                "arguments": oracle.model_dump(mode="json", exclude={"scenario_id"}),
+            }
+        ]
     )
     assert done is True
     assert trunc is False
@@ -80,7 +86,13 @@ def test_invalid_tool_calls_and_max_tool_calls_cap() -> None:
     )
     oracle = _build_oracle_audit(g2_m02, env.rule_engine)
     _, reward, done, trunc, info = env.step_tool_calls(
-        [{"id": "sub", "name": "submit_audit", "arguments": {"audit": oracle.model_dump(mode="json")}}]
+        [
+            {
+                "id": "sub",
+                "name": "submit_audit",
+                "arguments": oracle.model_dump(mode="json", exclude={"scenario_id"}),
+            }
+        ]
     )
     assert done is True and trunc is False
     ver = info["verification"]
