@@ -1,0 +1,163 @@
+{
+  "paired_episodes": 30,
+  "rollouts_per_example": {
+    "base": 1,
+    "candidate": 1
+  },
+  "base": {
+    "label": "claude-haiku-5-5 (v0.2.3)",
+    "git_commit": "d4bf838",
+    "rollouts_per_example": 1,
+    "pass_rate": 0.6,
+    "mean_reward": 0.7066,
+    "passed_count": 18,
+    "wilson_95_ci": [
+      0.4232,
+      0.7541
+    ]
+  },
+  "candidate": {
+    "label": "claude-haiku-5-5 (v0.2.4)",
+    "git_commit": "be94de9",
+    "rollouts_per_example": 1,
+    "pass_rate": 0.6333,
+    "mean_reward": 0.5677,
+    "passed_count": 19,
+    "wilson_95_ci": [
+      0.4551,
+      0.7813
+    ]
+  },
+  "accuracy_delta": {
+    "delta": 0.0333,
+    "delta_pp": 3.33,
+    "paired_bootstrap_95_ci": [
+      -0.2,
+      0.2333
+    ],
+    "paired_bootstrap_95_ci_pp": [
+      -20.0,
+      23.33
+    ],
+    "sign_flip_permutation_p": 1.0,
+    "mcnemar_exact_two_sided_p": 1.0
+  },
+  "reward_delta": {
+    "delta": -0.1389,
+    "paired_bootstrap_95_ci": [
+      -0.3787,
+      0.0851
+    ]
+  },
+  "bootstrap_samples": 10000,
+  "bootstrap_seed": 42,
+  "per_axis": {
+    "axis_1_heldout_ood": {
+      "label": "Axis 1 (Held-Out OOD Rule)",
+      "n": 30,
+      "base_pass_rate": 0.8667,
+      "candidate_pass_rate": 0.9667,
+      "delta_pp": 10.0,
+      "paired_bootstrap_95_ci_pp": [
+        -3.33,
+        26.67
+      ],
+      "sign_flip_permutation_p": 0.375,
+      "base_pass_count": 26,
+      "candidate_pass_count": 29,
+      "newly_passing": 4,
+      "newly_failing": 1,
+      "mcnemar_exact_two_sided_p": 0.375
+    },
+    "axis_2_eu_allergens": {
+      "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+      "n": 30,
+      "base_pass_rate": 0.7333,
+      "candidate_pass_rate": 0.6667,
+      "delta_pp": -6.67,
+      "paired_bootstrap_95_ci_pp": [
+        -23.33,
+        13.33
+      ],
+      "sign_flip_permutation_p": 0.726562,
+      "base_pass_count": 22,
+      "candidate_pass_count": 20,
+      "newly_passing": 3,
+      "newly_failing": 5,
+      "mcnemar_exact_two_sided_p": 0.726562
+    },
+    "axis_3_us_mocra_claims": {
+      "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+      "n": 30,
+      "base_pass_rate": 0.9667,
+      "candidate_pass_rate": 1.0,
+      "delta_pp": 3.33,
+      "paired_bootstrap_95_ci_pp": [
+        0.0,
+        10.0
+      ],
+      "sign_flip_permutation_p": 1.0,
+      "base_pass_count": 29,
+      "candidate_pass_count": 30,
+      "newly_passing": 1,
+      "newly_failing": 0,
+      "mcnemar_exact_two_sided_p": 1.0
+    }
+  },
+  "per_family": {
+    "ood_bp3_spray_label": {
+      "n": 8,
+      "base_pass_rate": 0.625,
+      "candidate_pass_rate": 0.625,
+      "delta_pass_rate": 0.0,
+      "sign_flip_permutation_p": 1.0,
+      "base_pass_count": 5,
+      "candidate_pass_count": 5,
+      "newly_passing": 1,
+      "newly_failing": 1,
+      "mcnemar_p_value": 1.0
+    },
+    "ood_kojic_acid_transition": {
+      "n": 7,
+      "base_pass_rate": 1.0,
+      "candidate_pass_rate": 0.7143,
+      "delta_pass_rate": -0.2857,
+      "sign_flip_permutation_p": 0.5,
+      "base_pass_count": 7,
+      "candidate_pass_count": 5,
+      "newly_passing": 0,
+      "newly_failing": 2,
+      "mcnemar_p_value": 0.5
+    },
+    "ood_m020_sunscreen_combo": {
+      "n": 7,
+      "base_pass_rate": 0.2857,
+      "candidate_pass_rate": 0.7143,
+      "delta_pass_rate": 0.4286,
+      "sign_flip_permutation_p": 0.25,
+      "base_pass_count": 2,
+      "candidate_pass_count": 5,
+      "newly_passing": 3,
+      "newly_failing": 0,
+      "mcnemar_p_value": 0.25
+    },
+    "ood_paraben_acid_eq": {
+      "n": 8,
+      "base_pass_rate": 0.5,
+      "candidate_pass_rate": 0.5,
+      "delta_pass_rate": 0.0,
+      "sign_flip_permutation_p": 1.0,
+      "base_pass_count": 4,
+      "candidate_pass_count": 4,
+      "newly_passing": 2,
+      "newly_failing": 2,
+      "mcnemar_p_value": 1.0
+    }
+  },
+  "paired_contingency": {
+    "both_pass": 13,
+    "newly_passing": 6,
+    "newly_failing": 5,
+    "both_fail": 6
+  }
+}

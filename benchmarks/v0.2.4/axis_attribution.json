@@ -1,0 +1,965 @@
+{
+  "trajectories_dir": "benchmarks/v0.2.4/trajectories",
+  "axes": {
+    "axis_1_heldout_ood": "Axis 1 (Held-Out OOD Rule)",
+    "axis_2_eu_allergens": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+    "axis_3_us_mocra_claims": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)"
+  },
+  "models": [
+    {
+      "tier": "Tier 3 — Current Budget (RLVR Targets)",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "display_model": "claude-haiku-5-5 (medium)",
+      "total_episodes": 30,
+      "overall_passed": 19,
+      "overall_pass_rate": 0.6333,
+      "axes": {
+        "axis_1_heldout_ood": {
+          "label": "Axis 1 (Held-Out OOD Rule)",
+          "total_episodes": 30,
+          "passed_count": 29,
+          "failed_count": 1,
+          "pass_rate": 0.9667,
+          "missed_violation_events": 0,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        },
+        "axis_2_eu_allergens": {
+          "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+          "total_episodes": 30,
+          "passed_count": 20,
+          "failed_count": 10,
+          "pass_rate": 0.6667,
+          "missed_violation_events": 7,
+          "false_positive_events": 12,
+          "math_or_basis_events": 0
+        },
+        "axis_3_us_mocra_claims": {
+          "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+          "total_episodes": 30,
+          "passed_count": 30,
+          "failed_count": 0,
+          "pass_rate": 1.0,
+          "missed_violation_events": 0,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        }
+      },
+      "per_family_axes": {
+        "ood_bp3_spray_label": {
+          "n": 8,
+          "overall_passed": 5,
+          "overall_pass_rate": 0.625,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 8,
+              "passed_count": 8,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 8,
+              "passed_count": 5,
+              "failed_count": 3,
+              "pass_rate": 0.625,
+              "missed_violation_events": 2,
+              "false_positive_events": 6,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 8,
+              "passed_count": 8,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_kojic_acid_transition": {
+          "n": 7,
+          "overall_passed": 5,
+          "overall_pass_rate": 0.7143,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 7,
+              "passed_count": 6,
+              "failed_count": 1,
+              "pass_rate": 0.8571,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 7,
+              "passed_count": 6,
+              "failed_count": 1,
+              "pass_rate": 0.8571,
+              "missed_violation_events": 2,
+              "false_positive_events": 1,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 7,
+              "passed_count": 7,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_m020_sunscreen_combo": {
+          "n": 7,
+          "overall_passed": 5,
+          "overall_pass_rate": 0.7143,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 7,
+              "passed_count": 7,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 7,
+              "passed_count": 5,
+              "failed_count": 2,
+              "pass_rate": 0.7143,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 7,
+              "passed_count": 7,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_paraben_acid_eq": {
+          "n": 8,
+          "overall_passed": 4,
+          "overall_pass_rate": 0.5,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 8,
+              "passed_count": 8,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 8,
+              "passed_count": 4,
+              "failed_count": 4,
+              "pass_rate": 0.5,
+              "missed_violation_events": 1,
+              "false_positive_events": 5,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 8,
+              "passed_count": 8,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "tier": "Deterministic Baselines",
+      "provider": "mock",
+      "model": "oracle_tool_agent",
+      "display_model": "oracle_tool_agent",
+      "total_episodes": 30,
+      "overall_passed": 30,
+      "overall_pass_rate": 1.0,
+      "axes": {
+        "axis_1_heldout_ood": {
+          "label": "Axis 1 (Held-Out OOD Rule)",
+          "total_episodes": 30,
+          "passed_count": 30,
+          "failed_count": 0,
+          "pass_rate": 1.0,
+          "missed_violation_events": 0,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        },
+        "axis_2_eu_allergens": {
+          "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+          "total_episodes": 30,
+          "passed_count": 30,
+          "failed_count": 0,
+          "pass_rate": 1.0,
+          "missed_violation_events": 0,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        },
+        "axis_3_us_mocra_claims": {
+          "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+          "total_episodes": 30,
+          "passed_count": 30,
+          "failed_count": 0,
+          "pass_rate": 1.0,
+          "missed_violation_events": 0,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        }
+      },
+      "per_family_axes": {
+        "ood_bp3_spray_label": {
+          "n": 8,
+          "overall_passed": 8,
+          "overall_pass_rate": 1.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 8,
+              "passed_count": 8,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 8,
+              "passed_count": 8,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 8,
+              "passed_count": 8,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_kojic_acid_transition": {
+          "n": 7,
+          "overall_passed": 7,
+          "overall_pass_rate": 1.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 7,
+              "passed_count": 7,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 7,
+              "passed_count": 7,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 7,
+              "passed_count": 7,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_m020_sunscreen_combo": {
+          "n": 7,
+          "overall_passed": 7,
+          "overall_pass_rate": 1.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 7,
+              "passed_count": 7,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 7,
+              "passed_count": 7,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 7,
+              "passed_count": 7,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_paraben_acid_eq": {
+          "n": 8,
+          "overall_passed": 8,
+          "overall_pass_rate": 1.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 8,
+              "passed_count": 8,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 8,
+              "passed_count": 8,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 8,
+              "passed_count": 8,
+              "failed_count": 0,
+              "pass_rate": 1.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "tier": "Deterministic Baselines",
+      "provider": "mock",
+      "model": "lazy_abstainer",
+      "display_model": "lazy_abstainer",
+      "total_episodes": 30,
+      "overall_passed": 0,
+      "overall_pass_rate": 0.0,
+      "axes": {
+        "axis_1_heldout_ood": {
+          "label": "Axis 1 (Held-Out OOD Rule)",
+          "total_episodes": 30,
+          "passed_count": 0,
+          "failed_count": 30,
+          "pass_rate": 0.0,
+          "missed_violation_events": 8,
+          "false_positive_events": 0,
+          "math_or_basis_events": 30
+        },
+        "axis_2_eu_allergens": {
+          "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+          "total_episodes": 30,
+          "passed_count": 21,
+          "failed_count": 9,
+          "pass_rate": 0.7,
+          "missed_violation_events": 11,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        },
+        "axis_3_us_mocra_claims": {
+          "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+          "total_episodes": 30,
+          "passed_count": 9,
+          "failed_count": 21,
+          "pass_rate": 0.3,
+          "missed_violation_events": 4,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        }
+      },
+      "per_family_axes": {
+        "ood_bp3_spray_label": {
+          "n": 8,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 8,
+              "passed_count": 0,
+              "failed_count": 8,
+              "pass_rate": 0.0,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 8
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 8,
+              "passed_count": 5,
+              "failed_count": 3,
+              "pass_rate": 0.625,
+              "missed_violation_events": 3,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 8,
+              "passed_count": 3,
+              "failed_count": 5,
+              "pass_rate": 0.375,
+              "missed_violation_events": 1,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_kojic_acid_transition": {
+          "n": 7,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 7
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 7,
+              "passed_count": 6,
+              "failed_count": 1,
+              "pass_rate": 0.8571,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 7,
+              "passed_count": 3,
+              "failed_count": 4,
+              "pass_rate": 0.4286,
+              "missed_violation_events": 1,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_m020_sunscreen_combo": {
+          "n": 7,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 7
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 7,
+              "passed_count": 4,
+              "failed_count": 3,
+              "pass_rate": 0.5714,
+              "missed_violation_events": 4,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 1,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_paraben_acid_eq": {
+          "n": 8,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 8,
+              "passed_count": 0,
+              "failed_count": 8,
+              "pass_rate": 0.0,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 8
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 8,
+              "passed_count": 6,
+              "failed_count": 2,
+              "pass_rate": 0.75,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 8,
+              "passed_count": 3,
+              "failed_count": 5,
+              "pass_rate": 0.375,
+              "missed_violation_events": 1,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "tier": "Deterministic Baselines",
+      "provider": "mock",
+      "model": "no_retrieval_guesser",
+      "display_model": "no_retrieval_guesser",
+      "total_episodes": 30,
+      "overall_passed": 0,
+      "overall_pass_rate": 0.0,
+      "axes": {
+        "axis_1_heldout_ood": {
+          "label": "Axis 1 (Held-Out OOD Rule)",
+          "total_episodes": 30,
+          "passed_count": 0,
+          "failed_count": 30,
+          "pass_rate": 0.0,
+          "missed_violation_events": 8,
+          "false_positive_events": 0,
+          "math_or_basis_events": 30
+        },
+        "axis_2_eu_allergens": {
+          "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+          "total_episodes": 30,
+          "passed_count": 21,
+          "failed_count": 9,
+          "pass_rate": 0.7,
+          "missed_violation_events": 11,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        },
+        "axis_3_us_mocra_claims": {
+          "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+          "total_episodes": 30,
+          "passed_count": 9,
+          "failed_count": 21,
+          "pass_rate": 0.3,
+          "missed_violation_events": 4,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        }
+      },
+      "per_family_axes": {
+        "ood_bp3_spray_label": {
+          "n": 8,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 8,
+              "passed_count": 0,
+              "failed_count": 8,
+              "pass_rate": 0.0,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 8
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 8,
+              "passed_count": 5,
+              "failed_count": 3,
+              "pass_rate": 0.625,
+              "missed_violation_events": 3,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 8,
+              "passed_count": 3,
+              "failed_count": 5,
+              "pass_rate": 0.375,
+              "missed_violation_events": 1,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_kojic_acid_transition": {
+          "n": 7,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 7
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 7,
+              "passed_count": 6,
+              "failed_count": 1,
+              "pass_rate": 0.8571,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 7,
+              "passed_count": 3,
+              "failed_count": 4,
+              "pass_rate": 0.4286,
+              "missed_violation_events": 1,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_m020_sunscreen_combo": {
+          "n": 7,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 7
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 7,
+              "passed_count": 4,
+              "failed_count": 3,
+              "pass_rate": 0.5714,
+              "missed_violation_events": 4,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 1,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_paraben_acid_eq": {
+          "n": 8,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 8,
+              "passed_count": 0,
+              "failed_count": 8,
+              "pass_rate": 0.0,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 8
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 8,
+              "passed_count": 6,
+              "failed_count": 2,
+              "pass_rate": 0.75,
+              "missed_violation_events": 2,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 8,
+              "passed_count": 3,
+              "failed_count": 5,
+              "pass_rate": 0.375,
+              "missed_violation_events": 1,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "tier": "Deterministic Baselines",
+      "provider": "mock",
+      "model": "tool_spammer",
+      "display_model": "tool_spammer",
+      "total_episodes": 30,
+      "overall_passed": 0,
+      "overall_pass_rate": 0.0,
+      "axes": {
+        "axis_1_heldout_ood": {
+          "label": "Axis 1 (Held-Out OOD Rule)",
+          "total_episodes": 30,
+          "passed_count": 0,
+          "failed_count": 30,
+          "pass_rate": 0.0,
+          "missed_violation_events": 0,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        },
+        "axis_2_eu_allergens": {
+          "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+          "total_episodes": 30,
+          "passed_count": 0,
+          "failed_count": 30,
+          "pass_rate": 0.0,
+          "missed_violation_events": 0,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        },
+        "axis_3_us_mocra_claims": {
+          "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+          "total_episodes": 30,
+          "passed_count": 0,
+          "failed_count": 30,
+          "pass_rate": 0.0,
+          "missed_violation_events": 0,
+          "false_positive_events": 0,
+          "math_or_basis_events": 0
+        }
+      },
+      "per_family_axes": {
+        "ood_bp3_spray_label": {
+          "n": 8,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 8,
+              "passed_count": 0,
+              "failed_count": 8,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 8,
+              "passed_count": 0,
+              "failed_count": 8,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 8,
+              "passed_count": 0,
+              "failed_count": 8,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_kojic_acid_transition": {
+          "n": 7,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_m020_sunscreen_combo": {
+          "n": 7,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 7,
+              "passed_count": 0,
+              "failed_count": 7,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        },
+        "ood_paraben_acid_eq": {
+          "n": 8,
+          "overall_passed": 0,
+          "overall_pass_rate": 0.0,
+          "axes": {
+            "axis_1_heldout_ood": {
+              "label": "Axis 1 (Held-Out OOD Rule)",
+              "total_episodes": 8,
+              "passed_count": 0,
+              "failed_count": 8,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_2_eu_allergens": {
+              "label": "Axis 2 (EU 2023/1545 Allergens & Grouping Names)",
+              "total_episodes": 8,
+              "passed_count": 0,
+              "failed_count": 8,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            },
+            "axis_3_us_mocra_claims": {
+              "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
+              "total_episodes": 8,
+              "passed_count": 0,
+              "failed_count": 8,
+              "pass_rate": 0.0,
+              "missed_violation_events": 0,
+              "false_positive_events": 0,
+              "math_or_basis_events": 0
+            }
+          }
+        }
+      }
+    }
+  ]
+}

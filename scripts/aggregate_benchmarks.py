@@ -553,11 +553,18 @@ def build_summary(
 
     if use_v02:
         sample_model = models_entries[0]
+        is_v024 = any(
+            "git_commit" in m and m.get("git_dirty") is False for m in models_entries
+        )
         is_v023 = any("git_commit" in m for m in models_entries)
         is_v022 = any(
             "total_output_truncated_turns" in m["metrics"] for m in models_entries
         )
-        rel_version = "0.2.3" if is_v023 else ("0.2.2" if is_v022 else "0.2.0")
+        rel_version = (
+            "0.2.4"
+            if is_v024
+            else ("0.2.3" if is_v023 else ("0.2.2" if is_v022 else "0.2.0"))
+        )
         return {
             "benchmark": "CosmReg-Gym",
             "release_version": rel_version,
@@ -577,7 +584,9 @@ def build_summary(
                 "max_turns": sample_model["max_turns"],
                 "max_tool_calls": sample_model["max_tool_calls"],
             },
-            "snapshot_date": max(timestamps).strftime("%B %Y") if (is_v022 or is_v023) else SNAPSHOT_DATE,
+            "snapshot_date": max(timestamps).strftime("%B %Y")
+            if (is_v022 or is_v023 or is_v024)
+            else SNAPSHOT_DATE,
             "generated_utc": latest_ts,
             "models": models_entries,
         }
@@ -640,7 +649,7 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
         total_ep = summary["suite_composition"]["total_episodes"]
         reg_mode = summary.get("regulation_mode", "raw_statute")
         retries = summary.get("max_schema_retries", 1)
-        ver_label = f"v{rel_ver}" if rel_ver in ("0.2.1", "0.2.2", "0.2.3") else "v0.2.0"
+        ver_label = f"v{rel_ver}" if rel_ver in ("0.2.1", "0.2.2", "0.2.3", "0.2.4") else "v0.2.0"
         title = (
             f"# CosmReg-Gym v0.2.0 — Superseded Historical Leaderboard ({summary['snapshot_date']})"
             if rel_ver == "0.2.0"
@@ -660,6 +669,14 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
                 [
                     "> [!NOTE]",
                     "> **Provenance & Scope (`v0.2.3` Flattened-Schema Ablation):** Evaluated on the exact committed `v0.2.3` code immediately prior to committing (zero code edits afterward; immutable raw trajectory JSONs preserve `git_commit=d4bf838, git_dirty=True` unmodified). `gpt-6.2-sol (medium)` and `gemini-4-hydrogen (medium)` were not re-run since both already scored `100.0%` Audit Pass \\| Valid JSON on [`v0.2.2`](../v0.2.2/leaderboard.md). See [`paired_v022_vs_v023.md`](paired_v022_vs_v023.md) for the paired `claude-haiku-5-5` statistical comparison (`+26.67 pp`, exact two-sided McNemar `p = 0.0386`, Wilson 95% CIs).",
+                    "",
+                ]
+            )
+        elif rel_ver == "0.2.4":
+            lines.extend(
+                [
+                    "> [!NOTE]",
+                    "> **Clean-Tree Verification (`v0.2.4`, `git_commit=be94de9`, `git_dirty=False`):** Evaluated on clean tagged commit `v0.2.4` (`be94de9`) with explicit reporting basis (`% w/w as ester`, `% w/w RE`, `% w/w acid eq`), unmistakable `PRODUCT_LEVEL` label-warning guidance, and `FailureTag.CONCENTRATION_BASIS_MISMATCH`. `claude-haiku-5-5 (medium)` recorded **0** basis errors, **0** math errors, **0** `PRODUCT_LEVEL` misses, and **0** schema errors (**96.7%** Axis 1 Held-Out OOD Rule, **100.0%** Axis 3 US MoCRA/Claims; 10/11 misses are Axis 2 EU 2023/1545 allergens). See [`axis_attribution.md`](axis_attribution.md) and [`paired_v023_vs_v024.md`](paired_v023_vs_v024.md).",
                     "",
                 ]
             )
@@ -811,6 +828,8 @@ def build_axis_report(trajectories_dir: Path) -> dict[str, Any]:
     models_out: list[dict[str, Any]] = []
     for path in traj_files:
         run = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(run, dict) or "provider" not in run or "scenarios" not in run:
+            continue
         provider = str(run["provider"])
         model = str(run["model"])
         effort = run.get("reasoning_effort")
@@ -860,8 +879,12 @@ def build_axis_report(trajectories_dir: Path) -> dict[str, Any]:
             m["display_model"],
         )
     )
+    try:
+        traj_label = trajectories_dir.resolve().relative_to(_REPO_ROOT.resolve()).as_posix()
+    except ValueError:
+        traj_label = trajectories_dir.as_posix()
     return {
-        "trajectories_dir": str(trajectories_dir),
+        "trajectories_dir": traj_label,
         "axes": {k: AXIS_LABELS[k] for k in AXIS_KEYS},
         "models": models_out,
     }
@@ -987,20 +1010,32 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional output path to save the 3-axis attribution report as JSON.",
     )
+    parser.add_argument(
+        "--axis-report-md",
+        type=Path,
+        default=None,
+        help="Optional output path to save the 3-axis attribution report as Markdown.",
+    )
     args = parser.parse_args(argv)
 
-    if args.axis_report or args.axis_report_json is not None:
+    if args.axis_report or args.axis_report_json is not None or args.axis_report_md is not None:
         axis_report = build_axis_report(args.trajectories_dir)
+        axis_md = render_axis_report_markdown(axis_report)
         if args.axis_report_json is not None:
             args.axis_report_json.parent.mkdir(parents=True, exist_ok=True)
             args.axis_report_json.write_text(
                 json.dumps(axis_report, indent=2, ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
+        if args.axis_report_md is not None:
+            args.axis_report_md.parent.mkdir(parents=True, exist_ok=True)
+            args.axis_report_md.write_text(axis_md, encoding="utf-8")
         if args.axis_report:
-            print(render_axis_report_markdown(axis_report), end="")
-            if args.export_from is None:
-                return 0
+            print(axis_md, end="")
+        if args.export_from is None and (
+            args.axis_report or args.axis_report_json is not None or args.axis_report_md is not None
+        ):
+            return 0
 
     if args.export_from is not None:
         if not args.allow_dirty:

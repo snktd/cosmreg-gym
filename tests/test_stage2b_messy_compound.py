@@ -523,5 +523,119 @@ def test_v024_basis_mismatch_explicit_prompt_and_ood_heldout_only() -> None:
         assert rec["verification"]["reward"] == 1.0
 
 
+def test_v024_benchmarks_reproduce_byte_for_byte(tmp_path) -> None:
+    """Assert aggregate_benchmarks.py and compare_checkpoints.py reproduce benchmarks/v0.2.4/ byte-for-byte."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    bench_v023 = repo_root / "benchmarks" / "v0.2.3"
+    bench_dir = repo_root / "benchmarks" / "v0.2.4"
+    traj_dir = bench_dir / "trajectories"
+    assert (bench_dir / "summary.json").is_file()
+    assert (bench_dir / "leaderboard.md").is_file()
+    assert (bench_dir / "axis_attribution.json").is_file()
+    assert (bench_dir / "axis_attribution.md").is_file()
+    assert (bench_dir / "paired_v023_vs_v024.json").is_file()
+    assert (bench_dir / "paired_v023_vs_v024.md").is_file()
+    assert len(list(traj_dir.glob("*.json"))) == 5
+
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "scripts" / "aggregate_benchmarks.py"),
+            "--trajectories-dir",
+            str(traj_dir),
+            "--out-dir",
+            str(tmp_path),
+            "--format-version",
+            "v0.2",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert res.returncode == 0
+    assert (tmp_path / "summary.json").read_bytes() == (bench_dir / "summary.json").read_bytes()
+    assert (tmp_path / "leaderboard.md").read_bytes() == (bench_dir / "leaderboard.md").read_bytes()
+
+    axis_res = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "scripts" / "aggregate_benchmarks.py"),
+            "--trajectories-dir",
+            str(traj_dir),
+            "--axis-report-json",
+            str(tmp_path / "axis_attribution.json"),
+            "--axis-report-md",
+            str(tmp_path / "axis_attribution.md"),
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert axis_res.returncode == 0
+    assert (tmp_path / "axis_attribution.json").read_bytes() == (
+        bench_dir / "axis_attribution.json"
+    ).read_bytes()
+    assert (tmp_path / "axis_attribution.md").read_bytes() == (
+        bench_dir / "axis_attribution.md"
+    ).read_bytes()
+
+    cmp_res = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "scripts" / "compare_checkpoints.py"),
+            "--base",
+            str(
+                bench_v023
+                / "trajectories"
+                / "gate3_ood_test_messy_compound_anthropic_claude-haiku-5-5_medium.json"
+            ),
+            "--candidate",
+            str(
+                traj_dir
+                / "gate3_ood_test_messy_compound_anthropic_claude-haiku-5-5_medium.json"
+            ),
+            "--base-label",
+            "claude-haiku-5-5 (v0.2.3)",
+            "--candidate-label",
+            "claude-haiku-5-5 (v0.2.4)",
+            "--out-md",
+            str(tmp_path / "paired_v023_vs_v024.md"),
+            "--out-json",
+            str(tmp_path / "paired_v023_vs_v024.json"),
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert cmp_res.returncode == 0
+    assert (tmp_path / "paired_v023_vs_v024.json").read_bytes() == (
+        bench_dir / "paired_v023_vs_v024.json"
+    ).read_bytes()
+    assert (tmp_path / "paired_v023_vs_v024.md").read_bytes() == (
+        bench_dir / "paired_v023_vs_v024.md"
+    ).read_bytes()
+
+    summary = json.loads((bench_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["release_version"] == "0.2.4"
+    live_models = [m for m in summary["models"] if m["provider"] != "mock"]
+    assert len(live_models) == 1
+    haiku = live_models[0]
+    assert haiku["metrics"]["valid_json_rate"] == 1.0
+    assert haiku["metrics"]["passed_count"] == 19
+    assert haiku["metrics"]["total_schema_retries"] == 0
+    assert haiku["metrics"]["total_output_truncated_turns"] == 0
+    assert haiku["git_commit"] == "be94de9"
+    assert haiku["git_dirty"] is False
+
+
+
 
 
