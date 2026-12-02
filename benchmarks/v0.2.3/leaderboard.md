@@ -10,7 +10,7 @@
 
 | Provider | Model | Overall Pass Rate | Valid-JSON Rate | Audit Pass Rate (Given Valid JSON) | Schema Retries | Compliance Failure Rate | Mean Reward | Mean Turns | Mean Calls | Invalid Tools | Text-Only Turns | Truncated Turns | Latency (s/case) | Total Tokens | Top Failure Tags |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| `anthropic` | `claude-haiku-5-5 (medium)` | **60.0%** (18/30) | 100.0% | 60.0% | 0 | 40.0% | **+0.707** | 9.7 | 38.6 | 0 | 0 | 0 | 68.0s | 8,280,386 | `market_verdict_mismatch` (6), `false_positive_flag` (5), `missed_allergen_disclosure` (5) |
+| `anthropic` | `claude-haiku-5-5 (medium)` | **60.0%** (18/30) | 100.0% | 60.0% | 0 | 40.0% | **+0.707** | 9.7 | 38.6 | 0 | 0 | 0 | 68.0s | 8,280,386 | `market_verdict_mismatch` (6), `missed_allergen_disclosure` (5), `allergen_rollup_math_error` (4) |
 
 ## Deterministic Baselines
 

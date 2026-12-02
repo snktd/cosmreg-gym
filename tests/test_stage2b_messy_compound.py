@@ -635,6 +635,188 @@ def test_v024_benchmarks_reproduce_byte_for_byte(tmp_path) -> None:
     assert haiku["git_commit"] == "be94de9"
     assert haiku["git_dirty"] is False
 
+    by_sid = {row["scenario_id"]: row["failure_tags"] for row in haiku["scenarios"]}
+    for sid in ("G3-OD-200001", "G3-OD-200004", "G3-OD-200005", "G3-OD-200012", "G3-OD-200024"):
+        assert "allergen_rollup_math_error" in by_sid[sid]
+        assert "false_positive_flag" not in by_sid[sid]
+    assert "target_format_error" in by_sid["G3-OD-200019"]
+
+    axis_data = json.loads((bench_dir / "axis_attribution.json").read_text(encoding="utf-8"))
+    haiku_axis = next(m for m in axis_data["models"] if m["provider"] == "anthropic")
+    assert haiku_axis["axes"]["axis_2_eu_allergens"]["math_or_basis_events"] == 5
+
+
+def test_diagnostic_allergen_rollup_and_target_format_tags() -> None:
+    """Verify ALLERGEN_ROLLUP_MATH_ERROR and TARGET_FORMAT_ERROR fire accurately without altering pass/fail or reward."""
+    from cosmreg.generator import CosmRegScenarioGenerator
+    from cosmreg.harness import _build_oracle_audit
+    from cosmreg.rules import RuleEngine
+    from cosmreg.schemas import (
+        DetectedViolation,
+        FailureTag,
+        FormulaEntry,
+        Jurisdiction,
+        ViolationCategory,
+    )
+    from cosmreg.verifier import DeterministicVerifier
+
+    engine = RuleEngine()
+    verifier = DeterministicVerifier(engine)
+    gen = CosmRegScenarioGenerator(rule_engine=engine)
+
+    # 1. Leave-on below-threshold allergen FP (G3-OD-200004: BENZYL SALICYLATE <= 0.001%)
+    sc_leave = gen.generate(200004, difficulty="messy_compound", split="ood_test")
+    gt_leave = engine.evaluate(sc_leave.resolved_state)
+    assert 0 < gt_leave.resolved_concentrations_pct["BENZYL SALICYLATE"] <= 0.001
+
+    oracle_leave = _build_oracle_audit(sc_leave, engine)
+    below_thresh_audit = oracle_leave.model_copy(deep=True)
+    below_thresh_audit.violations.append(
+        DetectedViolation(
+            rule_id="EU_ANNEX_III_ALLERGEN_DISCLOSURE",
+            jurisdiction=Jurisdiction.EU,
+            category=ViolationCategory.ALLERGEN_DISCLOSURE_MISSING,
+            substance_or_target="BENZYL SALICYLATE",
+            calculated_value=0.0012,
+            reported_unit="percent_w_w",
+            statutory_limit=0.001,
+            justification="Over-estimated below-threshold allergen.",
+        )
+    )
+    res_below = verifier.verify(sc_leave, below_thresh_audit, ground_truth=gt_leave)
+    assert res_below.passed is False
+    assert FailureTag.ALLERGEN_ROLLUP_MATH_ERROR in res_below.failure_tags
+    assert FailureTag.FALSE_POSITIVE_FLAG not in res_below.failure_tags
+    assert "EU_ANNEX_III_ALLERGEN_DISCLOSURE:EU:BENZYL SALICYLATE" in res_below.false_positive_violations
+
+    # Compare against an absent allergen FP: reward & pass/fail must be 100% identical
+    absent_audit = oracle_leave.model_copy(deep=True)
+    absent_audit.violations.append(
+        DetectedViolation(
+            rule_id="EU_ANNEX_III_ALLERGEN_DISCLOSURE",
+            jurisdiction=Jurisdiction.EU,
+            category=ViolationCategory.ALLERGEN_DISCLOSURE_MISSING,
+            substance_or_target="ANISE ALCOHOL",
+            calculated_value=0.002,
+            reported_unit="percent_w_w",
+            statutory_limit=0.001,
+            justification="Absent allergen false positive.",
+        )
+    )
+    res_absent = verifier.verify(sc_leave, absent_audit, ground_truth=gt_leave)
+    assert res_absent.passed is False
+    assert FailureTag.FALSE_POSITIVE_FLAG in res_absent.failure_tags
+    assert FailureTag.ALLERGEN_ROLLUP_MATH_ERROR not in res_absent.failure_tags
+    assert res_below.reward == res_absent.reward
+    assert res_below.sub_scores == res_absent.sub_scores
+
+    # 2. Rinse-off below-threshold allergen FP (0.005% <= 0.01% rinse-off cutoff)
+    sc_rinse = sc_leave.model_copy(deep=True)
+    sc_rinse.resolved_state.product_category = "rinse_off_cleanser"
+    sc_rinse.resolved_state.formula.append(
+        FormulaEntry(inci="ANISE ALCOHOL", value=0.005, unit="% w/w")
+    )
+    gt_rinse = engine.evaluate(sc_rinse.resolved_state)
+    assert gt_rinse.resolved_concentrations_pct["ANISE ALCOHOL"] == 0.005
+    oracle_rinse = _build_oracle_audit(sc_rinse, engine)
+    rinse_fp_audit = oracle_rinse.model_copy(deep=True)
+    rinse_fp_audit.violations.append(
+        DetectedViolation(
+            rule_id="EU_ANNEX_III_ALLERGEN_DISCLOSURE",
+            jurisdiction=Jurisdiction.EU,
+            category=ViolationCategory.ALLERGEN_DISCLOSURE_MISSING,
+            substance_or_target="ANISE ALCOHOL",
+            calculated_value=0.012,
+            reported_unit="percent_w_w",
+            statutory_limit=0.01,
+            justification="Over-estimated rinse-off allergen.",
+        )
+    )
+    res_rinse = verifier.verify(sc_rinse, rinse_fp_audit, ground_truth=gt_rinse)
+    assert res_rinse.passed is False
+    assert FailureTag.ALLERGEN_ROLLUP_MATH_ERROR in res_rinse.failure_tags
+    assert FailureTag.FALSE_POSITIVE_FLAG not in res_rinse.failure_tags
+
+    # 3. TARGET_FORMAT_ERROR on G3-OD-200019 ("COUMARIN + EUGENOL" joined with '+')
+    sc_join = gen.generate(200019, difficulty="messy_compound", split="ood_test")
+    gt_join = engine.evaluate(sc_join.resolved_state)
+    gt_allergens = {
+        v.canonical_target
+        for v in gt_join.violations
+        if v.rule_id == "EU_ANNEX_III_ALLERGEN_DISCLOSURE"
+    }
+    assert {"COUMARIN", "EUGENOL"}.issubset(gt_allergens)
+
+    oracle_join = _build_oracle_audit(sc_join, engine)
+    joined_audit = oracle_join.model_copy(deep=True)
+    joined_audit.violations = [
+        v
+        for v in joined_audit.violations
+        if not (
+            v.rule_id == "EU_ANNEX_III_ALLERGEN_DISCLOSURE"
+            and v.substance_or_target.upper() in {"COUMARIN", "EUGENOL"}
+        )
+    ]
+    joined_audit.violations.append(
+        DetectedViolation(
+            rule_id="EU_ANNEX_III_ALLERGEN_DISCLOSURE",
+            jurisdiction=Jurisdiction.EU,
+            category=ViolationCategory.ALLERGEN_DISCLOSURE_MISSING,
+            substance_or_target="COUMARIN + EUGENOL",
+            calculated_value=0.003,
+            reported_unit="percent_w_w",
+            statutory_limit=0.001,
+            justification="Combined two violating allergens into one item.",
+        )
+    )
+    res_joined = verifier.verify(sc_join, joined_audit, ground_truth=gt_join)
+    assert res_joined.passed is False
+    assert FailureTag.TARGET_FORMAT_ERROR in res_joined.failure_tags
+    assert FailureTag.MISSED_ALLERGEN_DISCLOSURE in res_joined.failure_tags
+
+    # Strict pass/fail and reward parity vs. equivalent non-joined unmatched FP
+    non_joined_audit = oracle_join.model_copy(deep=True)
+    non_joined_audit.violations = [
+        v
+        for v in non_joined_audit.violations
+        if not (
+            v.rule_id == "EU_ANNEX_III_ALLERGEN_DISCLOSURE"
+            and v.substance_or_target.upper() in {"COUMARIN", "EUGENOL"}
+        )
+    ]
+    non_joined_audit.violations.append(
+        DetectedViolation(
+            rule_id="EU_ANNEX_III_ALLERGEN_DISCLOSURE",
+            jurisdiction=Jurisdiction.EU,
+            category=ViolationCategory.ALLERGEN_DISCLOSURE_MISSING,
+            substance_or_target="ANISE ALCOHOL",
+            calculated_value=0.003,
+            reported_unit="percent_w_w",
+            statutory_limit=0.001,
+            justification="Unmatched non-joined allergen FP.",
+        )
+    )
+    res_non_joined = verifier.verify(sc_join, non_joined_audit, ground_truth=gt_join)
+    assert FailureTag.TARGET_FORMAT_ERROR not in res_non_joined.failure_tags
+    assert res_joined.reward == res_non_joined.reward
+    assert res_joined.sub_scores == res_non_joined.sub_scores
+
+    # 4. Legitimate combo rules (US_FDA_M020_COMBO / EU_ANNEX_V_12A) never emit TARGET_FORMAT_ERROR
+    sc_combo = gen.generate(200000, difficulty="messy_compound", split="ood_test")
+    oracle_combo = _build_oracle_audit(sc_combo, engine)
+    combo_fp_audit = oracle_combo.model_copy(deep=True)
+    combo_fp_audit.violations.append(
+        DetectedViolation(
+            rule_id="US_FDA_M020_COMBO",
+            jurisdiction=Jurisdiction.US,
+            category=ViolationCategory.DISALLOWED_ACTIVE_COMBINATION,
+            substance_or_target="AVOBENZONE + ZINC OXIDE",
+            justification="False positive on combination rule.",
+        )
+    )
+    res_combo = verifier.verify(sc_combo, combo_fp_audit)
+    assert FailureTag.TARGET_FORMAT_ERROR not in res_combo.failure_tags
+
 
 
 

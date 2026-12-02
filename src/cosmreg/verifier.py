@@ -385,7 +385,8 @@ class DeterministicVerifier:
                     f"precision and citation credit revoked."
                 )
 
-        # 3. False positives & secondary diagnostic match for CITATION_RULE_MISMATCH
+        # 3. False positives & secondary diagnostic match for ALLERGEN_ROLLUP_MATH_ERROR,
+        #    TARGET_FORMAT_ERROR, and CITATION_RULE_MISMATCH
         fp_labels: list[str] = []
         missed_by_jurisdiction_target: dict[tuple[Jurisdiction, str], list[GroundTruthViolation]] = {}
         for mg in missed_gt:
@@ -399,7 +400,51 @@ class DeterministicVerifier:
             rule_id, jur, target = key
             fp_label = f"{rule_id}:{jur.value}:{target}"
             fp_labels.append(fp_label)
+            rule = self.rule_engine.store.get(rule_id)
+
+            # Diagnostic: below-threshold allergen roll-up math error replaces plain false_positive_flag
+            if rule is not None and rule.rule_type == "allergen_disclosure":
+                is_rinse_off = scenario.resolved_state.product_category.startswith("rinse_off_")
+                threshold = (
+                    rule.rinse_off_threshold_pct if is_rinse_off else rule.leave_on_threshold_pct
+                )
+                allergen_targets = {canonicalize_target(t) for t in rule.target_inci}
+                true_pct = gt.resolved_concentrations_pct.get(target)
+                if (
+                    threshold is not None
+                    and (not allergen_targets or target in allergen_targets)
+                    and true_pct is not None
+                    and true_pct > 0
+                    and to_decimal(true_pct) <= to_decimal(threshold)
+                ):
+                    add_tag(FailureTag.ALLERGEN_ROLLUP_MATH_ERROR)
+                    diagnostics.append(
+                        f"Allergen roll-up math error on {fp_label}: true cumulative "
+                        f"concentration {true_pct}% w/w is at or below the {threshold}% "
+                        f"statutory disclosure threshold."
+                    )
+                    continue
+
             add_tag(FailureTag.FALSE_POSITIVE_FLAG)
+
+            # Diagnostic: per-substance rule joining 2+ valid violating substances with '+'
+            is_target_format_error = False
+            if (
+                rule is not None
+                and rule.rule_type not in ("otc_disallowed_combination", "paraben_acid_eq_sum")
+                and "+" in target
+            ):
+                parts = [canonicalize_target(p) for p in target.split("+") if p.strip()]
+                valid_gt_hits = [p for p in parts if (rule_id, jur, p) in gt_by_key]
+                if len(parts) >= 2 and len(valid_gt_hits) >= 2:
+                    is_target_format_error = True
+                    add_tag(FailureTag.TARGET_FORMAT_ERROR)
+                    diagnostics.append(
+                        f"Target format error on {fp_label}: joined multiple violating "
+                        f"substances {valid_gt_hits} with '+' on per-substance rule {rule_id}; "
+                        f"emit one violation item per substance."
+                    )
+
             # Secondary diagnostic check: right (jurisdiction, target), wrong rule_id
             if (jur, target) in missed_by_jurisdiction_target:
                 expected_ids = [m.rule_id for m in missed_by_jurisdiction_target[(jur, target)]]
@@ -411,7 +456,7 @@ class DeterministicVerifier:
             elif rule_id not in self.rule_engine.store.rule_ids:
                 add_tag(FailureTag.CITATION_RULE_MISMATCH)
                 diagnostics.append(f"Unknown/hallucinated rule_id cited: {rule_id}")
-            else:
+            elif not is_target_format_error:
                 diagnostics.append(f"False-positive violation flagged: {fp_label}")
 
         fp_count = len(fp_labels)

@@ -69,15 +69,15 @@
             "count": 6
           },
           {
-            "tag": "false_positive_flag",
-            "count": 5
-          },
-          {
             "tag": "missed_allergen_disclosure",
             "count": 5
           },
           {
-            "tag": "blend_rollup_math_error",
+            "tag": "allergen_rollup_math_error",
+            "count": 4
+          },
+          {
+            "tag": "concentration_basis_mismatch",
             "count": 3
           }
         ]
@@ -196,7 +196,7 @@
           "tool_calls": 36,
           "latency_ms": 95001.3,
           "failure_tags": [
-            "false_positive_flag",
+            "allergen_rollup_math_error",
             "market_verdict_mismatch"
           ],
           "valid_json": true,
@@ -231,7 +231,7 @@
           "tool_calls": 33,
           "latency_ms": 52098.9,
           "failure_tags": [
-            "blend_rollup_math_error"
+            "concentration_basis_mismatch"
           ],
           "valid_json": true,
           "schema_retries": 0
@@ -384,7 +384,7 @@
           "latency_ms": 84147.4,
           "failure_tags": [
             "missed_allergen_disclosure",
-            "false_positive_flag",
+            "allergen_rollup_math_error",
             "lazy_abstention_evidence_exists",
             "false_missing_document_claim",
             "wrong_reason_non_compliant",
@@ -441,7 +441,7 @@
           "tool_calls": 43,
           "latency_ms": 62343.0,
           "failure_tags": [
-            "blend_rollup_math_error"
+            "concentration_basis_mismatch"
           ],
           "valid_json": true,
           "schema_retries": 0
@@ -475,7 +475,7 @@
           "tool_calls": 40,
           "latency_ms": 62897.9,
           "failure_tags": [
-            "false_positive_flag",
+            "allergen_rollup_math_error",
             "market_verdict_mismatch"
           ],
           "valid_json": true,
@@ -510,7 +510,7 @@
           "tool_calls": 46,
           "latency_ms": 59601.6,
           "failure_tags": [
-            "blend_rollup_math_error"
+            "concentration_basis_mismatch"
           ],
           "valid_json": true,
           "schema_retries": 0
@@ -544,7 +544,7 @@
           "tool_calls": 46,
           "latency_ms": 58830.2,
           "failure_tags": [
-            "false_positive_flag",
+            "allergen_rollup_math_error",
             "market_verdict_mismatch"
           ],
           "valid_json": true,

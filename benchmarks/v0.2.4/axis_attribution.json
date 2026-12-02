@@ -33,7 +33,7 @@
           "pass_rate": 0.6667,
           "missed_violation_events": 7,
           "false_positive_events": 12,
-          "math_or_basis_events": 0
+          "math_or_basis_events": 5
         },
         "axis_3_us_mocra_claims": {
           "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
@@ -70,7 +70,7 @@
               "pass_rate": 0.625,
               "missed_violation_events": 2,
               "false_positive_events": 6,
-              "math_or_basis_events": 0
+              "math_or_basis_events": 2
             },
             "axis_3_us_mocra_claims": {
               "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",
@@ -181,7 +181,7 @@
               "pass_rate": 0.5,
               "missed_violation_events": 1,
               "false_positive_events": 5,
-              "math_or_basis_events": 0
+              "math_or_basis_events": 3
             },
             "axis_3_us_mocra_claims": {
               "label": "Axis 3 (US MoCRA / Cosmetic-vs-Drug Claims)",

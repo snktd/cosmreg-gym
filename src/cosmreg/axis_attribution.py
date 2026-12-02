@@ -51,7 +51,12 @@ _AXIS_1_FAILURE_TAGS: frozenset[str] = frozenset(
     }
 )
 
-_AXIS_2_FAILURE_TAGS: frozenset[str] = frozenset({"missed_allergen_disclosure"})
+_AXIS_2_FAILURE_TAGS: frozenset[str] = frozenset(
+    {
+        "missed_allergen_disclosure",
+        "allergen_rollup_math_error",
+    }
+)
 _AXIS_3_FAILURE_TAGS: frozenset[str] = frozenset(
     {
         "cosmetic_vs_drug_claim_miss",
@@ -124,7 +129,9 @@ def attribute_episode_axes(row: dict[str, Any]) -> dict[str, dict[str, Any]]:
     for tag in sorted(tag_set & _AXIS_1_FAILURE_TAGS):
         failures_by_axis["axis_1_heldout_ood"].append(f"tag:{tag}")
     for tag in sorted(tag_set & _AXIS_2_FAILURE_TAGS):
-        if not any(f.startswith("missed:") for f in failures_by_axis["axis_2_eu_allergens"]):
+        if tag == "allergen_rollup_math_error" or not any(
+            f.startswith("missed:") for f in failures_by_axis["axis_2_eu_allergens"]
+        ):
             failures_by_axis["axis_2_eu_allergens"].append(f"tag:{tag}")
     for tag in sorted(tag_set & _AXIS_3_FAILURE_TAGS):
         if not any(f.startswith(("missed:", "fp:")) for f in failures_by_axis["axis_3_us_mocra_claims"]):

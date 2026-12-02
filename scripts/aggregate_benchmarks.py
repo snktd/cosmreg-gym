@@ -32,6 +32,7 @@ if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
 from cosmreg.axis_attribution import AXIS_KEYS, AXIS_LABELS, aggregate_axis_stats
+from cosmreg.generator import CosmRegScenarioGenerator
 from cosmreg.harness import get_git_metadata, load_v0_1_public_scenarios
 from cosmreg.rules.engine import RuleEngine
 from cosmreg.schemas import FailureTag, Scenario
@@ -317,6 +318,70 @@ def _parse_iso_utc(ts: str) -> datetime:
     return datetime.fromisoformat(ts).astimezone(UTC)
 
 
+def _rescore_gate3_rows_readonly(
+    run: dict[str, Any],
+    *,
+    verifier: DeterministicVerifier,
+    generator: CosmRegScenarioGenerator,
+    scenario_cache: dict[int, Scenario],
+) -> list[dict[str, Any]]:
+    """Re-apply current diagnostic failure tags in memory on v0.2.3+ messy_compound runs.
+
+    Leaves raw trajectory files completely untouched on disk and asserts strict parity
+    on ``passed`` and ``reward`` for every rescored episode.
+    """
+    rows = list(run.get("scenarios") or [])
+    if run.get("suite") != "gate3_ood_test_messy_compound" or "git_commit" not in run:
+        return rows
+
+    refreshed: list[dict[str, Any]] = []
+    for row in rows:
+        sid = str(row.get("scenario_id", ""))
+        submitted_audit = _extract_submitted_audit(row.get("tool_history") or [])
+        if not sid.startswith("G3-OD-") or submitted_audit is None:
+            refreshed.append(row)
+            continue
+
+        seed = int(sid.rsplit("-", 1)[-1])
+        scenario = scenario_cache.get(seed)
+        if scenario is None:
+            scenario = generator.generate(seed, difficulty="messy_compound", split="ood_test")
+            scenario_cache[seed] = scenario
+
+        old_v = row["verification"]
+        tm = row["trajectory_metrics"]
+        outcome = verifier.verify(scenario, submitted_audit)
+        traj_penalty = float(tm.get("trajectory_penalty", 0.0))
+        rescored_reward = round(max(-1.0, min(1.0, outcome.reward - traj_penalty)), 4)
+
+        if outcome.passed != bool(old_v["passed"]):
+            raise AssertionError(
+                f"Read-only rescore parity failure on {run.get('provider')}/{run.get('model')} {sid}: "
+                f"passed {old_v['passed']} -> {outcome.passed}"
+            )
+        if abs(rescored_reward - float(old_v["reward"])) > 1e-4:
+            raise AssertionError(
+                f"Read-only rescore parity failure on {run.get('provider')}/{run.get('model')} {sid}: "
+                f"reward {old_v['reward']} -> {rescored_reward}"
+            )
+
+        rescored_tags = [t.value for t in outcome.failure_tags]
+        if (
+            int(tm.get("invalid_tool_calls", 0)) > 0
+            and FailureTag.MALFORMED_TOOL_CALL.value not in rescored_tags
+        ):
+            rescored_tags.append(FailureTag.MALFORMED_TOOL_CALL.value)
+
+        row_copy = dict(row)
+        ver_copy = dict(old_v)
+        ver_copy["failure_tags"] = rescored_tags
+        ver_copy["diagnostics"] = list(outcome.diagnostics)
+        row_copy["verification"] = ver_copy
+        refreshed.append(row_copy)
+
+    return refreshed
+
+
 def build_summary(
     trajectories_dir: Path,
     *,
@@ -341,6 +406,15 @@ def build_summary(
         use_v02 = False
     else:
         raise ValueError(f"Unsupported format_version: {format_version!r}")
+
+    needs_gate3_rescore = any(
+        run.get("suite") == "gate3_ood_test_messy_compound" and "git_commit" in run
+        for _, run in loaded_runs
+    )
+    rescore_engine = RuleEngine() if needs_gate3_rescore else None
+    rescore_verifier = DeterministicVerifier(rescore_engine) if rescore_engine else None
+    rescore_generator = CosmRegScenarioGenerator(rule_engine=rescore_engine) if rescore_engine else None
+    scenario_cache: dict[int, Scenario] = {}
 
     schema_tag = FailureTag.SCHEMA_VALIDATION_ERROR.value
     models_entries: list[dict[str, Any]] = []
@@ -369,7 +443,18 @@ def build_summary(
         valid_json_count = 0
         compliance_failure_count = 0
 
-        for s in run["scenarios"]:
+        run_scenarios = (
+            _rescore_gate3_rows_readonly(
+                run,
+                verifier=rescore_verifier,
+                generator=rescore_generator,
+                scenario_cache=scenario_cache,
+            )
+            if (rescore_verifier is not None and rescore_generator is not None)
+            else run["scenarios"]
+        )
+
+        for s in run_scenarios:
             sid = str(s["scenario_id"])
             split = "curated_lot_qms" if sid.startswith("G25-") else "ood_20"
             v = s["verification"]
@@ -676,7 +761,7 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
             lines.extend(
                 [
                     "> [!NOTE]",
-                    "> **Clean-Tree Verification (`v0.2.4`, `git_commit=be94de9`, `git_dirty=False`):** Evaluated on clean tagged commit `v0.2.4` (`be94de9`) with explicit reporting basis (`% w/w as ester`, `% w/w RE`, `% w/w acid eq`), unmistakable `PRODUCT_LEVEL` label-warning guidance, and `FailureTag.CONCENTRATION_BASIS_MISMATCH`. `claude-haiku-5-5 (medium)` recorded **0** basis errors, **0** math errors, **0** `PRODUCT_LEVEL` misses, and **0** schema errors (**96.7%** Axis 1 Held-Out OOD Rule, **100.0%** Axis 3 US MoCRA/Claims; 10/11 misses are Axis 2 EU 2023/1545 allergens). See [`axis_attribution.md`](axis_attribution.md) and [`paired_v023_vs_v024.md`](paired_v023_vs_v024.md).",
+                    "> **Clean-Tree Verification (`v0.2.4`, `git_commit=be94de9`, `git_dirty=False`):** Evaluated on clean tagged commit `v0.2.4` (`be94de9`) with explicit reporting basis (`% w/w as ester`, `% w/w RE`, `% w/w acid eq`), unmistakable `PRODUCT_LEVEL` label-warning guidance, and `FailureTag.CONCENTRATION_BASIS_MISMATCH`. `claude-haiku-5-5 (medium)` mechanically eliminated all **4 convention errors** (**0** paraben basis mismatches, **0** `PRODUCT_LEVEL` misses, **0** schema errors). Single-run overall pass-rate movement vs. `v0.2.3` (`18/30 → 19/30`, `11/30` flips, exact McNemar `p = 1.0`) sits inside per-episode sampling noise; rescored diagnostic tags show remaining misses split between below-threshold allergen roll-up arithmetic (`allergen_rollup_math_error`: **5**) and EU 2023/1545 grouping-name/threshold rules (`missed_allergen_disclosure`: **6**, plus **1** `target_format_error` and **1** EU lazy abstention). See [`axis_attribution.md`](axis_attribution.md) and [`paired_v023_vs_v024.md`](paired_v023_vs_v024.md).",
                     "",
                 ]
             )
@@ -825,15 +910,39 @@ def build_axis_report(trajectories_dir: Path) -> dict[str, Any]:
     if not traj_files:
         raise FileNotFoundError(f"No trajectory JSON files found in {trajectories_dir}")
 
-    models_out: list[dict[str, Any]] = []
+    parsed_runs: list[dict[str, Any]] = []
     for path in traj_files:
         run = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(run, dict) or "provider" not in run or "scenarios" not in run:
             continue
+        parsed_runs.append(run)
+
+    needs_gate3_rescore = any(
+        run.get("suite") == "gate3_ood_test_messy_compound" and "git_commit" in run
+        for run in parsed_runs
+    )
+    rescore_engine = RuleEngine() if needs_gate3_rescore else None
+    rescore_verifier = DeterministicVerifier(rescore_engine) if rescore_engine else None
+    rescore_generator = (
+        CosmRegScenarioGenerator(rule_engine=rescore_engine) if rescore_engine else None
+    )
+    scenario_cache: dict[int, Scenario] = {}
+
+    models_out: list[dict[str, Any]] = []
+    for run in parsed_runs:
         provider = str(run["provider"])
         model = str(run["model"])
         effort = run.get("reasoning_effort")
-        scenarios = list(run.get("scenarios") or [])
+        scenarios = (
+            _rescore_gate3_rows_readonly(
+                run,
+                verifier=rescore_verifier,
+                generator=rescore_generator,
+                scenario_cache=scenario_cache,
+            )
+            if (rescore_verifier is not None and rescore_generator is not None)
+            else list(run.get("scenarios") or [])
+        )
         axes = aggregate_axis_stats(scenarios)
 
         by_family: dict[str, list[dict[str, Any]]] = {}

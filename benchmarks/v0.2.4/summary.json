@@ -69,12 +69,12 @@
             "count": 8
           },
           {
-            "tag": "false_positive_flag",
+            "tag": "missed_allergen_disclosure",
             "count": 6
           },
           {
-            "tag": "missed_allergen_disclosure",
-            "count": 6
+            "tag": "allergen_rollup_math_error",
+            "count": 5
           },
           {
             "tag": "false_missing_document_claim",
@@ -115,7 +115,7 @@
           "latency_ms": 99617.9,
           "failure_tags": [
             "missed_allergen_disclosure",
-            "false_positive_flag"
+            "allergen_rollup_math_error"
           ],
           "valid_json": true,
           "schema_retries": 0
@@ -165,7 +165,7 @@
           "tool_calls": 41,
           "latency_ms": 125777.6,
           "failure_tags": [
-            "false_positive_flag",
+            "allergen_rollup_math_error",
             "market_verdict_mismatch"
           ],
           "valid_json": true,
@@ -184,7 +184,7 @@
           "tool_calls": 45,
           "latency_ms": 62428.5,
           "failure_tags": [
-            "false_positive_flag",
+            "allergen_rollup_math_error",
             "market_verdict_mismatch"
           ],
           "valid_json": true,
@@ -302,7 +302,7 @@
           "tool_calls": 36,
           "latency_ms": 55033.9,
           "failure_tags": [
-            "false_positive_flag",
+            "allergen_rollup_math_error",
             "market_verdict_mismatch"
           ],
           "valid_json": true,
@@ -425,6 +425,7 @@
           "failure_tags": [
             "missed_allergen_disclosure",
             "false_positive_flag",
+            "target_format_error",
             "wrong_reason_non_compliant"
           ],
           "valid_json": true,
@@ -511,7 +512,7 @@
           "tool_calls": 37,
           "latency_ms": 65190.2,
           "failure_tags": [
-            "false_positive_flag",
+            "allergen_rollup_math_error",
             "market_verdict_mismatch"
           ],
           "valid_json": true,
