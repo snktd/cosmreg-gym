@@ -6,7 +6,10 @@ This directory holds reproducible Prime Intellect **Model Factory Hosted Trainin
 
 ## Budget & Model Policy
 
-- **Hard Total Budget Ceiling:** **\$75** (working target **\$40–\$65** across Phase 3.3 base eval, optional short SFT, 80–120 GRPO steps, and Phase 3.5 OOD checkpoint eval).
+- **Estimated 48k-Context GPU Budget (`seq_len = 49152`, `max_tokens = 8192`):**
+  - **`Qwen/Qwen3.5-9B` (Primary Budget-Dense Target):** **~\$110–\$190** for an 80–120-step 48k-context GRPO run on multi-GPU H100/H200 (including Phase 3.3 base eval and Phase 3.5 OOD checkpoint eval).
+  - **`Qwen/Qwen3.6-35B-A3B` (MoE Alternative):** **~\$180–\$320** for an equivalent 80–120-step 48k-context GRPO run.
+  - **Explicit Cost Controls to Stay Under \$100:** Cap at **50–70 GRPO steps**, keep **`G = 8`** (`rollouts_per_example = 8`), and run **Pure GRPO without SFT warm-start** whenever the Phase 3.3 base model achieves `Valid-JSON >= 70.0%` on `val`.
 - **Primary Budget-Dense Target:** `Qwen/Qwen3.5-9B` (`configs/stage3/rl_grpo_qwen3_5_9b.toml`, `configs/stage3/sft_warmstart_qwen3_5_9b.toml`).
 - **MoE Alternative:** `Qwen/Qwen3.6-35B-A3B` (`configs/stage3/rl_grpo_qwen3_6_35b_a3b.toml`).
 - **Context & Sampling Caps:** RL GRPO configs use `seq_len = 49152` (48k) and `[orchestrator.sampling] max_tokens = 8192` (SFT warm-start uses `data.seq_len = 32768`) so 20–45 call multi-turn investigations + thinking tokens are never truncated mid-episode.
@@ -30,7 +33,7 @@ This directory holds reproducible Prime Intellect **Model Factory Hosted Trainin
    - `rl_train_1000.jsonl`: **1,000** `train` rollout prompts (`250 small_rl` + `350 lot_indexed_hard` + `400 messy_compound`, seeds `0..999`).
    - `rl_val_60.jsonl`: **60** `val` prompts (`30 lot_indexed_hard` + `30 messy_compound`, seeds `100000..100059`).
    - `rl_val_30_messy.jsonl`: **30** `messy_compound` `val` prompts (`seeds 100000..100029`).
-   - `rl_ood_test_30.jsonl`: **30** frozen `v0.2.2` `messy_compound` `ood_test` prompts (`seeds 200000..200029`, matching `benchmarks/v0.2.2/`).
+   - `rl_ood_test_30.jsonl`: **30** frozen `v0.2.2` `messy_compound` `ood_test` prompts (`seeds 200000..200029`, matching `benchmarks/v0.2.2/` once populated by the pending matched 3-model live eval).
 
 2. Run the automated zero-leakage, causality & reasoned-SFT audit:
    ```bash
@@ -76,8 +79,8 @@ uv run python scripts/eval_stage3_checkpoint.py eval \
 
 | Base Model `Valid-JSON Rate` on `val` | Recommended Phase 3.4 Path | Rationale |
 |---|---|---|
-| **`>= 70.0%`** | **Pure GRPO (Preferred Default — skip SFT)** *(optional SFT+GRPO ablation only if budget remains)* | Base model already emits valid `submit_audit` JSON reliably; Pure GRPO isolates RLVR compliance gains without SFT distribution-narrowing risk and preserves the full \$75 budget for 80–100 GRPO steps. |
-| **`< 70.0%`** | **Short SFT Warm-Start (40 steps on 500 reasoned causal trajectories) → GRPO (80–100 steps)** | Prevents sparse/negative reward collapse from JSON schema errors during early GRPO rollouts while preserving explicit worked arithmetic. |
+| **`>= 70.0%`** | **Pure GRPO (Preferred Default — skip SFT)** *(optional SFT+GRPO ablation only if budget remains)* | Base model already emits valid `submit_audit` JSON reliably; Pure GRPO isolates RLVR compliance gains without SFT distribution-narrowing risk and saves SFT GPU cost (enabling 50–70 steps at `G=8` under \$100, or 80–120 steps at ~\$110–\$190). |
+| **`< 70.0%`** | **Short SFT Warm-Start (40 steps on 500 reasoned causal trajectories) → GRPO (50–100 steps)** | Prevents sparse/negative reward collapse from JSON schema errors during early GRPO rollouts while preserving explicit worked arithmetic. |
 
 `scripts/eval_stage3_checkpoint.py eval --split val` automatically evaluates this threshold and prints the branch decision.
 

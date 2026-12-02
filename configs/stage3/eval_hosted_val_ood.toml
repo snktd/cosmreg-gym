@@ -4,9 +4,10 @@
 # Usage (after `prime env push` in Phase 3.2; replace `<OWNER>`):
 #   prime eval run configs/stage3/eval_hosted_val_ood.toml --hosted --follow
 #
-# NOTE: For apples-to-apples comparison against `benchmarks/v0.2.2/` (with exact v0.2 split metrics
-# and failure-tag deltas), also run `scripts/eval_stage3_checkpoint.py eval` against the deployed
-# OpenAI-compatible checkpoint endpoint (`prime train deploy <RUN_ID> --step <STEP> --wait`).
+# NOTE: For apples-to-apples comparison against `benchmarks/v0.2.2/` (pending matched 3-model live
+# eval, with exact v0.2 split metrics and failure-tag deltas), also run
+# `scripts/eval_stage3_checkpoint.py eval` against the deployed OpenAI-compatible checkpoint
+# endpoint (`prime train deploy <RUN_ID> --step <STEP> --wait`).
 
 env_id = "<OWNER>/cosmreg-gym"
 model = "Qwen/Qwen3.5-9B"

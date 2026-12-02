@@ -914,9 +914,36 @@ def test_verbatim_statutes_and_m020_lettering_consistency() -> None:
         assert top["rule_id"] == rule.rule_id
         assert "editorial_notes" not in top
         assert "audit_notes" not in top
-        blob = json.dumps(top).lower()
+        statutory_only = {
+            k: v for k, v in top.items() if k != "benchmark_operational_threshold_non_statutory"
+        }
+        blob = json.dumps(statutory_only).lower()
         for phrase in forbidden_editorial:
             assert phrase not in blob, f"Editorial phrase {phrase!r} leaked in raw_statute for {rule.rule_id}"
+
+    # 1b. Verify EU_ANNEX_II_1339 separates verbatim statutory text from non-statutory 10 ppm cutoff
+    hq_rule = store.get("EU_ANNEX_II_1339")
+    assert hq_rule is not None
+    raw_hq_fields = (
+        hq_rule.raw_entry_number,
+        hq_rule.raw_chemical_identification,
+        hq_rule.raw_product_type_body_parts,
+        hq_rule.raw_max_concentration,
+        hq_rule.raw_conditions_and_warnings,
+        hq_rule.raw_effective_dates,
+    )
+    for field_text in raw_hq_fields:
+        assert "10 ppm" not in field_text.lower()
+    assert "unavoidable trace level" in hq_rule.raw_conditions_and_warnings
+    assert "10 ppm" in hq_rule.benchmark_threshold
+    hq_res, hq_err = tool.execute({"jurisdiction": "EU", "query": "EU_ANNEX_II_1339"})
+    assert not hq_err
+    hq_top = hq_res["matches"][0]
+    assert "10 ppm" not in hq_top["max_concentration_as_written"].lower()
+    assert "10 ppm" not in hq_top["conditions_and_warnings"].lower()
+    assert hq_top["benchmark_operational_threshold_non_statutory"].startswith(
+        "Benchmark Operational Threshold (non-statutory): 10 ppm in finished product"
+    )
 
     # 2. Verify verbatim EUR-Lex Reg (EU) 2023/1545 transition sentence
     alg_res, _ = tool.execute({"jurisdiction": "EU", "query": "EU_ANNEX_III_ALLERGEN_DISCLOSURE"})

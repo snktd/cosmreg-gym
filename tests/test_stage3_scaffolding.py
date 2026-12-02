@@ -83,14 +83,17 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     eval_splits = {e["env_args"]["split"] for e in eval_cfg["eval"]}
     assert eval_splits == {"val", "ood_test"}
 
-    # 4. Runbook documents $75 cap, prime train models, Phase 3.3 Branch Rule, Pure GRPO default, & enable_thinking
+    # 4. Runbook documents realistic 48k GPU budget, <$100 cost controls, prime train models, Branch Rule, Pure GRPO, & enable_thinking
     readme = (cfg_dir / "README.md").read_text(encoding="utf-8")
-    assert "$75" in readme
+    assert "$110" in readme and "$190" in readme
+    assert "$180" in readme and "$320" in readme
+    assert "$100" in readme
     assert "prime --plain train models" in readme
     assert "70.0%" in readme
     assert "Pure GRPO" in readme
     assert "enable_thinking" in readme
     assert "benchmarks/v0.2.2/" in readme
+    assert "pending matched 3-model live eval" in readme
     assert "matching `benchmarks/v0.2/`" not in readme
 
 

@@ -356,6 +356,10 @@ class LookupRegulationTool(BaseGate2Tool):
             entry["expanded_making_available_effective_date"] = (
                 r.expanded_making_available_effective_date
             )
+        if r.benchmark_threshold:
+            entry["benchmark_operational_threshold_non_statutory"] = (
+                f"Benchmark Operational Threshold (non-statutory): {r.benchmark_threshold}"
+            )
         return entry
 
     def execute(self, arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:

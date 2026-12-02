@@ -181,6 +181,8 @@ class StatutoryRule(BaseModel):
     raw_max_concentration: str = ""
     raw_conditions_and_warnings: str = ""
     raw_effective_dates: str = ""
+    # Optional non-statutory benchmark operational threshold (rendered separately from statutory text)
+    benchmark_threshold: str = ""
     # Internal editorial / benchmark commentary — strictly excluded from `regulation_mode="raw_statute"`
     editorial_notes: str = ""
 
