@@ -4,8 +4,24 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 _REDACTED = "[REDACTED]"
+
+_SENSITIVE_QUERY_KEYS: frozenset[str] = frozenset(
+    {
+        "key",
+        "api_key",
+        "apikey",
+        "api-key",
+        "token",
+        "access_token",
+        "auth",
+        "secret",
+        "password",
+        "passwd",
+    }
+)
 
 _SENSITIVE_HEADER_KEYS: frozenset[str] = frozenset(
     {
@@ -48,6 +64,27 @@ def redact_secrets(text: str) -> str:
     for pattern, repl in _SECRET_PATTERNS:
         cleaned = pattern.sub(repl, cleaned)
     return cleaned
+
+
+def redact_url(url: str | None) -> str | None:
+    """Strip embedded userinfo credentials and sensitive query parameters from a URL."""
+    if not url:
+        return url
+    parts = urlsplit(url.strip())
+    netloc = parts.netloc
+    if "@" in netloc:
+        _, hostport = netloc.rsplit("@", 1)
+        netloc = f"{_REDACTED}@{hostport}"
+    query = parts.query
+    if query:
+        pairs = parse_qsl(query, keep_blank_values=True)
+        redacted_pairs = [
+            (k, _REDACTED if k.strip().lower() in _SENSITIVE_QUERY_KEYS else redact_secrets(v))
+            for k, v in pairs
+        ]
+        query = urlencode(redacted_pairs)
+    rebuilt = urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+    return redact_secrets(rebuilt)
 
 
 def redact_obj(obj: Any) -> Any:

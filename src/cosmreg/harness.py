@@ -420,6 +420,16 @@ def _run_mock_agent(
     )
 
 
+def _is_local_base_url(url: str | None) -> bool:
+    """Return True if ``url`` targets a local loopback server (e.g., local vLLM on RunPod)."""
+    if not url:
+        return False
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(url.strip()).hostname or "").strip().lower()
+    return host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
+
+
 # ---------------------------------------------------------------------------
 # Provider-Agnostic Multi-Turn Tool-Calling Harness
 # ---------------------------------------------------------------------------
@@ -439,8 +449,10 @@ class MultiTurnHarness:
         max_retries: int = 3,
         base_delay_seconds: float = 1.0,
         temperature: float | None = 0.0,
+        top_p: float | None = None,
         reasoning_effort: ReasoningEffort | None = None,
         max_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+        extra_body: dict[str, Any] | None = None,
         http_client: httpx.Client | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -449,8 +461,10 @@ class MultiTurnHarness:
         self.api_key = api_key
         self.base_url = base_url
         self.temperature = temperature
+        self.top_p = top_p
         self.reasoning_effort = reasoning_effort
         self.max_tokens = max(1, int(max_tokens))
+        self.extra_body = copy.deepcopy(extra_body) if extra_body is not None else None
         self._http_transport = LLMProviderClient(
             provider=provider,
             model=model,
@@ -526,12 +540,14 @@ class MultiTurnHarness:
         system_prompt: str,
         user_prompt: str,
     ) -> tuple[dict[str, Any], dict[str, int], list[dict[str, Any]]]:
-        key = self.api_key or os.environ.get("OPENAI_API_KEY")
-        if not key:
-            raise ProviderError("OPENAI_API_KEY environment variable is required for provider='openai'")
         base = (
             self.base_url or os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1"
         ).rstrip("/")
+        key = self.api_key or os.environ.get("OPENAI_API_KEY")
+        if not key and _is_local_base_url(base):
+            key = "EMPTY"
+        if not key:
+            raise ProviderError("OPENAI_API_KEY environment variable is required for provider='openai'")
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
         if _is_openai_reasoning_family(self.model) or self.reasoning_effort is not None:
@@ -570,6 +586,11 @@ class MultiTurnHarness:
             }
             if self.temperature is not None:
                 payload["temperature"] = self.temperature
+            if self.top_p is not None:
+                payload["top_p"] = self.top_p
+            if self.extra_body:
+                for extra_k, extra_v in self.extra_body.items():
+                    payload.setdefault(extra_k, copy.deepcopy(extra_v))
 
             data, _, _ = self._http_transport._post_with_retries(
                 url, headers=headers, json_body=payload
@@ -1400,6 +1421,9 @@ def evaluate_gate2_model(
     max_schema_retries: int = DEFAULT_MAX_SCHEMA_RETRIES,
     reasoning_effort: ReasoningEffort | None = None,
     max_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+    temperature: float | None = 0.0,
+    top_p: float | None = None,
+    extra_body: dict[str, Any] | None = None,
     concurrency: int = 1,
     out_dir: Path | None = None,
     http_client: httpx.Client | None = None,
@@ -1527,8 +1551,11 @@ def evaluate_gate2_model(
             model=model,
             api_key=api_key,
             base_url=base_url,
+            temperature=temperature,
+            top_p=top_p,
             reasoning_effort=reasoning_effort,
             max_tokens=max_tokens,
+            extra_body=extra_body,
             http_client=http_client,
         )
         return harness.run_episode(env, scenario.scenario_id)
@@ -1545,7 +1572,36 @@ def evaluate_gate2_model(
                 records.append(fut.result())
         records.sort(key=lambda r: r["scenario_id"])
 
+    from cosmreg.security import redact_url
+
     git_commit, git_dirty = get_git_metadata()
+    safe_base_url = redact_url(base_url)
+    ct_kwargs = (extra_body or {}).get("chat_template_kwargs")
+    enable_thinking = (
+        ct_kwargs.get("enable_thinking")
+        if isinstance(ct_kwargs, dict) and "enable_thinking" in ct_kwargs
+        else None
+    )
+    eval_cfg: dict[str, Any] = {
+        "provider": provider,
+        "model": model,
+        "reasoning_effort": reasoning_effort,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "regulation_mode": regulation_mode,
+        "max_schema_retries": max_schema_retries,
+        "max_turns": eff_max_turns,
+        "max_tool_calls": eff_max_calls,
+        "git_commit": git_commit,
+        "git_dirty": git_dirty,
+    }
+    if top_p is not None:
+        eval_cfg["top_p"] = top_p
+    if safe_base_url is not None:
+        eval_cfg["base_url"] = safe_base_url
+    if enable_thinking is not None:
+        eval_cfg["enable_thinking"] = bool(enable_thinking)
+
     payload: dict[str, Any] = {
         "benchmark": "CosmReg-Gym",
         "gate": gate_label,
@@ -1561,22 +1617,14 @@ def evaluate_gate2_model(
         "max_schema_retries": max_schema_retries,
         "max_turns": eff_max_turns,
         "max_tool_calls": eff_max_calls,
-        "eval_config": {
-            "provider": provider,
-            "model": model,
-            "reasoning_effort": reasoning_effort,
-            "max_tokens": max_tokens,
-            "temperature": 0.0,
-            "regulation_mode": regulation_mode,
-            "max_schema_retries": max_schema_retries,
-            "max_turns": eff_max_turns,
-            "max_tool_calls": eff_max_calls,
-            "git_commit": git_commit,
-            "git_dirty": git_dirty,
-        },
+        "eval_config": eval_cfg,
         "metrics": _compute_gate2_metrics(records),
         "scenarios": records,
     }
+    if safe_base_url is not None:
+        payload["base_url"] = safe_base_url
+    if enable_thinking is not None:
+        payload["enable_thinking"] = bool(enable_thinking)
 
     json_path: Path | None = None
     md_path: Path | None = None

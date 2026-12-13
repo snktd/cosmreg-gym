@@ -30,6 +30,7 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     expected_files = (
         "sft_warmstart_qwen3_5_9b.toml",
         "rl_grpo_qwen3_5_9b.toml",
+        "rl_grpo_qwen3_5_9b_dryrun5.toml",
         "rl_grpo_qwen3_6_35b_a3b.toml",
         "eval_hosted_val_ood.toml",
         "README.md",
@@ -46,16 +47,18 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     assert sft_cfg["data"]["seq_len"] >= 32768
 
     # 2. RL GRPO configs: strictly train split, raw_statute, max_schema_retries=1, 48k seq_len, 8k max_tokens
-    for rl_file, expected_model in (
-        ("rl_grpo_qwen3_5_9b.toml", "Qwen/Qwen3.5-9B"),
-        ("rl_grpo_qwen3_6_35b_a3b.toml", "Qwen/Qwen3.6-35B-A3B"),
+    for rl_file, expected_model, min_steps, max_steps in (
+        ("rl_grpo_qwen3_5_9b.toml", "Qwen/Qwen3.5-9B", 80, 120),
+        ("rl_grpo_qwen3_5_9b_dryrun5.toml", "Qwen/Qwen3.5-9B", 5, 5),
+        ("rl_grpo_qwen3_6_35b_a3b.toml", "Qwen/Qwen3.6-35B-A3B", 80, 120),
     ):
         rl_cfg = tomllib.loads((cfg_dir / rl_file).read_text(encoding="utf-8"))
         assert rl_cfg["mode"] == "rl"
         assert rl_cfg["volume"] == "cosmreg-stage3"
         assert rl_cfg["model"]["name"] == expected_model
-        assert 80 <= rl_cfg["max_steps"] <= 120
+        assert min_steps <= rl_cfg["max_steps"] <= max_steps
         assert rl_cfg["seq_len"] == 49152
+        assert rl_cfg["orchestrator"]["rollouts_per_example"] == 8
         assert rl_cfg["orchestrator"]["sampling"]["max_tokens"] == 8192
         envs = rl_cfg["orchestrator"]["env"]
         assert len(envs) >= 1
@@ -92,10 +95,17 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     assert "$110" in readme and "$190" in readme
     assert "$180" in readme and "$320" in readme
     assert "$100" in readme
+    assert "$35" in readme and "$65" in readme
     assert "prime --plain train models" in readme
     assert "70.0%" in readme
     assert "Pure GRPO" in readme
     assert "enable_thinking" in readme
+    assert "vLLM >= 0.17.0" in readme
+    assert "--tool-call-parser qwen3_coder" in readme
+    assert "--reasoning-parser qwen3" in readme
+    assert "--max-model-len 49152" in readme
+    assert "rl_grpo_qwen3_5_9b_dryrun5.toml" in readme
+    assert "Go / No-Go Gate" in readme
     assert "benchmarks/v0.2.2/" in readme
     assert "../../benchmarks/v0.2.2/leaderboard.md" in readme
     assert "compare_checkpoints.py" in readme
@@ -517,5 +527,341 @@ def test_aggregate_benchmarks_allow_dirty_guard(tmp_path: Path, monkeypatch: Any
         ]
     )
     assert rc == 2
+
+
+def test_eval_stage3_mock_openai_server_resume_thinking_and_compare(tmp_path: Path) -> None:
+    """End-to-end offline test with a local mock OpenAI-compatible HTTP server:
+    - Verifies --enable-thinking / --no-enable-thinking chat_template_kwargs & sampling defaults
+    - Verifies reasoning_content + content=None + tool_calls never increments text_only_turns
+    - Verifies base_url credential redaction and git_commit/git_dirty metadata persistence
+    - Verifies crash-safe resume (rollouts=2) skips already-completed (seed, rollout_idx) pairs
+      and fails fast on strict fingerprint mismatch
+    - Pipes base & grpo multi-rollout outputs directly into scripts/compare_checkpoints.py
+    """
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from cosmreg.generator import CosmRegScenarioGenerator
+    from cosmreg.harness import _build_oracle_audit
+    from cosmreg.rules import RuleEngine
+
+    eval_mod = _load_script_module("eval_stage3_checkpoint.py")
+    cmp_mod = _load_script_module("compare_checkpoints.py")
+
+    # Pre-compute oracle submit_audit payloads for ood_test seeds 200000..200002
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine)
+    oracle_by_sid: dict[str, dict[str, Any]] = {}
+    for seed in range(200000, 200003):
+        sc = gen.generate(seed=seed, difficulty="messy_compound", split="ood_test")
+        audit_dict = _build_oracle_audit(sc, engine).model_dump(mode="json")
+        audit_dict.pop("scenario_id", None)
+        oracle_by_sid[sc.scenario_id] = audit_dict
+
+    state: dict[str, Any] = {
+        "mode": "fail_all",  # "fail_all" for base, "oracle_all" for grpo
+        "requests": [],
+        "lock": threading.Lock(),
+    }
+
+    class _MockOpenAIHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw_body = self.rfile.read(length).decode("utf-8")
+            body = json.loads(raw_body)
+            with state["lock"]:
+                state["requests"].append(body)
+                mode = state["mode"]
+
+            msgs = body.get("messages") or []
+            user_text = str(msgs[1].get("content", "")) if len(msgs) > 1 else ""
+            sid = next((k for k in oracle_by_sid if k in user_text), "G3-OD-200000")
+            has_tool_reply = any(m.get("role") == "tool" for m in msgs)
+
+            if not has_tool_reply:
+                # Turn 1: simulate Qwen3.5 vLLM response with separate reasoning_content + content=None + tool_calls
+                assistant_msg = {
+                    "role": "assistant",
+                    "content": None,
+                    "reasoning_content": "Step 1: list QMS documents before auditing.",
+                    "tool_calls": [
+                        {
+                            "id": "call_list_1",
+                            "type": "function",
+                            "function": {
+                                "name": "list_qms_documents",
+                                "arguments": json.dumps({}),
+                            },
+                        }
+                    ],
+                }
+            else:
+                if mode == "oracle_all":
+                    submit_args = oracle_by_sid[sid]
+                else:
+                    submit_args = {
+                        "overall_verdict": "COMPLIANT",
+                        "market_verdicts": {"EU": "COMPLIANT", "US": "COMPLIANT"},
+                        "violations": [],
+                        "claim_audits": [],
+                        "resolved_concentrations_pct": {},
+                        "missing_blocking_documents": [],
+                    }
+                assistant_msg = {
+                    "role": "assistant",
+                    "content": None,
+                    "reasoning_content": "Step 2: submit structured compliance audit.",
+                    "tool_calls": [
+                        {
+                            "id": "call_submit_2",
+                            "type": "function",
+                            "function": {
+                                "name": "submit_audit",
+                                "arguments": json.dumps(submit_args),
+                            },
+                        }
+                    ],
+                }
+
+            resp = {
+                "id": "chatcmpl-mock",
+                "object": "chat.completion",
+                "model": body.get("model", "Qwen/Qwen3.5-9B"),
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": assistant_msg,
+                        "finish_reason": "tool_calls",
+                    }
+                ],
+                "usage": {"prompt_tokens": 120, "completion_tokens": 45, "total_tokens": 165},
+            }
+            encoded = json.dumps(resp).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _MockOpenAIHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        from cosmreg.security import redact_url
+
+        # Embed synthetic userinfo credentials in live mock URL + verify query-key redaction directly
+        cred_base_url = f"http://runner:topsecret@127.0.0.1:{port}/v1"
+        synth_key = "sk-" + "0123456789abcdef" + "abcd"
+        redacted_q = redact_url(f"https://api.example.com/v1?api_key={synth_key}&foo=bar")
+        assert redacted_q is not None and synth_key not in redacted_q and "api_key=%5BREDACTED%5D" in redacted_q
+        eval_dir = tmp_path / "stage3_eval"
+
+        # 1. Verify sampling defaults directly
+        assert eval_mod.resolve_sampling_params(
+            enable_thinking=True, rollouts=1, temperature=None, top_p=None
+        ) == (0.6, 0.95)
+        assert eval_mod.resolve_sampling_params(
+            enable_thinking=False, rollouts=1, temperature=None, top_p=None
+        ) == (0.0, None)
+        assert eval_mod.resolve_sampling_params(
+            enable_thinking=False, rollouts=4, temperature=None, top_p=None
+        ) == (0.6, None)
+
+        # 2. Run Base checkpoint (count=3, rollouts=2 -> 6 pairs, enable_thinking=True)
+        state["mode"] = "fail_all"
+        rc = eval_mod.main(
+            [
+                "eval",
+                "--provider", "openai",
+                "--base-url", cred_base_url,
+                "--api-key-env", "NONE",
+                "--model", "Qwen/Qwen3.5-9B",
+                "--checkpoint-label", "base",
+                "--split", "ood_test",
+                "--difficulty", "messy_compound",
+                "--count", "3",
+                "--rollouts", "2",
+                "--enable-thinking",
+                "--max-tokens", "8192",
+                "--max-turns", "28",
+                "--max-tool-calls", "55",
+                "--concurrency", "2",
+                "--allow-dirty",
+                "--out-dir", str(eval_dir),
+            ]
+        )
+        assert rc == 0
+        base_json = next(eval_dir.glob("*_base_k2.json"))
+        base_ckpt = next(eval_dir.glob("*_base_k2.checkpoint.jsonl"))
+        base_data = json.loads(base_json.read_text(encoding="utf-8"))
+
+        # Verify request payload carried chat_template_kwargs.enable_thinking=True, temp=0.6, top_p=0.95, max_tokens=8192
+        assert len(state["requests"]) == 12  # 6 pairs x 2 turns
+        first_req = state["requests"][0]
+        assert first_req["model"] == "Qwen/Qwen3.5-9B"
+        assert first_req["max_completion_tokens"] == 8192
+        assert first_req["temperature"] == 0.6
+        assert first_req["top_p"] == 0.95
+        assert first_req["chat_template_kwargs"] == {"enable_thinking": True}
+
+        # Verify persisted metadata, URL redaction, and zero miscounted text_only_turns on reasoning_content turns
+        assert len(base_data["scenarios"]) == 6
+        assert base_data["rollouts_per_example"] == 2
+        assert base_data["enable_thinking"] is True
+        assert base_data["temperature"] == 0.6
+        assert base_data["top_p"] == 0.95
+        assert "git_commit" in base_data and "git_dirty" in base_data
+        assert "topsecret" not in str(base_data["base_url"])
+        assert "runner" not in str(base_data["base_url"])
+        assert "[REDACTED]" in str(base_data["base_url"])
+        assert base_data["metrics"]["total_text_only_turns"] == 0
+        assert base_data["metrics"]["total_output_truncated_turns"] == 0
+        assert base_data["metrics"]["total_invalid_tool_calls"] == 0
+
+        # 3. Simulate crash after 3/6 pairs + truncated trailing line -> verify resume runs ONLY 3 remaining pairs
+        orig_lines = base_ckpt.read_text(encoding="utf-8").splitlines()
+        assert len(orig_lines) == 7  # 1 header + 6 episodes
+        truncated_ledger = "\n".join(orig_lines[:4]) + '\n{"type":"episode","seed":200001,"partial'
+        base_ckpt.write_text(truncated_ledger, encoding="utf-8")
+        state["requests"].clear()
+
+        rc_resume = eval_mod.main(
+            [
+                "eval",
+                "--provider", "openai",
+                "--base-url", cred_base_url,
+                "--api-key-env", "NONE",
+                "--model", "Qwen/Qwen3.5-9B",
+                "--checkpoint-label", "base",
+                "--split", "ood_test",
+                "--difficulty", "messy_compound",
+                "--count", "3",
+                "--rollouts", "2",
+                "--enable-thinking",
+                "--max-tokens", "8192",
+                "--max-turns", "28",
+                "--max-tool-calls", "55",
+                "--concurrency", "2",
+                "--allow-dirty",
+                "--out-dir", str(eval_dir),
+            ]
+        )
+        assert rc_resume == 0
+        assert len(state["requests"]) == 6  # ONLY 3 missing pairs x 2 turns (zero re-runs!)
+        resumed_data = json.loads(base_json.read_text(encoding="utf-8"))
+        assert len(resumed_data["scenarios"]) == 6
+
+        # 4. Strict resume fingerprint guard: mismatched flag MUST fail fast (exit code 2, 0 HTTP calls)
+        state["requests"].clear()
+        rc_mismatch = eval_mod.main(
+            [
+                "eval",
+                "--provider", "openai",
+                "--base-url", cred_base_url,
+                "--api-key-env", "NONE",
+                "--model", "Qwen/Qwen3.5-9B",
+                "--checkpoint-label", "base",
+                "--split", "ood_test",
+                "--difficulty", "messy_compound",
+                "--count", "3",
+                "--rollouts", "2",
+                "--no-enable-thinking",
+                "--max-tokens", "8192",
+                "--max-turns", "28",
+                "--max-tool-calls", "55",
+                "--allow-dirty",
+                "--out-dir", str(eval_dir),
+            ]
+        )
+        assert rc_mismatch == 2
+        assert len(state["requests"]) == 0
+
+        # 5. Verify --no-enable-thinking sends enable_thinking=False and temperature=0.0 on rollouts=1
+        state["requests"].clear()
+        rc_nothink = eval_mod.main(
+            [
+                "eval",
+                "--provider", "openai",
+                "--base-url", f"http://127.0.0.1:{port}/v1",
+                "--api-key-env", "NONE",
+                "--model", "Qwen/Qwen3.5-9B",
+                "--checkpoint-label", "nothink",
+                "--split", "ood_test",
+                "--difficulty", "messy_compound",
+                "--count", "1",
+                "--rollouts", "1",
+                "--no-enable-thinking",
+                "--allow-dirty",
+                "--out-dir", str(eval_dir),
+            ]
+        )
+        assert rc_nothink == 0
+        assert state["requests"][0]["chat_template_kwargs"] == {"enable_thinking": False}
+        assert state["requests"][0]["temperature"] == 0.0
+        assert "top_p" not in state["requests"][0]
+
+        # 6. Run GRPO candidate checkpoint (oracle_all, rollouts=2) and pipe directly into compare_checkpoints.py
+        state["mode"] = "oracle_all"
+        state["requests"].clear()
+        rc_grpo = eval_mod.main(
+            [
+                "eval",
+                "--provider", "openai",
+                "--base-url", f"http://127.0.0.1:{port}/v1",
+                "--api-key-env", "NONE",
+                "--model", "Qwen/Qwen3.5-9B",
+                "--checkpoint-label", "grpo",
+                "--split", "ood_test",
+                "--difficulty", "messy_compound",
+                "--count", "3",
+                "--rollouts", "2",
+                "--enable-thinking",
+                "--max-tokens", "8192",
+                "--max-turns", "28",
+                "--max-tool-calls", "55",
+                "--concurrency", "2",
+                "--allow-dirty",
+                "--out-dir", str(eval_dir),
+            ]
+        )
+        assert rc_grpo == 0
+        grpo_json = next(eval_dir.glob("*_grpo_k2.json"))
+
+        paired_json = tmp_path / "paired_avg2.json"
+        paired_md = tmp_path / "paired_avg2.md"
+        rc_cmp = cmp_mod.main(
+            [
+                "--base", str(base_json),
+                "--candidate", str(grpo_json),
+                "--bootstrap-samples", "1000",
+                "--include-valid-json",
+                "--out-json", str(paired_json),
+                "--out-md", str(paired_md),
+            ]
+        )
+        assert rc_cmp == 0
+        paired = json.loads(paired_json.read_text(encoding="utf-8"))
+        assert paired["paired_episodes"] == 3
+        assert paired["rollouts_per_example"] == {"base": 2, "candidate": 2}
+        assert paired["candidate"]["pass_rate"] == 1.0
+        assert paired["accuracy_delta"]["delta_pp"] > 0.0
+        assert "valid_json_rate" in paired["base"] and "valid_json_rate" in paired["candidate"]
+        assert "valid_json_delta_pp" in paired["accuracy_delta"]
+        assert set(paired["per_axis"].keys()) == {
+            "axis_1_heldout_ood",
+            "axis_2_eu_allergens",
+            "axis_3_us_mocra_claims",
+        }
+        md_out = paired_md.read_text(encoding="utf-8")
+        assert "avg@k" in md_out and "Valid-JSON" in md_out and "Per-Axis Statutory Lift Breakdown" in md_out
+    finally:
+        server.shutdown()
+        server.server_close()
+
 
 

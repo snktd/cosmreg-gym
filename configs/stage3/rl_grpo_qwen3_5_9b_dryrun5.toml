@@ -1,0 +1,48 @@
+# CosmReg-Gym Stage 3 (v0.3) — 5-Step GRPO Dry-Run Calibration Config
+# Purpose: Measure exact wall-clock seconds/step, peak VRAM, and dollar cost/step on Qwen/Qwen3.5-9B
+# at full 48k context (seq_len = 49152, max_tokens = 8192, G = 8) before committing to 50-100 steps.
+#
+# Pre-Flight Commands (Path B — Prime Intellect Hosted):
+# 1. Push environment: `prime env push --path environments/cosmreg_gym --visibility PUBLIC --runtime v1`
+# 2. Replace `<OWNER>` below with your Prime Hub owner slug (from `prime --plain whoami`).
+# 3. Validate config against live hosted runtime schema:
+#      prime --plain train validate configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml
+# 4. Launch 5-step dry run (ONLY after explicit GPU spend approval):
+#      prime train configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml
+#
+# For Path A (Lean Self-Hosted RunPod 2x H100 LoRA), match these exact hyperparameters
+# (`max_steps = 5`, `seq_len = 49152`, `max_tokens = 8192`, `rollouts_per_example = 8`) before
+# scaling to 50-60 steps.
+
+mode = "rl"
+name = "cosmreg-v03-grpo-qwen35-9b-dryrun5"
+volume = "cosmreg-stage3"
+volume_size = "100Gi"
+
+# Strict 5-step dry run to benchmark throughput, VRAM headroom, and $/step
+max_steps = 5
+seq_len = 49152
+
+[model]
+name = "Qwen/Qwen3.5-9B"
+
+[orchestrator]
+batch_size = 64
+rollouts_per_example = 8
+
+[orchestrator.sampling]
+max_tokens = 8192
+temperature = 0.7
+
+# Strictly `train` split ONLY (seeds 0..99999; ZERO OOD holdout rule families).
+# `ood_test` (seeds 200000..200119) and `ood_heldout_only` (300000..300119) are NEVER mounted.
+[[orchestrator.env]]
+id = "<OWNER>/cosmreg-gym"
+args = { suite = "procedural", split = "train", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 1000, start_index = 0 }
+
+[trainer.optim]
+lr = 1e-6
+
+[ckpt]
+interval = 5
+keep_last = 1

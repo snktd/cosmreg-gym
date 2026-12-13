@@ -184,6 +184,12 @@ def _run_label(payload: dict[str, Any], fallback: str) -> str:
     return f"{base} ({effort})" if effort else base
 
 
+def _is_valid_json_row(row: dict[str, Any]) -> bool:
+    tm = row.get("trajectory_metrics") or {}
+    tags = (row.get("verification") or {}).get("failure_tags") or []
+    return bool(tm.get("submitted", True)) and "schema_validation_error" not in tags
+
+
 def compare_run_payloads(
     base_payload: dict[str, Any] | Sequence[dict[str, Any]],
     cand_payload: dict[str, Any] | Sequence[dict[str, Any]],
@@ -192,6 +198,7 @@ def compare_run_payloads(
     cand_label: str | None = None,
     n_bootstrap: int = 10_000,
     seed: int = 42,
+    include_valid_json: bool = False,
 ) -> dict[str, Any]:
     """Compare two checkpoints (``k = 1`` or multi-rollout ``k >= 1``) paired strictly by ``scenario_id``."""
     base_list = [base_payload] if isinstance(base_payload, dict) else list(base_payload)
@@ -229,6 +236,12 @@ def compare_run_payloads(
 
     base_ep_acc: list[float] = []
     cand_ep_acc: list[float] = []
+    base_ep_vj: list[float] = []
+    cand_ep_vj: list[float] = []
+    base_pass_total = 0
+    cand_pass_total = 0
+    base_vj_total = 0
+    cand_vj_total = 0
     acc_deltas: list[float] = []
     reward_deltas: list[float] = []
     base_rewards: list[float] = []
@@ -251,6 +264,16 @@ def compare_run_payloads(
         c_pass_vals = [1.0 if bool(r["verification"]["passed"]) else 0.0 for r in c_rows]
         b_avg = sum(b_pass_vals) / len(b_pass_vals)
         c_avg = sum(c_pass_vals) / len(c_pass_vals)
+
+        if include_valid_json:
+            b_vj_vals = [1.0 if _is_valid_json_row(r) else 0.0 for r in b_rows]
+            c_vj_vals = [1.0 if _is_valid_json_row(r) else 0.0 for r in c_rows]
+            base_ep_vj.append(sum(b_vj_vals) / len(b_vj_vals))
+            cand_ep_vj.append(sum(c_vj_vals) / len(c_vj_vals))
+            base_pass_total += int(sum(b_pass_vals))
+            cand_pass_total += int(sum(c_pass_vals))
+            base_vj_total += int(sum(b_vj_vals))
+            cand_vj_total += int(sum(c_vj_vals))
 
         b_rew = sum(float(r["verification"]["reward"]) for r in b_rows) / len(b_rows)
         c_rew = sum(float(r["verification"]["reward"]) for r in c_rows) / len(c_rows)
@@ -417,6 +440,18 @@ def compare_run_payloads(
         base_info["avg_at_k_bootstrap_95_ci"] = [round(base_ci[0], 4), round(base_ci[1], 4)]
         cand_info["avg_at_k_bootstrap_95_ci"] = [round(cand_ci[0], 4), round(cand_ci[1], 4)]
 
+    if include_valid_json:
+        base_vj_rate = sum(base_ep_vj) / n
+        cand_vj_rate = sum(cand_ep_vj) / n
+        base_info["valid_json_rate"] = round(base_vj_rate, 4)
+        cand_info["valid_json_rate"] = round(cand_vj_rate, 4)
+        base_info["audit_pass_rate_given_valid_json"] = (
+            round(base_pass_total / base_vj_total, 4) if base_vj_total > 0 else None
+        )
+        cand_info["audit_pass_rate_given_valid_json"] = (
+            round(cand_pass_total / cand_vj_total, 4) if cand_vj_total > 0 else None
+        )
+
     acc_delta_dict: dict[str, Any] = {
         "delta": round(acc_delta, 4),
         "delta_pp": round(acc_delta * 100.0, 2),
@@ -427,6 +462,10 @@ def compare_run_payloads(
         ],
         "sign_flip_permutation_p": round(sign_flip_p, 6),
     }
+    if include_valid_json:
+        acc_delta_dict["valid_json_delta_pp"] = round(
+            (cand_info["valid_json_rate"] - base_info["valid_json_rate"]) * 100.0, 2
+        )
     if mcnemar_p is not None:
         acc_delta_dict["mcnemar_exact_two_sided_p"] = round(mcnemar_p, 6)
 
@@ -464,24 +503,49 @@ def render_comparison_markdown(report: dict[str, Any]) -> str:
     rd = report["reward_delta"]
     is_single = "paired_contingency" in report
 
+    has_vj = "valid_json_rate" in b and "valid_json_rate" in c
+
+    def _fmt_opt_pct(val: float | None) -> str:
+        return "—" if val is None else f"{val * 100:.1f}%"
+
     if is_single:
+        if has_vj:
+            header_cols = "| Role | Model | Pass Count | Accuracy | Valid-JSON | Audit Pass \\| Valid | Wilson 95% CI | Mean Reward | Git Commit |"
+            sep_cols = "|---|---|---:|---:|---:|---:|---|---:|---|"
+            b_row = (
+                f"| Base | `{b['label']}` | {b['passed_count']}/{n} | **{b['pass_rate']*100:.1f}%** | "
+                f"{b['valid_json_rate']*100:.1f}% | {_fmt_opt_pct(b.get('audit_pass_rate_given_valid_json'))} | "
+                f"`[{b['wilson_95_ci'][0]*100:.1f}%, {b['wilson_95_ci'][1]*100:.1f}%]` | "
+                f"{b['mean_reward']:+.3f} | `{b['git_commit'] or '—'}` |"
+            )
+            c_row = (
+                f"| Candidate | `{c['label']}` | {c['passed_count']}/{n} | **{c['pass_rate']*100:.1f}%** | "
+                f"{c['valid_json_rate']*100:.1f}% | {_fmt_opt_pct(c.get('audit_pass_rate_given_valid_json'))} | "
+                f"`[{c['wilson_95_ci'][0]*100:.1f}%, {c['wilson_95_ci'][1]*100:.1f}%]` | "
+                f"{c['mean_reward']:+.3f} | `{c['git_commit'] or '—'}` |"
+            )
+        else:
+            header_cols = "| Role | Model | Pass Count | Accuracy | Wilson 95% CI | Mean Reward | Git Commit |"
+            sep_cols = "|---|---|---:|---:|---|---:|---|"
+            b_row = (
+                f"| Base | `{b['label']}` | {b['passed_count']}/{n} | **{b['pass_rate']*100:.1f}%** | "
+                f"`[{b['wilson_95_ci'][0]*100:.1f}%, {b['wilson_95_ci'][1]*100:.1f}%]` | "
+                f"{b['mean_reward']:+.3f} | `{b['git_commit'] or '—'}` |"
+            )
+            c_row = (
+                f"| Candidate | `{c['label']}` | {c['passed_count']}/{n} | **{c['pass_rate']*100:.1f}%** | "
+                f"`[{c['wilson_95_ci'][0]*100:.1f}%, {c['wilson_95_ci'][1]*100:.1f}%]` | "
+                f"{c['mean_reward']:+.3f} | `{c['git_commit'] or '—'}` |"
+            )
         lines = [
             f"# CosmReg-Gym Paired Checkpoint Comparison (n = {n} episodes)",
             "",
             "## Model Summary (with Wilson 95% CIs)",
             "",
-            "| Role | Model | Pass Count | Accuracy | Wilson 95% CI | Mean Reward | Git Commit |",
-            "|---|---|---:|---:|---|---:|---|",
-            (
-                f"| Base | `{b['label']}` | {b['passed_count']}/{n} | **{b['pass_rate']*100:.1f}%** | "
-                f"`[{b['wilson_95_ci'][0]*100:.1f}%, {b['wilson_95_ci'][1]*100:.1f}%]` | "
-                f"{b['mean_reward']:+.3f} | `{b['git_commit'] or '—'}` |"
-            ),
-            (
-                f"| Candidate | `{c['label']}` | {c['passed_count']}/{n} | **{c['pass_rate']*100:.1f}%** | "
-                f"`[{c['wilson_95_ci'][0]*100:.1f}%, {c['wilson_95_ci'][1]*100:.1f}%]` | "
-                f"{c['mean_reward']:+.3f} | `{c['git_commit'] or '—'}` |"
-            ),
+            header_cols,
+            sep_cols,
+            b_row,
+            c_row,
             "",
             "## Paired Significance & Flip Breakdown",
             "",
@@ -498,6 +562,8 @@ def render_comparison_markdown(report: dict[str, Any]) -> str:
                 f"{rd['paired_bootstrap_95_ci'][1]:+.4f}]`)"
             ),
         ]
+        if has_vj:
+            lines.append(f"- **Valid-JSON Delta:** **{ad['valid_json_delta_pp']:+.2f} pp**")
         ct = report["paired_contingency"]
         lines.append(
             f"- **Paired Flips:** `both_pass={ct['both_pass']}`, "
@@ -508,23 +574,43 @@ def render_comparison_markdown(report: dict[str, Any]) -> str:
     else:
         bk = b["rollouts_per_example"]
         ck = c["rollouts_per_example"]
+        if has_vj:
+            header_cols = "| Role | Model | Rollouts/Ep (k) | `avg@k` Accuracy | Valid-JSON | Audit Pass \\| Valid | Bootstrap 95% CI | Mean Reward | Git Commit |"
+            sep_cols = "|---|---|---:|---:|---:|---:|---|---:|---|"
+            b_row = (
+                f"| Base | `{b['label']}` | {bk} | **{b['pass_rate']*100:.1f}%** | "
+                f"{b['valid_json_rate']*100:.1f}% | {_fmt_opt_pct(b.get('audit_pass_rate_given_valid_json'))} | "
+                f"`[{b['avg_at_k_bootstrap_95_ci'][0]*100:.1f}%, {b['avg_at_k_bootstrap_95_ci'][1]*100:.1f}%]` | "
+                f"{b['mean_reward']:+.3f} | `{b['git_commit'] or '—'}` |"
+            )
+            c_row = (
+                f"| Candidate | `{c['label']}` | {ck} | **{c['pass_rate']*100:.1f}%** | "
+                f"{c['valid_json_rate']*100:.1f}% | {_fmt_opt_pct(c.get('audit_pass_rate_given_valid_json'))} | "
+                f"`[{c['avg_at_k_bootstrap_95_ci'][0]*100:.1f}%, {c['avg_at_k_bootstrap_95_ci'][1]*100:.1f}%]` | "
+                f"{c['mean_reward']:+.3f} | `{c['git_commit'] or '—'}` |"
+            )
+        else:
+            header_cols = "| Role | Model | Rollouts/Ep (k) | `avg@k` Accuracy | Bootstrap 95% CI | Mean Reward | Git Commit |"
+            sep_cols = "|---|---|---:|---:|---|---:|---|"
+            b_row = (
+                f"| Base | `{b['label']}` | {bk} | **{b['pass_rate']*100:.1f}%** | "
+                f"`[{b['avg_at_k_bootstrap_95_ci'][0]*100:.1f}%, {b['avg_at_k_bootstrap_95_ci'][1]*100:.1f}%]` | "
+                f"{b['mean_reward']:+.3f} | `{b['git_commit'] or '—'}` |"
+            )
+            c_row = (
+                f"| Candidate | `{c['label']}` | {ck} | **{c['pass_rate']*100:.1f}%** | "
+                f"`[{c['avg_at_k_bootstrap_95_ci'][0]*100:.1f}%, {c['avg_at_k_bootstrap_95_ci'][1]*100:.1f}%]` | "
+                f"{c['mean_reward']:+.3f} | `{c['git_commit'] or '—'}` |"
+            )
         lines = [
             f"# CosmReg-Gym Multi-Rollout Paired Checkpoint Comparison (n = {n} episodes, base k={bk}, cand k={ck})",
             "",
             "## Model Summary (`avg@k` with Episode-Level Bootstrap 95% CIs)",
             "",
-            "| Role | Model | Rollouts/Ep (k) | `avg@k` Accuracy | Bootstrap 95% CI | Mean Reward | Git Commit |",
-            "|---|---|---:|---:|---|---:|---|",
-            (
-                f"| Base | `{b['label']}` | {bk} | **{b['pass_rate']*100:.1f}%** | "
-                f"`[{b['avg_at_k_bootstrap_95_ci'][0]*100:.1f}%, {b['avg_at_k_bootstrap_95_ci'][1]*100:.1f}%]` | "
-                f"{b['mean_reward']:+.3f} | `{b['git_commit'] or '—'}` |"
-            ),
-            (
-                f"| Candidate | `{c['label']}` | {ck} | **{c['pass_rate']*100:.1f}%** | "
-                f"`[{c['avg_at_k_bootstrap_95_ci'][0]*100:.1f}%, {c['avg_at_k_bootstrap_95_ci'][1]*100:.1f}%]` | "
-                f"{c['mean_reward']:+.3f} | `{c['git_commit'] or '—'}` |"
-            ),
+            header_cols,
+            sep_cols,
+            b_row,
+            c_row,
             "",
             "## Paired Episode-Level Significance (`mean(avg@k_after - avg@k_before)`)",
             "",
@@ -540,6 +626,8 @@ def render_comparison_markdown(report: dict[str, Any]) -> str:
                 f"{rd['paired_bootstrap_95_ci'][1]:+.4f}]`)"
             ),
         ]
+        if has_vj:
+            lines.append(f"- **Valid-JSON Delta:** **{ad['valid_json_delta_pp']:+.2f} pp**")
 
     if report.get("per_axis"):
         lines.extend(
@@ -632,6 +720,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Number of paired bootstrap / sign-flip Monte Carlo resamples (default: 10000).",
     )
     parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed (default: 42).")
+    parser.add_argument(
+        "--include-valid-json",
+        action="store_true",
+        help="Include Valid-JSON Rate and Audit Pass | Valid metrics in JSON and Markdown output.",
+    )
     parser.add_argument("--out-json", type=Path, default=None, help="Optional output path for JSON stats.")
     parser.add_argument("--out-md", type=Path, default=None, help="Optional output path for Markdown table.")
     args = parser.parse_args(argv)
@@ -645,6 +738,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         cand_label=args.candidate_label,
         n_bootstrap=args.bootstrap_samples,
         seed=args.seed,
+        include_valid_json=args.include_valid_json,
     )
     md = render_comparison_markdown(report)
     print(md, end="")

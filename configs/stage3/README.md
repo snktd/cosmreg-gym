@@ -44,61 +44,106 @@ This directory holds reproducible Prime Intellect **Model Factory Hosted Trainin
 
 ---
 
-## Phase 3.2 — Authenticate & Push `cosmreg-gym` `0.2.4` *(Approval Gate #1)*
+## Interchangeable Phase 3.3 & 3.4 Execution Paths (Vendor-Neutral)
 
-```bash
-# Authenticate (use your shell or store PRIME_API_KEY outside the repo, NEVER commit)
-prime --plain whoami
-prime --plain train models --output json
+Evaluation (`scripts/eval_stage3_checkpoint.py`) and training are cleanly decoupled from any single GPU vendor. Choose either path below using identical frozen splits (`val`, `ood_test`, `ood_heldout_only`, 120 episodes × `rollouts = 4`) and identical hyperparameters (`seq_len = 49152`, `max_tokens = 8192`, `G = 8`).
 
-# Push standalone verifiers.v1 package (`cosmreg @ v0.2.4`) to Prime Environments Hub
-prime env push --path environments/cosmreg_gym --visibility PUBLIC --runtime v1
+### Path A — Lean Self-Hosted RunPod (2× H100 LoRA, ~\$35–\$65 Full Run)
 
-# Replace <OWNER> in configs/stage3/*.toml with your Prime Hub handle, then validate:
-prime --plain train validate configs/stage3/rl_grpo_qwen3_5_9b.toml
-prime --plain train validate configs/stage3/sft_warmstart_qwen3_5_9b.toml
-```
+1. **Phase 3.3 Base Eval (1× H100, ~\$3–\$6 total):** Serve `Qwen/Qwen3.5-9B` with **`vLLM >= 0.17.0`** using native Qwen3.5 tool-calling and thinking parsers:
+   ```bash
+   vllm serve Qwen/Qwen3.5-9B \
+     --host 127.0.0.1 --port 8000 \
+     --max-model-len 49152 \
+     --enable-auto-tool-choice \
+     --tool-call-parser qwen3_coder \
+     --reasoning-parser qwen3
+   ```
+   - **Step A1 — 10-Episode Smoke Test (Go / No-Go Gate, ~\$0.25):**
+     ```bash
+     uv run python scripts/eval_stage3_checkpoint.py eval \
+       --provider openai \
+       --base-url http://127.0.0.1:8000/v1 \
+       --model Qwen/Qwen3.5-9B \
+       --checkpoint-label base_smoke10 \
+       --split val --difficulty messy_compound --count 10 --rollouts 1 \
+       --enable-thinking --max-tokens 8192 --max-turns 28 --max-tool-calls 55 \
+       --concurrency 4 --out-dir results/stage3/smoke10
+     ```
+     *(When `--enable-thinking` is set, `eval_stage3_checkpoint.py` automatically defaults to `temperature = 0.6`, `top_p = 0.95` so Qwen3.5 thinking mode never collapses under greedy decoding.)*
+   - **Step A2 — Full 120-Episode `avg@4` Base Eval (Resumable, ~\$3–\$6):**
+     ```bash
+     uv run python scripts/eval_stage3_checkpoint.py eval \
+       --provider openai \
+       --base-url http://127.0.0.1:8000/v1 \
+       --model Qwen/Qwen3.5-9B \
+       --checkpoint-label base \
+       --splits val ood_test ood_heldout_only \
+       --difficulty messy_compound --count 120 --rollouts 4 \
+       --enable-thinking --max-tokens 8192 --max-turns 28 --max-tool-calls 55 \
+       --concurrency 8 --out-dir results/stage3/base_avg4
+     ```
+     *(Incremental `.checkpoint.jsonl` writes allow safe `--resume` after preemption with strict fingerprint checks preventing mixed settings.)*
+
+2. **Phase 3.4a / 3.4b Training (2× H100 LoRA GRPO, ~\$30–\$60):**
+   - **5-Step Dry Run First (`max_steps = 5`, `seq_len = 49152`, `max_tokens = 8192`, `G = 8`):** Measure exact wall-clock sec/step, peak VRAM headroom, and \$/step against `configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml` settings before scaling.
+   - **Full LoRA GRPO (50–60 steps on `train` split only):** Scale only once dry-run throughput and reward variance look healthy; evaluate saved checkpoints against the identical vLLM command above and compare via `scripts/compare_checkpoints.py --include-valid-json`.
+
+### Path B — Prime Intellect Hosted (~\$110–\$190 Full Run)
+
+1. **Authenticate & Push `cosmreg-gym` `0.2.4` *(Approval Gate #1)*:**
+   ```bash
+   # Authenticate (use your shell or store PRIME_API_KEY outside the repo, NEVER commit)
+   prime --plain whoami
+   prime --plain train models --output json
+
+   # Push standalone verifiers.v1 package (`cosmreg @ v0.2.4`) to Prime Environments Hub
+   prime env push --path environments/cosmreg_gym --visibility PUBLIC --runtime v1
+
+   # Replace <OWNER> in configs/stage3/*.toml with your Prime Hub handle, then validate:
+   prime --plain train validate configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml
+   prime --plain train validate configs/stage3/rl_grpo_qwen3_5_9b.toml
+   prime --plain train validate configs/stage3/sft_warmstart_qwen3_5_9b.toml
+   ```
+2. **Hosted Base Eval (`avg@4` across `val`, `ood_test`, `ood_heldout_only`):**
+   ```bash
+   prime eval run configs/stage3/eval_hosted_val_ood.toml --hosted --follow
+   ```
+   Or run the vendor-neutral runner directly against Prime Inference (`https://api.pinference.ai/api/v1`, `--api-key-env PRIME_API_KEY`).
+3. **5-Step Hosted GRPO Dry Run → Full Run:**
+   ```bash
+   # Phase 3.4a: 5-step dry run to measure exact $/step & VRAM before committing to 50-100 steps
+   prime train configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml
+
+   # Phase 3.4b (only after dry-run telemetry & spend approval):
+   prime train configs/stage3/rl_grpo_qwen3_5_9b.toml
+   ```
 
 ---
 
-## Phase 3.3 — Base Model Evaluation & Explicit Branch Rule *(Approval Gate #2)*
+## Go / No-Go Gate After Phase 3.3 Smoke Test (10 Episodes)
 
-Evaluate the base model on `val` (`120` `messy_compound`, `seeds 100000..100119`), `ood_test` (`120` `messy_compound`, `seeds 200000..200119`), and `ood_heldout_only` (`120` Axis-1-only OOD diagnostic episodes, `seeds 300000..300119`) with `rollouts_per_example = 4` (`avg@4` paired episode-level bootstrap + sign-flip permutation + 3-axis lift breakdown via `scripts/compare_checkpoints.py`):
+Evaluate the 10-episode `val` smoke test (`scripts/eval_stage3_checkpoint.py eval --count 10`) before spending on the full `120 × 4` sweep or Phase 3.4 training:
 
-```bash
-uv run python scripts/eval_stage3_checkpoint.py eval \
-  --provider openai \
-  --base-url https://api.pinference.ai/api/v1 \
-  --api-key-env PRIME_API_KEY \
-  --model Qwen/Qwen3.5-9B \
-  --checkpoint-label base \
-  --split val --difficulty messy_compound --count 120 \
-  --out-dir results/stage3/eval_val
-```
-
-### Mandatory Phase 3.3 Branch Rule (Evaluated Before Phase 3.4 GPU Spend)
-
-| Base Model `Valid-JSON Rate` on `val` | Recommended Phase 3.4 Path | Rationale |
+| Smoke-Test `Valid-JSON Rate` on `val` | Phase 3.4 Decision | Rationale |
 |---|---|---|
-| **`>= 70.0%`** | **Pure GRPO (Preferred Default — skip SFT)** *(optional SFT+GRPO ablation only if budget remains)* | Base model already emits valid `submit_audit` JSON reliably; Pure GRPO isolates RLVR compliance gains without SFT distribution-narrowing risk and saves SFT GPU cost (enabling 50–70 steps at `G=8` under \$100, or 80–120 steps at ~\$110–\$190). |
-| **`< 70.0%`** | **Short SFT Warm-Start (40 steps on 500 reasoned causal trajectories) → GRPO (50–100 steps)** | Prevents sparse/negative reward collapse from JSON schema errors during early GRPO rollouts while preserving explicit worked arithmetic. |
+| **`>= 70.0%`** | **GO — Pure GRPO (skip SFT)** *(optional SFT+GRPO ablation only if budget remains)* | Base model already emits valid `submit_audit` JSON reliably; Pure GRPO isolates RLVR compliance gains without SFT distribution-narrowing risk and saves SFT GPU cost (enabling 50–60 steps on RunPod for ~\$35–\$65, or 50–70 steps on Prime under \$100). |
+| **`< 70.0%`** | **SFT Warm-Start First** (`data_rl/stage3/sft_train_500_openai.jsonl`) → **GRPO** | Prevents sparse/negative reward collapse from JSON schema errors during early GRPO rollouts while preserving explicit worked arithmetic. |
 
-`scripts/eval_stage3_checkpoint.py eval --split val` automatically evaluates this threshold and prints the branch decision.
+`scripts/eval_stage3_checkpoint.py eval` automatically evaluates this threshold on `val` and on `<= 15`-episode smoke tests and prints the branch decision.
 
 ---
 
-## Phase 3.4 — Hosted Training via Model Factory Volumes *(Approval Gate #3 — GPU Spend Gate)*
+## Phase 3.4 — Optional SFT Warm-Start & Monitoring *(Approval Gate #3 — GPU Spend Gate)*
 
-1. **(Only if SFT warm-start is required by the Phase 3.3 Branch Rule):** Upload `sft_train_500_openai.jsonl` to the named volume and launch Hosted SFT (uses Volumes, NOT retired Shared LoRA):
+1. **(Only if SFT warm-start is required by the Go / No-Go Gate):** Upload `sft_train_500_openai.jsonl` to the named volume and launch Hosted SFT (uses Volumes, NOT retired Shared LoRA):
    ```bash
    prime volumes create cosmreg-stage3 --size 100Gi
    prime volumes put cosmreg-stage3 data_rl/stage3/sft_train_500_openai.jsonl datasets/cosmreg_sft_500/train.jsonl
    prime train configs/stage3/sft_warmstart_qwen3_5_9b.toml
    ```
-2. **Launch Hosted GRPO / RLVR (50–100 steps on `train` split only):**
+2. **Monitor Hosted Training Cost & Reward Curve:**
    ```bash
-   prime train configs/stage3/rl_grpo_qwen3_5_9b.toml
-   # Monitor cost & reward curve:
    prime --plain train usage <RUN_ID>
    prime --plain train metrics <RUN_ID>
    prime --plain train checkpoints <RUN_ID>
