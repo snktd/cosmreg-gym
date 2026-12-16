@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# CosmReg-Gym Stage 3 — One-Command RunPod vLLM + Resumable Eval Launcher
+#
+# Usage on a RunPod 1x H100 80GB pod (with your Object Store / Network Volume mounted at /workspace):
+#   curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/main/scripts/runpod_vllm_eval.sh | bash
+#
+# Optional overrides (pass before `bash`):
+#   REQUIRE_RESUME_LINES=300   # Fail fast if /workspace checkpoint ledger has fewer lines (guards mount)
+#   SPLIT=ood_test             # Single split (or set SPLITS="val ood_test ood_heldout_only")
+#   COUNT=120 ROLLOUTS=4 CONCURRENCY=12 CHECKPOINT_LABEL=base
+#   OUT_DIR=/workspace/results/stage3/base_avg4
+#
+# To run detached so closing your browser never interrupts it:
+#   nohup bash -c 'REQUIRE_RESUME_LINES=300 curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/main/scripts/runpod_vllm_eval.sh | bash' > /workspace/eval_run.log 2>&1 &
+#   tail -f /workspace/eval_run.log
+
+set -euo pipefail
+
+MODEL="${MODEL:-Qwen/Qwen3.5-9B}"
+SPLIT="${SPLIT:-ood_test}"
+SPLITS="${SPLITS:-}"
+DIFFICULTY="${DIFFICULTY:-messy_compound}"
+COUNT="${COUNT:-120}"
+ROLLOUTS="${ROLLOUTS:-4}"
+CHECKPOINT_LABEL="${CHECKPOINT_LABEL:-base}"
+CONCURRENCY="${CONCURRENCY:-12}"
+MAX_TOKENS="${MAX_TOKENS:-8192}"
+MAX_TURNS="${MAX_TURNS:-28}"
+MAX_TOOL_CALLS="${MAX_TOOL_CALLS:-55}"
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-49152}"
+OUT_DIR="${OUT_DIR:-/workspace/results/stage3/base_avg4}"
+HF_HOME="${HF_HOME:-/workspace/hf_cache}"
+VLLM_PORT="${VLLM_PORT:-8000}"
+VLLM_LOG="${VLLM_LOG:-/tmp/vllm_serve.log}"
+REQUIRE_RESUME_LINES="${REQUIRE_RESUME_LINES:-0}"
+REPO_DIR="${REPO_DIR:-/root/cosmreg-gym}"
+VLLM_VENV="${VLLM_VENV:-/root/vllm-env}"
+
+export PATH="$HOME/.local/bin:$PATH"
+export UV_CACHE_DIR="/root/.cache/uv"
+export UV_LINK_MODE="copy"
+export HF_HOME
+
+echo "=== CosmReg-Gym RunPod Eval Launcher ==="
+echo "Model: ${MODEL} | Split(s): ${SPLITS:-$SPLIT} | Count: ${COUNT} x ${ROLLOUTS} | Concurrency: ${CONCURRENCY}"
+echo "Out dir: ${OUT_DIR} | HF cache: ${HF_HOME}"
+
+# Guard against accidentally running on a pod where /workspace wasn't mounted
+if [[ "${REQUIRE_RESUME_LINES}" -gt 0 ]]; then
+  ckpt_file="$(ls "${OUT_DIR}"/*.checkpoint.jsonl 2>/dev/null | head -n 1 || true)"
+  if [[ -z "${ckpt_file}" || ! -f "${ckpt_file}" ]]; then
+    echo "ERROR: REQUIRE_RESUME_LINES=${REQUIRE_RESUME_LINES} set, but no *.checkpoint.jsonl found in ${OUT_DIR}." >&2
+    echo "Check that your RunPod Object Store / Network Volume is mounted at /workspace before running!" >&2
+    exit 2
+  fi
+  line_count="$(wc -l < "${ckpt_file}")"
+  if [[ "${line_count}" -lt "${REQUIRE_RESUME_LINES}" ]]; then
+    echo "ERROR: Found ${ckpt_file} with only ${line_count} lines (< ${REQUIRE_RESUME_LINES}). Refusing to start." >&2
+    exit 2
+  fi
+  echo "Verified existing checkpoint ledger: ${ckpt_file} (${line_count} lines — will resume automatically)."
+fi
+
+# 1. Install uv if missing
+if ! command -v uv >/dev/null 2>&1; then
+  echo "[1/4] Installing uv..."
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+
+# 2. Clone or update cosmreg-gym on fast local container disk (/root)
+echo "[2/4] Setting up cosmreg-gym in ${REPO_DIR}..."
+if [[ -d "${REPO_DIR}/.git" ]]; then
+  git -C "${REPO_DIR}" pull --ff-only
+else
+  git clone https://github.com/snktd/cosmreg-gym.git "${REPO_DIR}"
+fi
+(cd "${REPO_DIR}" && uv sync)
+
+# 3. Install vLLM >= 0.17.0 in dedicated venv on /root
+if [[ ! -x "${VLLM_VENV}/bin/vllm" ]]; then
+  echo "[3/4] Installing vLLM >= 0.17.0 in ${VLLM_VENV}..."
+  uv venv "${VLLM_VENV}" --python 3.12
+  uv pip install --python "${VLLM_VENV}/bin/python" "vllm>=0.17.0"
+else
+  echo "[3/4] Reusing existing vLLM venv at ${VLLM_VENV}."
+fi
+
+# 4. Start vLLM in background and clean up automatically on exit
+VLLM_PID=""
+cleanup() {
+  if [[ -n "${VLLM_PID}" ]] && kill -0 "${VLLM_PID}" 2>/dev/null; then
+    echo "Stopping vLLM server (pid=${VLLM_PID})..."
+    kill "${VLLM_PID}" 2>/dev/null || true
+    wait "${VLLM_PID}" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT INT TERM
+
+echo "[4/4] Launching vLLM server (logging to ${VLLM_LOG})..."
+mkdir -p "${HF_HOME}" "${OUT_DIR}"
+"${VLLM_VENV}/bin/vllm" serve "${MODEL}" \
+  --host 127.0.0.1 \
+  --port "${VLLM_PORT}" \
+  --max-model-len "${MAX_MODEL_LEN}" \
+  --enable-auto-tool-choice \
+  --tool-call-parser qwen3_coder \
+  --reasoning-parser qwen3 \
+  >"${VLLM_LOG}" 2>&1 &
+VLLM_PID=$!
+
+echo "Waiting for vLLM at http://127.0.0.1:${VLLM_PORT}/v1/models ..."
+for attempt in $(seq 1 180); do
+  if ! kill -0 "${VLLM_PID}" 2>/dev/null; then
+    echo "ERROR: vLLM server exited unexpectedly! Last 40 log lines:" >&2
+    tail -n 40 "${VLLM_LOG}" >&2 || true
+    exit 1
+  fi
+  if curl -sf "http://127.0.0.1:${VLLM_PORT}/v1/models" >/dev/null 2>&1; then
+    echo "vLLM is READY after $((attempt * 5))s!"
+    break
+  fi
+  if [[ "${attempt}" -eq 180 ]]; then
+    echo "ERROR: Timed out waiting for vLLM after 15 minutes. Last 40 log lines:" >&2
+    tail -n 40 "${VLLM_LOG}" >&2 || true
+    exit 1
+  fi
+  if (( attempt % 6 == 0 )); then
+    echo "  ...still starting vLLM ($((attempt * 5))s elapsed; see ${VLLM_LOG})"
+  fi
+  sleep 5
+done
+
+# Build split args cleanly
+split_args=()
+if [[ -n "${SPLITS}" ]]; then
+  # shellcheck disable=SC2206
+  split_args=(--splits ${SPLITS})
+else
+  split_args=(--split "${SPLIT}")
+fi
+
+echo "Running resumable Stage 3 evaluation..."
+cd "${REPO_DIR}"
+uv run python scripts/eval_stage3_checkpoint.py eval \
+  --provider openai \
+  --base-url "http://127.0.0.1:${VLLM_PORT}/v1" \
+  --model "${MODEL}" \
+  --checkpoint-label "${CHECKPOINT_LABEL}" \
+  "${split_args[@]}" \
+  --difficulty "${DIFFICULTY}" \
+  --count "${COUNT}" \
+  --rollouts "${ROLLOUTS}" \
+  --enable-thinking \
+  --max-tokens "${MAX_TOKENS}" \
+  --max-turns "${MAX_TURNS}" \
+  --max-tool-calls "${MAX_TOOL_CALLS}" \
+  --concurrency "${CONCURRENCY}" \
+  --resume \
+  --out-dir "${OUT_DIR}"
+
+echo ""
+echo "=== DONE! Output files in ${OUT_DIR}: ==="
+ls -lh "${OUT_DIR}"
+echo "IMPORTANT: Download/verify your results and click TERMINATE on your RunPod pod to stop billing."
