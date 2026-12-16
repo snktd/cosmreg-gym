@@ -29,7 +29,9 @@ MAX_TURNS="${MAX_TURNS:-28}"
 MAX_TOOL_CALLS="${MAX_TOOL_CALLS:-55}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-49152}"
 OUT_DIR="${OUT_DIR:-/workspace/results/stage3/base_avg4}"
-HF_HOME="${HF_HOME:-/workspace/hf_cache}"
+# Always keep Hugging Face cache on local container disk (/root/hf_cache) by default:
+# RunPod Object Store FUSE mounts at /workspace break HF snapshot symlinks & chmod!
+HF_HOME="${HF_HOME_OVERRIDE:-/root/hf_cache}"
 VLLM_PORT="${VLLM_PORT:-8000}"
 VLLM_LOG="${VLLM_LOG:-/tmp/vllm_serve.log}"
 REQUIRE_RESUME_LINES="${REQUIRE_RESUME_LINES:-0}"
@@ -83,6 +85,8 @@ if [[ ! -x "${VLLM_VENV}/bin/vllm" ]]; then
   echo "[3/4] Installing vLLM >= 0.17.0 in ${VLLM_VENV}..."
   uv venv "${VLLM_VENV}" --python 3.12
   uv pip install --python "${VLLM_VENV}/bin/python" "vllm>=0.17.0"
+  # Reclaim uv download cache (~4-6 GB) so the 40 GB container disk easily holds 18 GB Qwen3.5-9B weights
+  rm -rf /root/.cache/uv
 else
   echo "[3/4] Reusing existing vLLM venv at ${VLLM_VENV}."
 fi
