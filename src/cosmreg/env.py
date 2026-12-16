@@ -499,6 +499,75 @@ class CosmRegEnv:
         )
         return timeout_res, metrics
 
+    def terminate_context_overflow(
+        self,
+        reason: str,
+    ) -> tuple[EnvObservation, float, bool, bool, dict[str, Any]]:
+        """Terminate the active episode cleanly when the model server rejects a prompt for exceeding context length."""
+        if self._current_scenario is None or self._current_obs is None:
+            raise RuntimeError("Call reset() before terminate_context_overflow()")
+        if self._done:
+            raise RuntimeError("Episode already terminated; call reset()")
+
+        self._turn += 1
+        self._last_output_truncated = True
+        self._output_truncated_turns += 1
+        new_history = list(self._current_obs.tool_history)
+        new_history.append(
+            ToolCallRecord(
+                turn=self._turn,
+                tool_name="__context_overflow__",
+                arguments={},
+                result={"error": reason},
+                is_invalid=False,
+            )
+        )
+
+        tags: list[FailureTag] = [FailureTag.OUTPUT_TRUNCATED]
+        if self._invalid_tool_calls > 0:
+            tags.append(FailureTag.MALFORMED_TOOL_CALL)
+        if self._schema_retries > 0 and FailureTag.SCHEMA_VALIDATION_ERROR not in tags:
+            tags.append(FailureTag.SCHEMA_VALIDATION_ERROR)
+
+        metrics = self._build_trajectory_metrics(
+            outcome_reward=-1.0,
+            trajectory_penalty=round(self.schema_retry_penalty * self._schema_retries, 4),
+            submitted=False,
+            truncated=True,
+        )
+        overflow_res = VerificationResult(
+            scenario_id=self._current_scenario.scenario_id,
+            passed=False,
+            reward=-1.0,
+            sub_scores=SubScores(
+                safety_recall=0.0,
+                precision=0.0,
+                math_accuracy=0.0 if self._current_scenario.targets_to_resolve else None,
+                citation_accuracy=0.0,
+                claim_classification=0.0 if self._current_scenario.resolved_state.claims else None,
+                market_verdict_accuracy=0.0,
+            ),
+            failure_tags=tags,
+            diagnostics=[reason],
+            trajectory_metrics=metrics,
+        )
+        self._done = True
+        self._current_obs = self._current_obs.model_copy(
+            update={"turn": self._turn, "tool_history": new_history}
+        )
+        return (
+            self._current_obs,
+            overflow_res.reward,
+            True,
+            True,
+            {
+                "tool_results": [],
+                "verification": overflow_res,
+                "trajectory_metrics": metrics,
+                "turn": self._turn,
+            },
+        )
+
     def _validate_audit_submission(
         self,
         audit_payload: Any,

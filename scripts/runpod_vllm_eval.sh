@@ -33,6 +33,7 @@ HF_HOME="${HF_HOME:-/workspace/hf_cache}"
 VLLM_PORT="${VLLM_PORT:-8000}"
 VLLM_LOG="${VLLM_LOG:-/tmp/vllm_serve.log}"
 REQUIRE_RESUME_LINES="${REQUIRE_RESUME_LINES:-0}"
+AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
 REPO_DIR="${REPO_DIR:-/root/cosmreg-gym}"
 VLLM_VENV="${VLLM_VENV:-/root/vllm-env}"
 
@@ -43,7 +44,7 @@ export HF_HOME
 
 echo "=== CosmReg-Gym RunPod Eval Launcher ==="
 echo "Model: ${MODEL} | Split(s): ${SPLITS:-$SPLIT} | Count: ${COUNT} x ${ROLLOUTS} | Concurrency: ${CONCURRENCY}"
-echo "Out dir: ${OUT_DIR} | HF cache: ${HF_HOME}"
+echo "Out dir: ${OUT_DIR} | HF cache: ${HF_HOME} | AUTO_STOP_POD: ${AUTO_STOP_POD}"
 
 # Guard against accidentally running on a pod where /workspace wasn't mounted
 if [[ "${REQUIRE_RESUME_LINES}" -gt 0 ]]; then
@@ -86,13 +87,20 @@ else
   echo "[3/4] Reusing existing vLLM venv at ${VLLM_VENV}."
 fi
 
-# 4. Start vLLM in background and clean up automatically on exit
+# 4. Start vLLM in background and clean up + auto-stop pod automatically on exit or error
 VLLM_PID=""
 cleanup() {
+  local exit_code=$?
   if [[ -n "${VLLM_PID}" ]] && kill -0 "${VLLM_PID}" 2>/dev/null; then
     echo "Stopping vLLM server (pid=${VLLM_PID})..."
     kill "${VLLM_PID}" 2>/dev/null || true
     wait "${VLLM_PID}" 2>/dev/null || true
+  fi
+  sync || true
+  if [[ "${AUTO_STOP_POD}" == "1" ]] && [[ -n "${RUNPOD_POD_ID:-}" ]] && command -v runpodctl >/dev/null 2>&1; then
+    echo "AUTO_STOP_POD=1 (exit=${exit_code}): stopping RunPod pod ${RUNPOD_POD_ID} to prevent idle billing..."
+    sleep 3
+    runpodctl stop pod "${RUNPOD_POD_ID}" || true
   fi
 }
 trap cleanup EXIT INT TERM

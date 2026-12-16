@@ -430,6 +430,21 @@ def _is_local_base_url(url: str | None) -> bool:
     return host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
 
+def _is_context_length_error(exc: Exception) -> bool:
+    """Return True when a provider HTTP 400 indicates the prompt exceeded the server's max context length."""
+    msg = str(exc).lower()
+    return any(
+        needle in msg
+        for needle in (
+            "maximum context length",
+            "context_length_exceeded",
+            "prompt is too long",
+            "exceeds the maximum number of tokens",
+            "exceeds maximum context",
+        )
+    )
+
+
 # ---------------------------------------------------------------------------
 # Provider-Agnostic Multi-Turn Tool-Calling Harness
 # ---------------------------------------------------------------------------
@@ -592,9 +607,24 @@ class MultiTurnHarness:
                 for extra_k, extra_v in self.extra_body.items():
                     payload.setdefault(extra_k, copy.deepcopy(extra_v))
 
-            data, _, _ = self._http_transport._post_with_retries(
-                url, headers=headers, json_body=payload
-            )
+            try:
+                data, _, _ = self._http_transport._post_with_retries(
+                    url, headers=headers, json_body=payload
+                )
+            except ProviderError as exc:
+                if _is_context_length_error(exc):
+                    turn_metadata.append(
+                        {
+                            "turn": turn_idx,
+                            "stop_reason": "context_length_exceeded",
+                            "output_truncated": True,
+                            "text_only": False,
+                            "tool_calls_count": 0,
+                        }
+                    )
+                    _, _, done, _, step_info = env.terminate_context_overflow(str(exc))
+                    break
+                raise
             u = data.get("usage") or {}
             usage_tot["input_tokens"] += int(u.get("prompt_tokens", 0))
             usage_tot["output_tokens"] += int(u.get("completion_tokens", 0))

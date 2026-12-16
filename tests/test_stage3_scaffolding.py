@@ -864,4 +864,126 @@ def test_eval_stage3_mock_openai_server_resume_thinking_and_compare(tmp_path: Pa
         server.server_close()
 
 
+def test_eval_stage3_graceful_context_overflow_handling(tmp_path: Path) -> None:
+    """Verify HTTP 400 maximum context length terminates ONLY that episode with output_truncated (-1.0) without aborting the batch."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from cosmreg.generator import CosmRegScenarioGenerator
+    from cosmreg.harness import _build_oracle_audit
+    from cosmreg.rules import RuleEngine
+
+    eval_mod = _load_script_module("eval_stage3_checkpoint.py")
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine)
+    sc1 = gen.generate(seed=200001, difficulty="messy_compound", split="ood_test")
+    oracle1 = _build_oracle_audit(sc1, engine).model_dump(mode="json")
+    oracle1.pop("scenario_id", None)
+
+    class _OverflowMockHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            msgs = body.get("messages") or []
+            user_text = str(msgs[1].get("content", "")) if len(msgs) > 1 else ""
+
+            # Episode 200000 simulates vLLM HTTP 400 context overflow; 200001 succeeds cleanly
+            if "G3-OD-200000" in user_text:
+                err_payload = {
+                    "error": {
+                        "message": (
+                            "This model's maximum context length is 49152 tokens. "
+                            "However, your prompt contains at least 49153 input tokens."
+                        ),
+                        "type": "BadRequestError",
+                        "param": "input_tokens",
+                        "code": 400,
+                    }
+                }
+                encoded = json.dumps(err_payload).encode("utf-8")
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(encoded)))
+                self.end_headers()
+                self.wfile.write(encoded)
+                return
+
+            resp = {
+                "id": "chatcmpl-ok",
+                "object": "chat.completion",
+                "model": body.get("model", "Qwen/Qwen3.5-9B"),
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_sub_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "submit_audit",
+                                        "arguments": json.dumps(oracle1),
+                                    },
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150},
+            }
+            encoded = json.dumps(resp).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _OverflowMockHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        out_dir = tmp_path / "overflow_eval"
+        rc = eval_mod.main(
+            [
+                "eval",
+                "--provider", "openai",
+                "--base-url", f"http://127.0.0.1:{port}/v1",
+                "--api-key-env", "NONE",
+                "--model", "Qwen/Qwen3.5-9B",
+                "--checkpoint-label", "overflow_test",
+                "--split", "ood_test",
+                "--difficulty", "messy_compound",
+                "--count", "2",
+                "--rollouts", "1",
+                "--enable-thinking",
+                "--concurrency", "2",
+                "--allow-dirty",
+                "--out-dir", str(out_dir),
+            ]
+        )
+        assert rc == 0
+        out_json = next(out_dir.glob("*_overflow_test.json"))
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        by_sid = {r["scenario_id"]: r for r in data["scenarios"]}
+        assert by_sid["G3-OD-200000"]["verification"]["passed"] is False
+        assert by_sid["G3-OD-200000"]["verification"]["reward"] == -1.0
+        assert by_sid["G3-OD-200000"]["verification"]["failure_tags"] == ["output_truncated"]
+        assert by_sid["G3-OD-200000"]["trajectory_metrics"]["submitted"] is False
+        assert by_sid["G3-OD-200000"]["trajectory_metrics"]["output_truncated_turns"] == 1
+        assert by_sid["G3-OD-200001"]["verification"]["passed"] is True
+        assert data["metrics"]["total_output_truncated_turns"] == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+
 
