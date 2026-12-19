@@ -4,14 +4,16 @@
 # Usage on a RunPod 1x H100 80GB pod (with your Object Store / Network Volume mounted at /workspace):
 #   curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/main/scripts/runpod_vllm_eval.sh | bash
 #
-# Optional overrides (pass before `bash`):
+# Optional overrides (pass directly before `bash`, NOT before `curl`):
 #   REQUIRE_RESUME_LINES=300   # Fail fast if /workspace checkpoint ledger has fewer lines (guards mount)
+#   REPO_BRANCH=stage3-phase34 # Git branch to clone/checkout (default: main)
+#   VLLM_VERSION=0.35.0        # Exact pinned vLLM version (default: 0.35.0, matching Phase 3.3)
 #   SPLIT=ood_test             # Single split (or set SPLITS="val ood_test ood_heldout_only")
 #   COUNT=120 ROLLOUTS=4 CONCURRENCY=12 CHECKPOINT_LABEL=base
 #   OUT_DIR=/workspace/results/stage3/base_avg4
 #
 # To run detached so closing your browser never interrupts it:
-#   nohup bash -c 'REQUIRE_RESUME_LINES=300 curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/main/scripts/runpod_vllm_eval.sh | bash' > /workspace/eval_run.log 2>&1 &
+#   nohup bash -c 'curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/main/scripts/runpod_vllm_eval.sh | REQUIRE_RESUME_LINES=300 bash' > /workspace/eval_run.log 2>&1 &
 #   tail -f /workspace/eval_run.log
 
 set -euo pipefail
@@ -32,6 +34,7 @@ OUT_DIR="${OUT_DIR:-/workspace/results/stage3/base_avg4}"
 # Always keep Hugging Face cache on local container disk (/root/hf_cache) by default:
 # RunPod Object Store FUSE mounts at /workspace break HF snapshot symlinks & chmod!
 HF_HOME="${HF_HOME_OVERRIDE:-/root/hf_cache}"
+VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
 VLLM_PORT="${VLLM_PORT:-8000}"
 VLLM_LOG="${VLLM_LOG:-/tmp/vllm_serve.log}"
 REQUIRE_RESUME_LINES="${REQUIRE_RESUME_LINES:-0}"
@@ -44,9 +47,10 @@ export PATH="$HOME/.local/bin:$PATH"
 export UV_CACHE_DIR="/root/.cache/uv"
 export UV_LINK_MODE="copy"
 export HF_HOME
+export MODEL
 
 echo "=== CosmReg-Gym RunPod Eval Launcher ==="
-echo "Model: ${MODEL} | Branch: ${REPO_BRANCH} | Split(s): ${SPLITS:-$SPLIT} | Count: ${COUNT} x ${ROLLOUTS} | Concurrency: ${CONCURRENCY}"
+echo "Model: ${MODEL} | Branch: ${REPO_BRANCH} | vLLM: ==${VLLM_VERSION} | Split(s): ${SPLITS:-$SPLIT} | Count: ${COUNT} x ${ROLLOUTS} | Concurrency: ${CONCURRENCY}"
 echo "Out dir: ${OUT_DIR} | HF cache: ${HF_HOME} | AUTO_STOP_POD: ${AUTO_STOP_POD}"
 
 # Guard against accidentally running on a pod where /workspace wasn't mounted
@@ -83,15 +87,19 @@ else
 fi
 (cd "${REPO_DIR}" && uv sync)
 
-# 3. Install vLLM >= 0.17.0 in dedicated venv on /root
-if [[ ! -x "${VLLM_VENV}/bin/vllm" ]]; then
-  echo "[3/4] Installing vLLM >= 0.17.0 in ${VLLM_VENV}..."
-  uv venv "${VLLM_VENV}" --python 3.12
-  uv pip install --python "${VLLM_VENV}/bin/python" "vllm>=0.17.0"
+# 3. Install exact pinned vLLM in dedicated venv on /root
+INSTALLED_VLLM=""
+if [[ -x "${VLLM_VENV}/bin/python" ]]; then
+  INSTALLED_VLLM="$("${VLLM_VENV}/bin/python" -c 'import vllm; print(vllm.__version__)' 2>/dev/null || true)"
+fi
+if [[ ! -x "${VLLM_VENV}/bin/vllm" || "${INSTALLED_VLLM}" != "${VLLM_VERSION}" ]]; then
+  echo "[3/4] Installing exact pinned vllm==${VLLM_VERSION} in ${VLLM_VENV} (found='${INSTALLED_VLLM:-none}')..."
+  uv venv "${VLLM_VENV}" --python 3.12 --clear
+  uv pip install --python "${VLLM_VENV}/bin/python" "vllm==${VLLM_VERSION}"
   # Reclaim uv download cache (~4-6 GB) so the 40 GB container disk easily holds 18 GB Qwen3.5-9B weights
   rm -rf /root/.cache/uv
 else
-  echo "[3/4] Reusing existing vLLM venv at ${VLLM_VENV}."
+  echo "[3/4] Reusing existing vLLM venv at ${VLLM_VENV} (vllm==${INSTALLED_VLLM})."
 fi
 
 # 4. Start vLLM in background and clean up + auto-stop pod automatically on exit or error
@@ -112,15 +120,19 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+VLLM_LAUNCH_FLAGS=(
+  --host 127.0.0.1
+  --port "${VLLM_PORT}"
+  --max-model-len "${MAX_MODEL_LEN}"
+  --enable-auto-tool-choice
+  --tool-call-parser qwen3_coder
+  --reasoning-parser qwen3
+)
+
 echo "[4/4] Launching vLLM server (logging to ${VLLM_LOG})..."
 mkdir -p "${HF_HOME}" "${OUT_DIR}"
 "${VLLM_VENV}/bin/vllm" serve "${MODEL}" \
-  --host 127.0.0.1 \
-  --port "${VLLM_PORT}" \
-  --max-model-len "${MAX_MODEL_LEN}" \
-  --enable-auto-tool-choice \
-  --tool-call-parser qwen3_coder \
-  --reasoning-parser qwen3 \
+  "${VLLM_LAUNCH_FLAGS[@]}" \
   >"${VLLM_LOG}" 2>&1 &
 VLLM_PID=$!
 
@@ -146,6 +158,12 @@ for attempt in $(seq 1 180); do
   sleep 5
 done
 
+DETECTED_VLLM_VERSION="$("${VLLM_VENV}/bin/python" -c 'import vllm; print(vllm.__version__)')"
+CHAT_TEMPLATE_SHA256="$("${VLLM_VENV}/bin/python" -c 'import hashlib, os; from transformers import AutoTokenizer; tok = AutoTokenizer.from_pretrained(os.environ["MODEL"]); ct = tok.chat_template or ""; print(hashlib.sha256(ct.encode("utf-8")).hexdigest())')"
+VLLM_LAUNCH_FLAGS_JSON="$("${VLLM_VENV}/bin/python" -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "${VLLM_LAUNCH_FLAGS[@]}")"
+echo "Server provenance: vllm_version=${DETECTED_VLLM_VERSION} | chat_template_sha256=${CHAT_TEMPLATE_SHA256}"
+echo "Server launch flags: ${VLLM_LAUNCH_FLAGS_JSON}"
+
 # Build split args cleanly
 split_args=()
 if [[ -n "${SPLITS}" ]]; then
@@ -167,6 +185,10 @@ uv run python scripts/eval_stage3_checkpoint.py eval \
   --count "${COUNT}" \
   --rollouts "${ROLLOUTS}" \
   --enable-thinking \
+  --log-transcripts \
+  --vllm-version "${DETECTED_VLLM_VERSION}" \
+  --vllm-launch-flags "${VLLM_LAUNCH_FLAGS_JSON}" \
+  --chat-template-sha256 "${CHAT_TEMPLATE_SHA256}" \
   --max-tokens "${MAX_TOKENS}" \
   --max-turns "${MAX_TURNS}" \
   --max-tool-calls "${MAX_TOOL_CALLS}" \

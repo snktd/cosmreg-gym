@@ -494,3 +494,168 @@ def test_gated_stage3_metrics_flags_in_aggregate_and_compare(tmp_path: Path) -> 
     assert cmp_s3["seed_type_paired"]["decoy"]["delta_pp"] == pytest.approx(0.0)
     assert cmp_s3["candidate"]["stage3_metrics"]["allergen_disclosure"]["recall"] == 1.0
     assert "Honest Stage 3 Seed-Type Breakdown" in cmp_mod.render_comparison_markdown(cmp_s3)
+
+
+def test_a2_outbound_openai_request_bytes_identical_with_transcript_logging_on_vs_off() -> None:
+    """Prove raw outbound OpenAI HTTP request bytes are byte-for-byte identical with transcript logging on vs off."""
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine, default_difficulty="small_rl", default_split="val")
+    scenario = gen.generate(seed=100001, difficulty="small_rl", split="val")
+
+    submit_args = {
+        "overall_verdict": "COMPLIANT",
+        "market_verdicts": {m.value: "COMPLIANT" for m in scenario.resolved_state.markets},
+        "violations": [],
+        "claim_audits": [
+            {"claim_id": c.claim_id, "classification": "COSMETIC_COMPLIANT", "rule_id": None}
+            for c in scenario.resolved_state.claims
+        ],
+        "resolved_concentrations_pct": {},
+        "missing_blocking_documents": [],
+    }
+
+    def _run_capture_raw_bytes(log_transcripts: bool) -> tuple[list[bytes], dict[str, Any]]:
+        raw_request_bodies: list[bytes] = []
+        turn_counter = {"n": 0}
+
+        def _handler(request: httpx.Request) -> httpx.Response:
+            raw_request_bodies.append(bytes(request.content))
+            turn_counter["n"] += 1
+            if turn_counter["n"] == 1:
+                return httpx.Response(
+                    200,
+                    json={
+                        "choices": [
+                            {
+                                "finish_reason": "tool_calls",
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "",
+                                    "reasoning_content": "Inspect QMS documents first.",
+                                    "tool_calls": [
+                                        {
+                                            "id": "tc_1",
+                                            "type": "function",
+                                            "function": {"name": "list_qms_documents", "arguments": "{}"},
+                                        }
+                                    ],
+                                },
+                            }
+                        ],
+                        "usage": {"prompt_tokens": 500, "completion_tokens": 42, "total_tokens": 542},
+                    },
+                )
+            if turn_counter["n"] == 2:
+                # Text-only turn (no tool call) to exercise both branches of _run_openai_loop
+                return httpx.Response(
+                    200,
+                    json={
+                        "choices": [
+                            {
+                                "finish_reason": "stop",
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "Reviewing document list before submitting.",
+                                    "reasoning": "Double-checking label obligations.",
+                                },
+                            }
+                        ],
+                        "usage": {"prompt_tokens": 620, "completion_tokens": 25, "total_tokens": 645},
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "finish_reason": "tool_calls",
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "reasoning_content": "Ready to submit audit.",
+                                "tool_calls": [
+                                    {
+                                        "id": "tc_2",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "submit_audit",
+                                            "arguments": json.dumps(submit_args),
+                                        },
+                                    }
+                                ],
+                            },
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 710, "completion_tokens": 90, "total_tokens": 800},
+                },
+            )
+
+        env = CosmRegEnv(
+            scenarios=[scenario],
+            rule_engine=engine,
+            gate2_mode=True,
+            enable_text_search=True,
+            regulation_mode="raw_statute",
+            max_turns=10,
+            max_tool_calls=20,
+        )
+        client = httpx.Client(transport=httpx.MockTransport(_handler))
+        harness = MultiTurnHarness(
+            provider="openai",
+            model="Qwen/Qwen3.5-9B",
+            api_key="test-key",
+            base_url="http://127.0.0.1:8000/v1",
+            temperature=0.6,
+            top_p=0.95,
+            extra_body={"chat_template_kwargs": {"enable_thinking": True}},
+            log_turn_transcripts=log_transcripts,
+            http_client=client,
+        )
+        rec = harness.run_episode(env, scenario.scenario_id)
+        return raw_request_bodies, rec
+
+    bytes_off, rec_off = _run_capture_raw_bytes(False)
+    bytes_on, rec_on = _run_capture_raw_bytes(True)
+
+    assert len(bytes_off) == 3
+    assert len(bytes_on) == 3
+    for idx, (b_off, b_on) in enumerate(zip(bytes_off, bytes_on, strict=True)):
+        assert b_on == b_off, f"Outbound HTTP request bytes diverged on turn {idx + 1}"
+
+    assert rec_on["turn_metadata"][0]["reasoning"] == "Inspect QMS documents first."
+    assert rec_on["turn_metadata"][1]["reasoning"] == "Double-checking label obligations."
+    assert rec_on["turn_metadata"][2]["prompt_tokens"] == 710
+    assert "reasoning" not in rec_off["turn_metadata"][0]
+
+
+def test_eval_stage3_records_server_metadata_in_results_json(tmp_path: Path) -> None:
+    """Confirm vllm_version, vllm_launch_flags, and chat_template_sha256 persist in results JSON."""
+    import eval_stage3_checkpoint as eval_mod
+
+    flags = ["--host", "127.0.0.1", "--port", "8000", "--max-model-len", "49152"]
+    sha = "a" * 64
+    payload, json_path, _ = eval_mod.run_stage3_split_eval(
+        provider="mock",
+        model="oracle_tool_agent",
+        split="val",
+        difficulty="small_rl",
+        count=1,
+        rollouts=1,
+        vllm_version="0.35.0",
+        vllm_launch_flags=json.dumps(flags),
+        chat_template_sha256=sha,
+        resume=False,
+        out_dir=tmp_path,
+    )
+
+    saved = load_json_maybe_gzip(json_path)
+    for obj in (payload, saved):
+        assert obj["server_metadata"] == {
+            "vllm_version": "0.35.0",
+            "vllm_launch_flags": flags,
+            "chat_template_sha256": sha,
+        }
+        assert obj["eval_config"]["vllm_version"] == "0.35.0"
+        assert obj["eval_config"]["vllm_launch_flags"] == flags
+        assert obj["eval_config"]["chat_template_sha256"] == sha
+

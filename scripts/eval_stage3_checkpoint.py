@@ -319,6 +319,9 @@ def run_stage3_split_eval(
     top_p: float | None = None,
     enable_thinking: bool | None = None,
     log_turn_transcripts: bool = True,
+    vllm_version: str | None = None,
+    vllm_launch_flags: Sequence[str] | str | None = None,
+    chat_template_sha256: str | None = None,
     gzip_threshold_bytes: int = GZIP_OUTPUT_THRESHOLD_BYTES,
     concurrency: int = 4,
     resume: bool = True,
@@ -478,6 +481,24 @@ def run_stage3_split_eval(
     safe_base_url = redact_url(base_url)
     display_model = f"{model}@{checkpoint_label}" if (checkpoint_label and provider != "mock") else model
 
+    parsed_launch_flags: list[str] | None = None
+    if isinstance(vllm_launch_flags, str):
+        raw_flags = vllm_launch_flags.strip()
+        if raw_flags:
+            try:
+                loaded = json.loads(raw_flags)
+                parsed_launch_flags = [str(x) for x in loaded] if isinstance(loaded, list) else raw_flags.split()
+            except json.JSONDecodeError:
+                parsed_launch_flags = raw_flags.split()
+    elif vllm_launch_flags is not None:
+        parsed_launch_flags = [str(x) for x in vllm_launch_flags]
+
+    server_metadata: dict[str, Any] = {
+        "vllm_version": vllm_version,
+        "vllm_launch_flags": parsed_launch_flags,
+        "chat_template_sha256": chat_template_sha256,
+    }
+
     eval_cfg: dict[str, Any] = {
         "provider": provider,
         "model": model,
@@ -485,6 +506,9 @@ def run_stage3_split_eval(
         "base_url": safe_base_url,
         "enable_thinking": enable_thinking,
         "log_turn_transcripts": bool(log_turn_transcripts),
+        "vllm_version": vllm_version,
+        "vllm_launch_flags": parsed_launch_flags,
+        "chat_template_sha256": chat_template_sha256,
         "temperature": eff_temp,
         "top_p": eff_top_p,
         "rollouts_per_example": rollouts,
@@ -531,6 +555,7 @@ def run_stage3_split_eval(
         "base_model": model,
         "checkpoint_label": checkpoint_label,
         "base_url": safe_base_url,
+        "server_metadata": server_metadata,
         "enable_thinking": enable_thinking,
         "temperature": eff_temp,
         "top_p": eff_top_p,
@@ -697,6 +722,9 @@ def _cmd_eval(args: argparse.Namespace) -> int:
                 top_p=args.top_p,
                 enable_thinking=args.enable_thinking,
                 log_turn_transcripts=args.log_transcripts,
+                vllm_version=args.vllm_version,
+                vllm_launch_flags=args.vllm_launch_flags,
+                chat_template_sha256=args.chat_template_sha256,
                 concurrency=args.concurrency,
                 resume=args.resume,
                 out_dir=args.out_dir,
@@ -914,6 +942,21 @@ def build_parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         default=True,
         help="Record per-turn assistant content, reasoning, finish_reason, and token usage (default: True).",
+    )
+    p_eval.add_argument(
+        "--vllm-version",
+        default=None,
+        help="Exact inference server / vLLM version recorded into eval_config & server_metadata.",
+    )
+    p_eval.add_argument(
+        "--vllm-launch-flags",
+        default=None,
+        help="Exact vLLM launch flags (JSON list or space-separated string) recorded into results JSON.",
+    )
+    p_eval.add_argument(
+        "--chat-template-sha256",
+        default=None,
+        help="SHA-256 hex digest of the loaded tokenizer chat_template recorded into results JSON.",
     )
     p_eval.add_argument("--concurrency", type=int, default=4)
     p_eval.add_argument(
