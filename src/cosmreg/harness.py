@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import gzip
 import json
 import os
 import subprocess
@@ -47,6 +48,45 @@ from cosmreg.schemas import (
     Scenario,
     Verdict,
 )
+
+GZIP_OUTPUT_THRESHOLD_BYTES: int = 100 * 1024 * 1024
+
+
+def load_json_maybe_gzip(path: Path) -> Any:
+    """Load JSON from either a plain ``.json`` or gzip-compressed ``.json.gz`` file."""
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            return json.load(fh)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json_maybe_gzip(
+    path: Path,
+    payload: Any,
+    *,
+    gzip_threshold_bytes: int = GZIP_OUTPUT_THRESHOLD_BYTES,
+    indent: int | None = 2,
+) -> Path:
+    """Atomically write JSON, gzip-compressing to ``<path>.gz`` if serialized size exceeds threshold."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    serialized = (
+        json.dumps(payload, indent=indent, ensure_ascii=False) + "\n"
+        if indent is not None
+        else json.dumps(payload, separators=(",", ":"), ensure_ascii=False) + "\n"
+    )
+    raw_bytes = serialized.encode("utf-8")
+    if len(raw_bytes) > gzip_threshold_bytes:
+        target = path if path.suffix == ".gz" else path.with_name(f"{path.name}.gz")
+        tmp_path = target.with_name(f".{target.name}.tmp.{os.getpid()}")
+        with gzip.open(tmp_path, "wb", compresslevel=6) as fh:
+            fh.write(raw_bytes)
+        os.replace(tmp_path, target)
+        return target
+
+    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp_path.write_bytes(raw_bytes)
+    os.replace(tmp_path, path)
+    return path
 
 
 def get_git_metadata(cwd: Path | None = None) -> tuple[str | None, bool | None]:
@@ -468,6 +508,7 @@ class MultiTurnHarness:
         reasoning_effort: ReasoningEffort | None = None,
         max_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
         extra_body: dict[str, Any] | None = None,
+        log_turn_transcripts: bool = False,
         http_client: httpx.Client | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -480,6 +521,7 @@ class MultiTurnHarness:
         self.reasoning_effort = reasoning_effort
         self.max_tokens = max(1, int(max_tokens))
         self.extra_body = copy.deepcopy(extra_body) if extra_body is not None else None
+        self.log_turn_transcripts = bool(log_turn_transcripts)
         self._http_transport = LLMProviderClient(
             provider=provider,
             model=model,
@@ -613,19 +655,32 @@ class MultiTurnHarness:
                 )
             except ProviderError as exc:
                 if _is_context_length_error(exc):
-                    turn_metadata.append(
-                        {
-                            "turn": turn_idx,
-                            "stop_reason": "context_length_exceeded",
-                            "output_truncated": True,
-                            "text_only": False,
-                            "tool_calls_count": 0,
-                        }
-                    )
+                    overflow_meta: dict[str, Any] = {
+                        "turn": turn_idx,
+                        "stop_reason": "context_length_exceeded",
+                        "output_truncated": True,
+                        "text_only": False,
+                        "tool_calls_count": 0,
+                    }
+                    if self.log_turn_transcripts:
+                        overflow_meta.update(
+                            {
+                                "finish_reason": "context_length_exceeded",
+                                "content": None,
+                                "reasoning": None,
+                                "prompt_tokens": None,
+                                "completion_tokens": None,
+                            }
+                        )
+                    turn_metadata.append(overflow_meta)
                     _, _, done, _, step_info = env.terminate_context_overflow(str(exc))
                     break
                 raise
             u = data.get("usage") or {}
+            prompt_tokens = int(u["prompt_tokens"]) if u.get("prompt_tokens") is not None else None
+            completion_tokens = (
+                int(u["completion_tokens"]) if u.get("completion_tokens") is not None else None
+            )
             usage_tot["input_tokens"] += int(u.get("prompt_tokens", 0))
             usage_tot["output_tokens"] += int(u.get("completion_tokens", 0))
             usage_tot["total_tokens"] += int(u.get("total_tokens", 0))
@@ -637,18 +692,32 @@ class MultiTurnHarness:
             messages.append(assistant_msg)
             raw_calls = assistant_msg.get("tool_calls") or []
 
+            transcript_fields: dict[str, Any] = {}
+            if self.log_turn_transcripts:
+                reasoning_text = assistant_msg.get("reasoning_content")
+                if reasoning_text is None:
+                    reasoning_text = assistant_msg.get("reasoning")
+                transcript_fields = {
+                    "finish_reason": stop_reason,
+                    "content": assistant_msg.get("content"),
+                    "reasoning": reasoning_text,
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                }
+
             if not raw_calls:
                 text = (assistant_msg.get("content") or "").strip()
                 is_direct_json = text.startswith("{") and '"overall_verdict"' in text
-                turn_metadata.append(
-                    {
-                        "turn": turn_idx,
-                        "stop_reason": stop_reason,
-                        "output_truncated": output_truncated,
-                        "text_only": not is_direct_json and not output_truncated,
-                        "tool_calls_count": 0,
-                    }
-                )
+                turn_entry: dict[str, Any] = {
+                    "turn": turn_idx,
+                    "stop_reason": stop_reason,
+                    "output_truncated": output_truncated,
+                    "text_only": not is_direct_json and not output_truncated,
+                    "tool_calls_count": 0,
+                }
+                if self.log_turn_transcripts:
+                    turn_entry.update(transcript_fields)
+                turn_metadata.append(turn_entry)
                 if is_direct_json:
                     _, _, done, _, step_info = env.step(text)
                     break
@@ -685,15 +754,16 @@ class MultiTurnHarness:
                     {"id": tc.get("id"), "name": fn.get("name", ""), "arguments": args_obj}
                 )
 
-            turn_metadata.append(
-                {
-                    "turn": turn_idx,
-                    "stop_reason": stop_reason,
-                    "output_truncated": output_truncated,
-                    "text_only": False,
-                    "tool_calls_count": len(parsed_calls),
-                }
-            )
+            tool_turn_entry: dict[str, Any] = {
+                "turn": turn_idx,
+                "stop_reason": stop_reason,
+                "output_truncated": output_truncated,
+                "text_only": False,
+                "tool_calls_count": len(parsed_calls),
+            }
+            if self.log_turn_transcripts:
+                tool_turn_entry.update(transcript_fields)
+            turn_metadata.append(tool_turn_entry)
             _, _, done, _, step_info = env.step_tool_calls(
                 parsed_calls,
                 stop_reason=stop_reason,
@@ -1454,6 +1524,8 @@ def evaluate_gate2_model(
     temperature: float | None = 0.0,
     top_p: float | None = None,
     extra_body: dict[str, Any] | None = None,
+    log_turn_transcripts: bool = False,
+    gzip_threshold_bytes: int = GZIP_OUTPUT_THRESHOLD_BYTES,
     concurrency: int = 1,
     out_dir: Path | None = None,
     http_client: httpx.Client | None = None,
@@ -1586,6 +1658,7 @@ def evaluate_gate2_model(
             reasoning_effort=reasoning_effort,
             max_tokens=max_tokens,
             extra_body=extra_body,
+            log_turn_transcripts=log_turn_transcripts,
             http_client=http_client,
         )
         return harness.run_episode(env, scenario.scenario_id)
@@ -1667,9 +1740,13 @@ def evaluate_gate2_model(
         effort_suffix = f"_{reasoning_effort}" if reasoning_effort else ""
         prefix = eff_suite if (is_g3 or is_v01) else ("gate2_5" if is_g25 else "gate2")
         stem = f"{prefix}_{provider}_{safe_model}{effort_suffix}"
-        json_path = out_dir / f"{stem}.json"
+        json_path = write_json_maybe_gzip(
+            out_dir / f"{stem}.json",
+            safe_payload,
+            gzip_threshold_bytes=gzip_threshold_bytes,
+            indent=2,
+        )
         md_path = out_dir / f"{stem}.md"
-        json_path.write_text(json.dumps(safe_payload, indent=2), encoding="utf-8")
         md_path.write_text(render_gate2_markdown_report([safe_payload]), encoding="utf-8")
 
     return payload, json_path, md_path

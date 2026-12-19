@@ -37,6 +37,7 @@ VLLM_LOG="${VLLM_LOG:-/tmp/vllm_serve.log}"
 REQUIRE_RESUME_LINES="${REQUIRE_RESUME_LINES:-0}"
 AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
 REPO_DIR="${REPO_DIR:-/root/cosmreg-gym}"
+REPO_BRANCH="${REPO_BRANCH:-main}"
 VLLM_VENV="${VLLM_VENV:-/root/vllm-env}"
 
 export PATH="$HOME/.local/bin:$PATH"
@@ -45,7 +46,7 @@ export UV_LINK_MODE="copy"
 export HF_HOME
 
 echo "=== CosmReg-Gym RunPod Eval Launcher ==="
-echo "Model: ${MODEL} | Split(s): ${SPLITS:-$SPLIT} | Count: ${COUNT} x ${ROLLOUTS} | Concurrency: ${CONCURRENCY}"
+echo "Model: ${MODEL} | Branch: ${REPO_BRANCH} | Split(s): ${SPLITS:-$SPLIT} | Count: ${COUNT} x ${ROLLOUTS} | Concurrency: ${CONCURRENCY}"
 echo "Out dir: ${OUT_DIR} | HF cache: ${HF_HOME} | AUTO_STOP_POD: ${AUTO_STOP_POD}"
 
 # Guard against accidentally running on a pod where /workspace wasn't mounted
@@ -72,11 +73,13 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 # 2. Clone or update cosmreg-gym on fast local container disk (/root)
-echo "[2/4] Setting up cosmreg-gym in ${REPO_DIR}..."
+echo "[2/4] Setting up cosmreg-gym (${REPO_BRANCH}) in ${REPO_DIR}..."
 if [[ -d "${REPO_DIR}/.git" ]]; then
-  git -C "${REPO_DIR}" pull --ff-only
+  git -C "${REPO_DIR}" fetch origin "${REPO_BRANCH}"
+  git -C "${REPO_DIR}" checkout "${REPO_BRANCH}"
+  git -C "${REPO_DIR}" pull --ff-only origin "${REPO_BRANCH}"
 else
-  git clone https://github.com/snktd/cosmreg-gym.git "${REPO_DIR}"
+  git clone --branch "${REPO_BRANCH}" --single-branch https://github.com/snktd/cosmreg-gym.git "${REPO_DIR}"
 fi
 (cd "${REPO_DIR}" && uv sync)
 

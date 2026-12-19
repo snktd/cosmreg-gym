@@ -49,6 +49,8 @@ if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
 from cosmreg.axis_attribution import AXIS_KEYS, AXIS_LABELS, attribute_episode_axes
+from cosmreg.harness import load_json_maybe_gzip
+from cosmreg.metrics import compute_do_nothing_for_scenarios, compute_stage3_honest_metrics
 
 _Z_95 = 1.959963984540054
 _FAMILY_RE = re.compile(r"\(([a-z0-9_]+)\)")
@@ -199,6 +201,7 @@ def compare_run_payloads(
     n_bootstrap: int = 10_000,
     seed: int = 42,
     include_valid_json: bool = False,
+    include_stage3_metrics: bool = False,
 ) -> dict[str, Any]:
     """Compare two checkpoints (``k = 1`` or multi-rollout ``k >= 1``) paired strictly by ``scenario_id``."""
     base_list = [base_payload] if isinstance(base_payload, dict) else list(base_payload)
@@ -491,6 +494,68 @@ def compare_run_payloads(
             "newly_failing": newly_failing,
             "both_fail": both_fail,
         }
+
+    if include_stage3_metrics:
+        flat_base = [r for sid in ordered_ids for r in base_grouped[sid]]
+        flat_cand = [r for sid in ordered_ids for r in cand_grouped[sid]]
+        eval_cfg = base_list[0].get("eval_config") or {}
+        diff_name = str(eval_cfg.get("difficulty") or "messy_compound")
+        reg_mode = str(base_list[0].get("regulation_mode") or "raw_statute")
+        max_retries = int(base_list[0].get("max_schema_retries", 1))
+        dn_map = compute_do_nothing_for_scenarios(
+            flat_base,
+            difficulty=diff_name,  # type: ignore[arg-type]
+            regulation_mode=reg_mode,  # type: ignore[arg-type]
+            max_schema_retries=max_retries,
+        )
+        base_s3 = compute_stage3_honest_metrics(
+            flat_base,
+            do_nothing_by_scenario_id=dn_map or None,
+            auto_compute_do_nothing=False,
+        )
+        cand_s3 = compute_stage3_honest_metrics(
+            flat_cand,
+            do_nothing_by_scenario_id=dn_map or None,
+            auto_compute_do_nothing=False,
+        )
+        base_info["stage3_metrics"] = base_s3
+        cand_info["stage3_metrics"] = cand_s3
+
+        seed_type_paired: dict[str, Any] = {}
+        for st_idx, (st_key, want_decoy) in enumerate((("decoy", True), ("real_violation", False))):
+            st_indices = [
+                i
+                for i, sid in enumerate(ordered_ids)
+                if bool(base_grouped[sid][0].get("is_compliant_decoy", False)) is want_decoy
+            ]
+            if not st_indices:
+                seed_type_paired[st_key] = {"n_seeds": 0}
+                continue
+            st_b = [base_ep_acc[i] for i in st_indices]
+            st_c = [cand_ep_acc[i] for i in st_indices]
+            st_d = [acc_deltas[i] for i in st_indices]
+            st_rb = [base_rewards[i] for i in st_indices]
+            st_rc = [cand_rewards[i] for i in st_indices]
+            st_rd = [reward_deltas[i] for i in st_indices]
+            st_boot = paired_bootstrap_ci(st_d, n_bootstrap=n_bootstrap, seed=seed + 100 + st_idx)
+            st_p = paired_sign_flip_p(st_d, n_permutations=n_bootstrap, seed=seed + 120 + st_idx)
+            st_rboot = paired_bootstrap_ci(st_rd, n_bootstrap=n_bootstrap, seed=seed + 140 + st_idx)
+            b_mean = sum(st_b) / len(st_b)
+            c_mean = sum(st_c) / len(st_c)
+            seed_type_paired[st_key] = {
+                "n_seeds": len(st_indices),
+                "base_pass_rate": round(b_mean, 4),
+                "candidate_pass_rate": round(c_mean, 4),
+                "delta_pp": round((c_mean - b_mean) * 100.0, 2),
+                "paired_bootstrap_95_ci_pp": [round(st_boot[0] * 100.0, 2), round(st_boot[1] * 100.0, 2)],
+                "sign_flip_permutation_p": round(st_p, 6),
+                "base_mean_reward": round(sum(st_rb) / len(st_rb), 4),
+                "candidate_mean_reward": round(sum(st_rc) / len(st_rc), 4),
+                "reward_delta": round((sum(st_rc) - sum(st_rb)) / len(st_rb), 4),
+                "reward_bootstrap_95_ci": [round(st_rboot[0], 4), round(st_rboot[1], 4)],
+            }
+        out["seed_type_paired"] = seed_type_paired
+
     return out
 
 
@@ -685,6 +750,28 @@ def render_comparison_markdown(report: dict[str, Any]) -> str:
                     f"{fdata['sign_flip_permutation_p']:.4f} |"
                 )
 
+    if report.get("seed_type_paired"):
+        lines.extend(
+            [
+                "",
+                "## Honest Stage 3 Seed-Type Breakdown (Decoy vs. Real-Violation)",
+                "",
+                "| Seed Type | Seeds | Base Pass | Candidate Pass | Delta | Bootstrap 95% CI | Sign-Flip p | Base Rew | Cand Rew | Δ Rew |",
+                "|---|---:|---:|---:|---:|---|---:|---:|---:|---:|",
+            ]
+        )
+        for st_key, st_label in (("real_violation", "Real-Violation (Decision Metric)"), ("decoy", "Compliant Decoys (Guardrail)")):
+            sd = report["seed_type_paired"].get(st_key) or {}
+            if not sd.get("n_seeds"):
+                continue
+            lines.append(
+                f"| {st_label} | {sd['n_seeds']} | {sd['base_pass_rate']*100:.1f}% | "
+                f"{sd['candidate_pass_rate']*100:.1f}% | **{sd['delta_pp']:+.2f} pp** | "
+                f"`[{sd['paired_bootstrap_95_ci_pp'][0]:+.2f}, {sd['paired_bootstrap_95_ci_pp'][1]:+.2f}]` | "
+                f"{sd['sign_flip_permutation_p']:.6f} | {sd['base_mean_reward']:+.4f} | "
+                f"{sd['candidate_mean_reward']:+.4f} | {sd['reward_delta']:+.4f} |"
+            )
+
     return "\n".join(lines) + "\n"
 
 
@@ -700,14 +787,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         nargs="+",
         required=True,
-        help="Baseline run JSON path(s) (pass multiple files to aggregate multi-rollout k>1).",
+        help="Baseline run JSON path(s) (.json or .json.gz; pass multiple files to aggregate multi-rollout k>1).",
     )
     parser.add_argument(
         "--candidate",
         type=Path,
         nargs="+",
         required=True,
-        help="Candidate run JSON path(s) (pass multiple files to aggregate multi-rollout k>1).",
+        help="Candidate run JSON path(s) (.json or .json.gz; pass multiple files to aggregate multi-rollout k>1).",
     )
     parser.add_argument("--base-label", type=str, default=None, help="Optional display label for base model.")
     parser.add_argument(
@@ -725,12 +812,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Include Valid-JSON Rate and Audit Pass | Valid metrics in JSON and Markdown output.",
     )
+    parser.add_argument(
+        "--include-stage3-metrics",
+        action="store_true",
+        help="Include honest Stage 3 metrics and paired decoy vs. real-violation significance tables (default off for frozen v0.2.* parity).",
+    )
     parser.add_argument("--out-json", type=Path, default=None, help="Optional output path for JSON stats.")
     parser.add_argument("--out-md", type=Path, default=None, help="Optional output path for Markdown table.")
     args = parser.parse_args(argv)
 
-    base_payloads = [json.loads(p.read_text(encoding="utf-8")) for p in args.base]
-    cand_payloads = [json.loads(p.read_text(encoding="utf-8")) for p in args.candidate]
+    base_payloads = [load_json_maybe_gzip(p) for p in args.base]
+    cand_payloads = [load_json_maybe_gzip(p) for p in args.candidate]
     report = compare_run_payloads(
         base_payloads,
         cand_payloads,
@@ -739,6 +831,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         n_bootstrap=args.bootstrap_samples,
         seed=args.seed,
         include_valid_json=args.include_valid_json,
+        include_stage3_metrics=args.include_stage3_metrics,
     )
     md = render_comparison_markdown(report)
     print(md, end="")

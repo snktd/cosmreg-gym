@@ -33,7 +33,8 @@ if str(_SRC_DIR) not in sys.path:
 
 from cosmreg.axis_attribution import AXIS_KEYS, AXIS_LABELS, aggregate_axis_stats
 from cosmreg.generator import CosmRegScenarioGenerator
-from cosmreg.harness import get_git_metadata, load_v0_1_public_scenarios
+from cosmreg.harness import get_git_metadata, load_json_maybe_gzip, load_v0_1_public_scenarios
+from cosmreg.metrics import compute_do_nothing_for_scenarios, compute_stage3_honest_metrics
 from cosmreg.rules.engine import RuleEngine
 from cosmreg.schemas import FailureTag, Scenario
 from cosmreg.security import redact_obj
@@ -386,14 +387,18 @@ def build_summary(
     trajectories_dir: Path,
     *,
     format_version: str = "auto",
+    include_stage3_metrics: bool = False,
 ) -> dict[str, Any]:
     """Deterministically build `summary.json` directly from trajectory JSON files."""
-    traj_files = sorted(trajectories_dir.glob("*.json"))
+    traj_files = sorted(
+        [*trajectories_dir.glob("*.json"), *trajectories_dir.glob("*.json.gz")],
+        key=lambda p: p.name,
+    )
     if not traj_files:
         raise FileNotFoundError(f"No trajectory JSON files found in {trajectories_dir}")
 
     loaded_runs: list[tuple[Path, dict[str, Any]]] = [
-        (path, json.loads(path.read_text(encoding="utf-8"))) for path in traj_files
+        (path, load_json_maybe_gzip(path)) for path in traj_files
     ]
     if format_version == "auto":
         use_v02 = any(
@@ -411,10 +416,15 @@ def build_summary(
         run.get("suite") == "gate3_ood_test_messy_compound" and "git_commit" in run
         for _, run in loaded_runs
     )
-    rescore_engine = RuleEngine() if needs_gate3_rescore else None
-    rescore_verifier = DeterministicVerifier(rescore_engine) if rescore_engine else None
-    rescore_generator = CosmRegScenarioGenerator(rule_engine=rescore_engine) if rescore_engine else None
+    rescore_engine = RuleEngine() if (needs_gate3_rescore or include_stage3_metrics) else None
+    rescore_verifier = DeterministicVerifier(rescore_engine) if needs_gate3_rescore and rescore_engine else None
+    rescore_generator = (
+        CosmRegScenarioGenerator(rule_engine=rescore_engine)
+        if needs_gate3_rescore and rescore_engine
+        else None
+    )
     scenario_cache: dict[int, Scenario] = {}
+    do_nothing_cache: dict[tuple[str, str, int, tuple[str, ...]], dict[str, dict[str, Any]]] = {}
 
     schema_tag = FailureTag.SCHEMA_VALIDATION_ERROR.value
     models_entries: list[dict[str, Any]] = []
@@ -599,6 +609,29 @@ def build_summary(
                 "top_failure_tags": top_failure_tags,
             }
         )
+        if include_stage3_metrics:
+            eval_cfg = run.get("eval_config") or {}
+            diff_name = str(eval_cfg.get("difficulty") or "messy_compound")
+            reg_mode = str(run.get("regulation_mode") or "raw_statute")
+            max_retries = int(run.get("max_schema_retries", 1))
+            unique_sids = tuple(sorted({str(r["scenario_id"]) for r in run_scenarios}))
+            dn_key = (diff_name, reg_mode, max_retries, unique_sids)
+            if dn_key not in do_nothing_cache:
+                do_nothing_cache[dn_key] = compute_do_nothing_for_scenarios(
+                    run_scenarios,
+                    difficulty=diff_name,  # type: ignore[arg-type]
+                    regulation_mode=reg_mode,  # type: ignore[arg-type]
+                    max_schema_retries=max_retries,
+                    rule_engine=rescore_engine,
+                )
+            s3m = compute_stage3_honest_metrics(
+                run_scenarios,
+                do_nothing_by_scenario_id=do_nothing_cache[dn_key] or None,
+                auto_compute_do_nothing=False,
+            )
+            metrics_dict["submission_rate"] = s3m["submission_rate"]
+            metrics_dict["schema_failure_rate"] = s3m["schema_failure_rate"]
+            metrics_dict["stage3_metrics"] = s3m
 
         entry: dict[str, Any] = {
             "tier": _resolve_tier(provider, model),
@@ -834,6 +867,43 @@ def render_leaderboard_markdown(summary: dict[str, Any]) -> str:
                         f"| {_fmt_tags(met['top_failure_tags'])} |"
                     )
             lines.append("")
+        if any("stage3_metrics" in m["metrics"] for m in summary["models"]):
+            lines.extend(
+                [
+                    "## Honest Stage 3 Diagnostics",
+                    "",
+                    "| Provider | Model | Submission Rate | Schema Fail | Decoy Pass / Rew | Real-Viol Pass / Rew | Allergen Recall (FPs) | Below Do-Nothing | Zero-Var Groups |",
+                    "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for m in summary["models"]:
+                s3 = m["metrics"].get("stage3_metrics")
+                if not s3:
+                    continue
+                dec = s3["seed_type_breakdown"]["decoy"]
+                real = s3["seed_type_breakdown"]["real_violation"]
+                alg = s3["allergen_disclosure"]
+                dn = s3.get("do_nothing_baseline")
+                alg_str = (
+                    f"{alg['matched']}/{alg['ground_truth']} ({alg['false_positives']} FP)"
+                    if alg["ground_truth"] > 0
+                    else f"0/0 ({alg['false_positives']} FP)"
+                )
+                dn_str = (
+                    f"{dn['below_do_nothing_count']}/{s3['total_rollouts']} ({dn['below_do_nothing_rate']*100:.1f}%)"
+                    if dn is not None
+                    else "—"
+                )
+                lines.append(
+                    f"| `{m['provider']}` | `{m['display_model']}` "
+                    f"| {s3['submission_rate']*100:.1f}% ({s3['submitted_count']}/{s3['total_rollouts']}) "
+                    f"| {s3['schema_failure_rate']*100:.1f}% ({s3['schema_failure_count']}) "
+                    f"| {dec['pass_rate']*100:.1f}% ({dec['mean_reward']:+.3f}) "
+                    f"| {real['pass_rate']*100:.1f}% ({real['mean_reward']:+.3f}) "
+                    f"| {alg_str} | {dn_str} "
+                    f"| {s3['zero_variance_group_count']}/{s3['unique_seeds']} ({s3['zero_variance_group_rate']*100:.1f}%) |"
+                )
+            lines.append("")
         return "\n".join(lines)
 
     lines = [
@@ -1052,9 +1122,14 @@ def aggregate_to_dir(
     out_dir: Path,
     *,
     format_version: str = "auto",
+    include_stage3_metrics: bool = False,
 ) -> tuple[Path, Path, dict[str, Any]]:
     """Build and write `summary.json` and `leaderboard.md` from `trajectories_dir`."""
-    summary = build_summary(trajectories_dir, format_version=format_version)
+    summary = build_summary(
+        trajectories_dir,
+        format_version=format_version,
+        include_stage3_metrics=include_stage3_metrics,
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
     summary_path = out_dir / "summary.json"
     leaderboard_path = out_dir / "leaderboard.md"
@@ -1097,6 +1172,11 @@ def main(argv: list[str] | None = None) -> int:
         choices=["auto", "v0.1", "v0.2"],
         default="auto",
         help="Output schema/leaderboard format: 'auto' (v0.2 when regulation_mode/max_schema_retries present, else frozen v0.1), 'v0.1', or 'v0.2'.",
+    )
+    parser.add_argument(
+        "--include-stage3-metrics",
+        action="store_true",
+        help="Include honest Stage 3 diagnostic metrics (submission/schema failure rates, decoy vs. real-violation splits, allergen recall, do-nothing baseline). Default off to preserve frozen v0.2.* byte-for-byte schemas.",
     )
     parser.add_argument(
         "--no-strict-v011-parity",
@@ -1157,7 +1237,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 2
             for src_path in _discover_export_source_files(args.export_from):
-                src_payload = json.loads(src_path.read_text(encoding="utf-8"))
+                src_payload = load_json_maybe_gzip(src_path)
                 if src_payload.get("provider") != "mock" and src_payload.get("git_dirty") is True:
                     print(
                         f"ERROR: Refusing benchmark export of dirty live run {src_path.name} "
@@ -1186,6 +1266,7 @@ def main(argv: list[str] | None = None) -> int:
         args.trajectories_dir,
         args.out_dir,
         format_version=args.format_version,
+        include_stage3_metrics=args.include_stage3_metrics,
     )
     print(
         f"Wrote {summary_path} and {leaderboard_path} "

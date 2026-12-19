@@ -46,12 +46,16 @@ from cosmreg.generator.config import get_difficulty_preset
 from cosmreg.generator.engine import CosmRegScenarioGenerator
 from cosmreg.generator.splits import SplitManager
 from cosmreg.harness import (
+    GZIP_OUTPUT_THRESHOLD_BYTES,
     MultiTurnHarness,
     _compute_gate2_metrics,
     _is_local_base_url,
     get_git_metadata,
+    load_json_maybe_gzip,
     render_gate2_markdown_report,
+    write_json_maybe_gzip,
 )
+from cosmreg.metrics import compute_stage3_honest_metrics
 from cosmreg.providers import ProviderName
 from cosmreg.rules.engine import RuleEngine
 from cosmreg.schemas import FailureTag, RegulationMode
@@ -314,6 +318,8 @@ def run_stage3_split_eval(
     temperature: float | None = None,
     top_p: float | None = None,
     enable_thinking: bool | None = None,
+    log_turn_transcripts: bool = True,
+    gzip_threshold_bytes: int = GZIP_OUTPUT_THRESHOLD_BYTES,
     concurrency: int = 4,
     resume: bool = True,
     out_dir: Path = Path("results/stage3/eval"),
@@ -425,6 +431,7 @@ def run_stage3_split_eval(
             top_p=eff_top_p,
             max_tokens=max_tokens,
             extra_body=extra_body,
+            log_turn_transcripts=log_turn_transcripts,
         )
         rec = harness.run_episode(env, scenario.scenario_id)
         rec["seed"] = seed
@@ -477,6 +484,7 @@ def run_stage3_split_eval(
         "checkpoint_label": checkpoint_label,
         "base_url": safe_base_url,
         "enable_thinking": enable_thinking,
+        "log_turn_transcripts": bool(log_turn_transcripts),
         "temperature": eff_temp,
         "top_p": eff_top_p,
         "rollouts_per_example": rollouts,
@@ -496,6 +504,17 @@ def run_stage3_split_eval(
     metrics = _compute_gate2_metrics(records)
     axis_stats = aggregate_axis_stats(records)
     metrics["axis_attribution"] = axis_stats
+    stage3_metrics = compute_stage3_honest_metrics(
+        records,
+        auto_compute_do_nothing=True,
+        difficulty=preset.name,
+        regulation_mode=regulation_mode,
+        max_schema_retries=max_schema_retries,
+        rule_engine=engine,
+    )
+    metrics["submission_rate"] = stage3_metrics["submission_rate"]
+    metrics["schema_failure_rate"] = stage3_metrics["schema_failure_rate"]
+    metrics["stage3_metrics"] = stage3_metrics
 
     payload: dict[str, Any] = {
         "benchmark": "CosmReg-Gym",
@@ -528,9 +547,14 @@ def run_stage3_split_eval(
     }
 
     safe_payload = redact_obj(payload)
-    _atomic_write_text(json_path, json.dumps(safe_payload, indent=2, ensure_ascii=False) + "\n")
+    written_json_path = write_json_maybe_gzip(
+        json_path,
+        safe_payload,
+        gzip_threshold_bytes=gzip_threshold_bytes,
+        indent=2,
+    )
     _atomic_write_text(md_path, render_gate2_markdown_report([safe_payload]))
-    return safe_payload, json_path, md_path
+    return safe_payload, written_json_path, md_path
 
 
 def render_comparison_markdown(
@@ -672,6 +696,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
                 temperature=args.temperature,
                 top_p=args.top_p,
                 enable_thinking=args.enable_thinking,
+                log_turn_transcripts=args.log_transcripts,
                 concurrency=args.concurrency,
                 resume=args.resume,
                 out_dir=args.out_dir,
@@ -682,11 +707,24 @@ def _cmd_eval(args: argparse.Namespace) -> int:
 
         branch = evaluate_phase_3_3_branch_rule(payload)
         m = payload["metrics"]
+        s3 = m.get("stage3_metrics") or {}
+        dec = (s3.get("seed_type_breakdown") or {}).get("decoy") or {}
+        real = (s3.get("seed_type_breakdown") or {}).get("real_violation") or {}
+        alg = s3.get("allergen_disclosure") or {}
         axes = m.get("axis_attribution") or {}
         axis_summary = " | ".join(
             f"{k.split('_')[0]}_{k.split('_')[1]}={axes[k]['pass_rate'] * 100:.1f}%"
             for k in AXIS_KEYS
             if k in axes
+        )
+        honest_summary = (
+            f" | sub={s3.get('submission_rate', 0.0) * 100:.1f}%, "
+            f"schema_fail={s3.get('schema_failure_rate', 0.0) * 100:.1f}%, "
+            f"decoy={dec.get('pass_rate', 0.0) * 100:.1f}%, "
+            f"real={real.get('pass_rate', 0.0) * 100:.1f}%, "
+            f"allergen_rec={alg.get('matched', 0)}/{alg.get('ground_truth', 0)}"
+            if s3
+            else ""
         )
         print(
             f"Evaluated {payload['model']} on {split_name}/{args.difficulty} "
@@ -696,6 +734,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             f"audit|valid={m['audit_pass_rate_given_valid_json']}, reward={m['mean_reward']:+.3f}, "
             f"calls={m['mean_tool_calls']:.1f}, "
             f"inv/txt/trunc={m['total_invalid_tool_calls']}/{m['total_text_only_turns']}/{m['total_output_truncated_turns']}"
+            + honest_summary
             + (f" [{axis_summary}]" if axis_summary else "")
         )
         if split_name == "val" or args.count <= 15:
@@ -705,15 +744,107 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def render_stage3_metrics_markdown(
+    run_payload: dict[str, Any],
+    stage3_metrics: dict[str, Any],
+) -> str:
+    """Render a compact honest Stage 3 diagnostic metrics summary table in Markdown."""
+    m = _compute_gate2_metrics(run_payload.get("scenarios") or [])
+    dec = stage3_metrics["seed_type_breakdown"]["decoy"]
+    real = stage3_metrics["seed_type_breakdown"]["real_violation"]
+    term = stage3_metrics["termination_causes"]
+    flagged = stage3_metrics["violations_flagged_per_submitted_audit"]
+    alg = stage3_metrics["allergen_disclosure"]
+    dn = stage3_metrics.get("do_nothing_baseline")
+    k = stage3_metrics["rollouts_per_example"]
+    hist_str = " / ".join(f"{lbl}: {cnt}" for lbl, cnt in stage3_metrics["per_seed_pass_histogram"].items())
+
+    alg_rec_str = (
+        f"{alg['matched']}/{alg['ground_truth']} ({alg['recall'] * 100:.2f}%)"
+        if alg["recall"] is not None
+        else "0/0 (—)"
+    )
+
+    lines = [
+        f"# Stage 3 Honest Metrics — `{run_payload.get('model')}` (`{run_payload.get('suite')}`)",
+        "",
+        (
+            f"- **Git Commit:** `{run_payload.get('git_commit')}` (dirty=`{run_payload.get('git_dirty')}`) | "
+            f"**Rollouts:** `{stage3_metrics['total_rollouts']}` (`{stage3_metrics['unique_seeds']}` seeds × `k={k}`)"
+        ),
+        "",
+        "| Metric | Value |",
+        "|---|---:|",
+        f"| Overall Pass Rate | **{m['pass_rate'] * 100:.1f}%** ({m['passed_count']}/{m['total_scenarios']}) |",
+        f"| Mean Reward | **{m['mean_reward']:+.4f}** |",
+        f"| Submission Rate (`valid_json_rate` alias) | {stage3_metrics['submission_rate'] * 100:.1f}% ({stage3_metrics['submitted_count']}/{stage3_metrics['total_rollouts']}) |",
+        f"| Schema Failure Rate (of submitted) | {stage3_metrics['schema_failure_rate'] * 100:.2f}% ({stage3_metrics['schema_failure_count']}/{stage3_metrics['submitted_count']}) |",
+        f"| Termination Causes | submitted={term['submitted']}, tool_cap={term['tool_cap']}, turn_cap={term['turn_cap']}, context_overflow={term['context_overflow']} |",
+        f"| Decoy Pass Rate / Mean Reward | {dec['pass_rate'] * 100:.1f}% ({dec['passed_count']}/{dec['rollout_count']}) / {dec['mean_reward']:+.4f} |",
+        f"| Decoy `pass@{k}` | {dec['pass_at_k'] * 100:.1f}% ({dec['pass_at_k_count']}/{dec['seed_count']}) |",
+        f"| Real-Violation Pass Rate / Mean Reward | **{real['pass_rate'] * 100:.1f}%** ({real['passed_count']}/{real['rollout_count']}) / **{real['mean_reward']:+.4f}** |",
+        f"| Real-Violation `pass@{k}` | **{real['pass_at_k'] * 100:.1f}%** ({real['pass_at_k_count']}/{real['seed_count']}) |",
+        f"| Violations Flagged / Submitted Audit (All / Decoy / Real) | {flagged['overall']} / {flagged['decoy']} / {flagged['real_violation']} |",
+        f"| Per-Seed Pass Histogram (`0/{k}..{k}/{k}`) | {hist_str} |",
+        f"| Zero-Variance Reward Groups | {stage3_metrics['zero_variance_group_count']}/{stage3_metrics['unique_seeds']} ({stage3_metrics['zero_variance_group_rate'] * 100:.1f}%; all-fail flat: {stage3_metrics['zero_variance_all_fail_group_count']}) |",
+        f"| Mean Within-Group Reward SD (pop / sample) | {stage3_metrics['mean_within_group_reward_sd']:.4f} / {stage3_metrics['mean_within_group_reward_sd_sample']:.4f} |",
+        f"| EU Allergen-Disclosure Recall | **{alg_rec_str}** |",
+        f"| EU Allergen False Positives | **{alg['false_positives']}** |",
+    ]
+    if dn is not None:
+        lines.extend(
+            [
+                f"| Do-Nothing Baseline Mean Reward (All / Decoy / Real) | {dn['mean_reward']:+.4f} / {dn['decoy_mean_reward']:+.4f} / {dn['real_violation_mean_reward']:+.4f} |",
+                f"| Rollouts Scoring Below Do-Nothing | **{dn['below_do_nothing_count']}/{stage3_metrics['total_rollouts']}** ({dn['below_do_nothing_rate'] * 100:.1f}%) |",
+            ]
+        )
+    return "\n".join(lines) + "\n"
+
+
 def _cmd_compare(args: argparse.Namespace) -> int:
-    base_payload = json.loads(args.base.read_text(encoding="utf-8"))
-    cands = [json.loads(p.read_text(encoding="utf-8")) for p in args.candidates]
+    base_payload = load_json_maybe_gzip(args.base)
+    cands = [load_json_maybe_gzip(p) for p in args.candidates]
     md = render_comparison_markdown(base_payload, cands)
     if args.out_md:
         args.out_md.parent.mkdir(parents=True, exist_ok=True)
         args.out_md.write_text(md, encoding="utf-8")
         print(f"Wrote Stage 3 comparison report -> {args.out_md}")
     print(md)
+    return 0
+
+
+def _cmd_rescore(args: argparse.Namespace) -> int:
+    run_payload = load_json_maybe_gzip(args.input)
+    dn_by_sid: dict[str, dict[str, Any]] | None = None
+    if args.do_nothing_json is not None:
+        dn_raw = load_json_maybe_gzip(args.do_nothing_json)
+        dn_by_sid = {str(r["scenario_id"]): r for r in dn_raw.get("per_seed", [])}
+
+    eval_cfg = run_payload.get("eval_config") or {}
+    difficulty = str(eval_cfg.get("difficulty") or "messy_compound")
+    reg_mode = str(run_payload.get("regulation_mode") or "raw_statute")
+    max_retries = int(run_payload.get("max_schema_retries", 1))
+
+    stage3_metrics = compute_stage3_honest_metrics(
+        run_payload.get("scenarios") or [],
+        do_nothing_by_scenario_id=dn_by_sid,
+        auto_compute_do_nothing=(dn_by_sid is None),
+        difficulty=difficulty,  # type: ignore[arg-type]
+        regulation_mode=reg_mode,  # type: ignore[arg-type]
+        max_schema_retries=max_retries,
+    )
+    md = render_stage3_metrics_markdown(run_payload, stage3_metrics)
+    if args.out_json is not None:
+        args.out_json.parent.mkdir(parents=True, exist_ok=True)
+        args.out_json.write_text(
+            json.dumps(stage3_metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        print(f"Wrote honest Stage 3 metrics JSON -> {args.out_json}")
+    if args.out_md is not None:
+        args.out_md.parent.mkdir(parents=True, exist_ok=True)
+        args.out_md.write_text(md, encoding="utf-8")
+        print(f"Wrote honest Stage 3 metrics Markdown -> {args.out_md}")
+    print(md, end="")
     return 0
 
 
@@ -778,6 +909,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Explicitly pass extra_body={'chat_template_kwargs': {'enable_thinking': <bool>}} for Qwen3.5.",
     )
+    p_eval.add_argument(
+        "--log-transcripts",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Record per-turn assistant content, reasoning, finish_reason, and token usage (default: True).",
+    )
     p_eval.add_argument("--concurrency", type=int, default=4)
     p_eval.add_argument(
         "--resume",
@@ -794,10 +931,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.set_defaults(func=_cmd_eval)
 
     p_cmp = sub.add_parser("compare", help="Compare base vs. candidate checkpoint JSON trajectories")
-    p_cmp.add_argument("--base", type=Path, required=True, help="Base model trajectory JSON")
+    p_cmp.add_argument("--base", type=Path, required=True, help="Base model trajectory JSON (.json or .json.gz)")
     p_cmp.add_argument("--candidates", type=Path, nargs="+", required=True, help="Trained checkpoint JSON(s)")
     p_cmp.add_argument("--out-md", type=Path, default=None, help="Optional Markdown report output path")
     p_cmp.set_defaults(func=_cmd_compare)
+
+    p_rescore = sub.add_parser(
+        "rescore",
+        help="Compute honest Stage 3 metrics (A3/A4) offline on an existing run JSON without model calls",
+    )
+    p_rescore.add_argument("--input", type=Path, required=True, help="Run JSON (.json or .json.gz) to rescore")
+    p_rescore.add_argument(
+        "--do-nothing-json",
+        type=Path,
+        default=None,
+        help="Optional precomputed scripts/do_nothing_baseline.py JSON (auto-computed if omitted).",
+    )
+    p_rescore.add_argument("--out-json", type=Path, default=None, help="Optional output path for honest metrics JSON")
+    p_rescore.add_argument("--out-md", type=Path, default=None, help="Optional output path for honest metrics Markdown")
+    p_rescore.set_defaults(func=_cmd_rescore)
 
     return parser
 
