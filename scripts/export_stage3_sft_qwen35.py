@@ -51,6 +51,9 @@ from cosmreg.rules.engine import RuleEngine
 
 DEFAULT_VAL_START_INDEX = 2000
 DEFAULT_VAL_COUNT = 50
+# Pinned v0.2.4 / commit 735fd91 canonical SHA-256 digests for RunPod dataset regeneration checks
+EXPECTED_TRAIN_SHA256 = "697951fa24daad68eb26ce99d28a8b78d76288aca1b451093d76370f27de3786"
+EXPECTED_VAL_SHA256 = "93fe08b123e3f0c8d3ba6557ba5691874ece5de3d990257f64871dcf977ce9da"
 
 
 def _sha256_file(path: Path) -> str:
@@ -347,6 +350,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--val-count", type=int, default=DEFAULT_VAL_COUNT)
     parser.add_argument("--val-start-index", type=int, default=DEFAULT_VAL_START_INDEX)
+    parser.add_argument(
+        "--verify-expected-sha256",
+        action="store_true",
+        help="Fail fast (exit 2) unless exported train.jsonl and validation.jsonl match pinned v0.2.4 SHA-256 hashes.",
+    )
+    parser.add_argument("--expected-train-sha256", default=None)
+    parser.add_argument("--expected-val-sha256", default=None)
     args = parser.parse_args(argv)
 
     manifest = export_qwen35_sft_dataset(
@@ -359,12 +369,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"Exported Qwen3.5 reasoning_content SFT dataset -> {args.out_dir}/manifest.json")
     print(
         f"  train.jsonl:      {tr['count']} rows (seeds {tr['seed_min']}..{tr['seed_max']}, "
-        f"allergen={tr['allergen_violation_rows']}, decoy={tr['decoy_rows']}, sha256={tr['sha256'][:16]}...)"
+        f"allergen={tr['allergen_violation_rows']}, decoy={tr['decoy_rows']}, sha256={tr['sha256']})"
     )
     print(
         f"  validation.jsonl: {va['count']} rows (seeds {va['seed_min']}..{va['seed_max']}, "
-        f"allergen={va['allergen_violation_rows']}, decoy={va['decoy_rows']}, sha256={va['sha256'][:16]}...)"
+        f"allergen={va['allergen_violation_rows']}, decoy={va['decoy_rows']}, sha256={va['sha256']})"
     )
+
+    exp_tr = args.expected_train_sha256 or (
+        EXPECTED_TRAIN_SHA256 if args.verify_expected_sha256 else None
+    )
+    exp_va = args.expected_val_sha256 or (
+        EXPECTED_VAL_SHA256 if args.verify_expected_sha256 else None
+    )
+    mismatches: list[str] = []
+    if exp_tr and tr["sha256"] != exp_tr:
+        mismatches.append(f"train.jsonl sha256={tr['sha256']} != expected={exp_tr}")
+    if exp_va and va["sha256"] != exp_va:
+        mismatches.append(f"validation.jsonl sha256={va['sha256']} != expected={exp_va}")
+    if mismatches:
+        print("ERROR: SHA-256 verification failed: " + "; ".join(mismatches), file=sys.stderr)
+        return 2
+    if exp_tr or exp_va:
+        print("OK: Verified exact SHA-256 match for exported train.jsonl and validation.jsonl.")
     return 0
 
 

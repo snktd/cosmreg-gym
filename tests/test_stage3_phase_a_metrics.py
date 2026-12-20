@@ -822,8 +822,10 @@ def test_merge_and_verify_lora_math_mapping_and_parity_gate(tmp_path: Path) -> N
 
 
 def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
-    """Verify RunPod prime-rl LoRA SFT config covers Qwen3.5 GDN targets and evals held-out loss at steps 0/20/40."""
+    """Verify RunPod prime-rl LoRA SFT config covers Qwen3.5 GDN targets, packed batch_size=16, VRAM guards, and steps 0/20/40 val."""
     import tomllib
+
+    import export_stage3_sft_qwen35 as exp_mod
 
     cfg_path = _REPO_ROOT / "configs" / "stage3" / "sft_warmstart_qwen3_5_9b_runpod_lora.toml"
     cfg = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
@@ -831,6 +833,8 @@ def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
     assert cfg["mode"] == "sft"
     assert cfg["max_steps"] == 40
     assert cfg["model"]["name"] == "Qwen/Qwen3.5-9B"
+    assert cfg["model"]["fused_lm_head_token_chunk_size"] == 4096
+    assert cfg["model"]["ac"]["mode"] == "full"
     assert cfg["model"]["lora"]["rank"] == 32
     assert cfg["model"]["lora"]["alpha"] == 64.0
     assert cfg["model"]["lora"]["dropout"] == 0.0
@@ -849,6 +853,9 @@ def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
     assert cfg["val"]["interval"] == 20
     assert cfg["val"]["eval_on_start"] is True
     assert cfg["data"]["seq_len"] == 32768
+    assert cfg["data"]["batch_size"] == 16
     assert cfg["val"]["data"]["seq_len"] == 32768
+    assert len(exp_mod.EXPECTED_TRAIN_SHA256) == 64
+    assert len(exp_mod.EXPECTED_VAL_SHA256) == 64
 
 

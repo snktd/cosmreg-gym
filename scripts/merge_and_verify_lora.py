@@ -503,27 +503,49 @@ def _attach_unmerged_lora_hooks(
 def _compute_heldout_loss(
     model: Any,
     val_samples: Sequence[dict[str, Any]],
+    *,
+    logit_chunk_size: int = 1024,
 ) -> float:
-    """Compute exact token-weighted mean cross-entropy over `loss_mask` tokens (matches prime-rl)."""
+    """Compute exact token-weighted mean cross-entropy over `loss_mask` tokens (matches prime-rl).
+
+    Projects only `loss_mask` hidden states through `model.lm_head` in chunks of `logit_chunk_size`
+    tokens so full `[seq_len, vocab=248320]` logits (~12+ GB) are never materialized in VRAM.
+    """
     import torch
     import torch.nn.functional as F
 
     device = next(model.parameters()).device
     total_loss_sum = 0.0
     total_tokens = 0
+    has_backbone_and_head = hasattr(model, "model") and hasattr(model, "lm_head")
 
     with torch.no_grad():
         for sample in val_samples:
             input_ids = torch.tensor([sample["input_ids"]], dtype=torch.long, device=device)
             target_ids = torch.tensor(sample["target_ids"], dtype=torch.long, device=device)
             loss_mask = torch.tensor(sample["loss_mask"], dtype=torch.bool, device=device)
-            logits = model(input_ids=input_ids, use_cache=False).logits[0]
-            masked_logits = logits[loss_mask].float()
             masked_targets = target_ids[loss_mask]
             if masked_targets.numel() == 0:
                 continue
-            loss_sum = F.cross_entropy(masked_logits, masked_targets, reduction="sum")
-            total_loss_sum += float(loss_sum.item())
+
+            if has_backbone_and_head:
+                hidden = model.model(input_ids=input_ids, use_cache=False).last_hidden_state[0]
+                masked_hidden = hidden[loss_mask]
+                for start in range(0, masked_hidden.shape[0], logit_chunk_size):
+                    end = start + logit_chunk_size
+                    chunk_logits = model.lm_head(masked_hidden[start:end]).float()
+                    loss_sum = F.cross_entropy(
+                        chunk_logits, masked_targets[start:end], reduction="sum"
+                    )
+                    total_loss_sum += float(loss_sum.item())
+                del hidden, masked_hidden
+            else:
+                logits = model(input_ids=input_ids, use_cache=False).logits[0]
+                masked_logits = logits[loss_mask].float()
+                loss_sum = F.cross_entropy(masked_logits, masked_targets, reduction="sum")
+                total_loss_sum += float(loss_sum.item())
+                del logits, masked_logits
+
             total_tokens += int(masked_targets.numel())
 
     if total_tokens == 0:
@@ -672,7 +694,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     for h in handles:
         h.remove()
-    del base_m, lora_adapters
+    del handles, base_m, lora_adapters
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()

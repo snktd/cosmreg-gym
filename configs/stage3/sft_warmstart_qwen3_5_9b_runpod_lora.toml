@@ -15,9 +15,15 @@
 #     * Dense SwiGLU MLP (100% of layers): gate_proj, up_proj, down_proj
 # - lr=1e-4 (10x prime-rl's full-FT Qwen3.5-9B SFT recipe lr=1e-5; matches LoRA optimal LR scaling
 #   for short 40-step SFT while cosine-decaying to 1e-5 after 4-step warmup).
-# - max_steps=40 with batch_size=32 on 500 curriculum rows -> 1.28 effective epochs at step 20 and
-#   2.56 effective epochs at step 40; saves checkpoints at steps 20 and 40 and logs held-out loss on
-#   50 disjoint messy_compound oracle traces at steps 0, 20, and 40.
+# - Sequence packing (CatDataset at seq_len=32768 packs 1.70 traces/row, ~24,916 tokens/row):
+#   batch_size=16 packed rows/step -> ~398,650 tokens/step (~27.3 traces/step):
+#     * step 20 = 545 samples (1.09 true epochs)
+#     * step 40 = 1,090 samples (2.18 true epochs)
+#   Saves checkpoints at steps 20 and 40 and logs held-out loss on 50 disjoint messy_compound
+#   oracle traces at steps 0, 20, and 40.
+# - 80GB H100 VRAM guards: full activation checkpointing ([model.ac] mode="full") + explicit
+#   chunked LM head (fused_lm_head_token_chunk_size=4096 -> ~4.1 GB peak FP32 chunk logits for
+#   Qwen3.5's 248,320 vocab instead of ~32.5 GB full logits).
 # - Uses reasoning_content-formatted traces (data_rl/stage3/sft_qwen35_reasoning/) so Qwen35Renderer
 #   produces 0 empty `<think>` blocks and aligns 100% with vllm==0.35.0 multi-turn tool-call eval.
 
@@ -34,6 +40,7 @@ num_train_gpus = 2
 
 [model]
 name = "Qwen/Qwen3.5-9B"
+fused_lm_head_token_chunk_size = 4096
 
 [model.ac]
 mode = "full"
@@ -74,7 +81,7 @@ min_lr = 1e-5
 
 [data]
 seq_len = 32768
-batch_size = 32
+batch_size = 16
 micro_batch_size = 1
 shuffle = true
 seed = 42
