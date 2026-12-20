@@ -1,0 +1,755 @@
+#!/usr/bin/env python3
+"""Merge a prime-rl LoRA checkpoint into standalone HF BF16 weights and verify exact adapter parity.
+
+Runs BEFORE any vLLM eval spend:
+1. Reads a `prime-rl` DCP LoRA checkpoint (`<run>/checkpoints/step_<N>` containing `trainer/mapping.json`
+   and `trainer/.metadata`), computes the exact `prime-rl` LoRA merge
+   `W_merged = (W_base.float() + scale * (lora_B.float() @ lora_A.float())).to(torch.bfloat16)`
+   for every adapted tensor, and exports a standalone Hugging Face BF16 model directory (safetensors
+   shards + `model.safetensors.index.json` + `config.json` + tokenizer/generation assets).
+2. Verifies the merged standalone model reproduces the unmerged base+LoRA adapter BEFORE exiting 0:
+   - Evaluates token-weighted held-out cross-entropy loss on the 50 held-out `messy_compound` oracle
+     traces (`data_rl/stage3/sft_qwen35_reasoning/validation.jsonl`) rendered via `prime-rl`'s
+     `Qwen35Renderer` (`build_training_sample`), asserting `abs(loss_merged - loss_adapter) <= loss_tol`.
+   - Runs greedy generation (`do_sample=False`, `max_new_tokens=256`) on 3 fixed `val/messy_compound`
+     prompts (seeds `100000, 100001, 100002`), asserting 3/3 exact token-ID identity between the
+     unmerged adapter model and the reloaded merged HF model.
+3. Writes `<output_dir>/merge_parity_report.json` and exits non-zero if either parity check fails.
+
+Usage (on RunPod GPU pod inside the prime-rl / torch venv):
+    python scripts/merge_and_verify_lora.py \\
+        --ckpt-dir /workspace/runs/stage3/cosmreg-v024-sft-qwen35-9b-lora/checkpoints/step_20 \\
+        --base-model Qwen/Qwen3.5-9B \\
+        --val-jsonl /root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning/validation.jsonl \\
+        --output-dir /workspace/merged/sft_step20_bf16
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import hashlib
+import json
+import shutil
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_SRC_DIR = _REPO_ROOT / "src"
+if str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
+
+DEFAULT_GREEDY_SEEDS: tuple[int, ...] = (100000, 100001, 100002)
+DEFAULT_MAX_SHARD_BYTES: int = 4 * 1024**3  # 4 GiB per safetensors shard
+DEFAULT_LOSS_TOL: float = 5e-3
+
+
+# ---------------------------------------------------------------------------
+# Pure-Python / Torch-free helpers (unit-tested locally on CPU)
+# ---------------------------------------------------------------------------
+
+
+def parse_prime_mapping(mapping_path: Path) -> tuple[str, dict[str, dict[str, Any]]]:
+    """Parse a `prime-rl` `trainer/mapping.json` file into `(prefix, tensors_spec)`."""
+    raw = json.loads(mapping_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or "tensors" not in raw:
+        raise ValueError(f"Invalid prime-rl mapping.json at {mapping_path}: missing 'tensors'")
+    prefix = str(raw.get("prefix", "app.model."))
+    tensors = raw["tensors"]
+    if not isinstance(tensors, dict) or not tensors:
+        raise ValueError(f"Invalid prime-rl mapping.json at {mapping_path}: empty 'tensors'")
+    return prefix, tensors
+
+
+def classify_mapping_entries(
+    tensors_spec: dict[str, dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Split `mapping.json` entries into `(lora_entries, view_entries, concat_entries)`."""
+    lora_entries: dict[str, dict[str, Any]] = {}
+    view_entries: dict[str, dict[str, Any]] = {}
+    concat_entries: dict[str, dict[str, Any]] = {}
+    for hf_name, spec in tensors_spec.items():
+        if "lora_a" in spec and "lora_b" in spec and "base" in spec:
+            lora_entries[hf_name] = spec
+        elif "concat" in spec:
+            concat_entries[hf_name] = spec
+        elif "from" in spec:
+            view_entries[hf_name] = spec
+        else:
+            raise ValueError(f"Unsupported mapping.json entry for {hf_name!r}: {spec!r}")
+    return lora_entries, view_entries, concat_entries
+
+
+def merge_lora_weight_arrays(
+    base_weight: Any,
+    lora_a: Any,
+    lora_b: Any,
+    scale: float,
+) -> Any:
+    """Compute exact `prime-rl` LoRA merge `base_weight + scale * (lora_b @ lora_a)` in fp32.
+
+    Works on `torch.Tensor` (cast back to `base_weight.dtype`) or pure-Python 2D float lists
+    (so CPU unit tests run cleanly without torch or numpy).
+    """
+    if hasattr(base_weight, "detach") and hasattr(base_weight, "float"):
+        # torch.Tensor path matching prime_rl/trainer/models/layers/lora/base.py:merge_lora_weight
+        delta = lora_b.float() @ lora_a.float()
+        return delta.mul_(float(scale)).add_(base_weight.float()).to(base_weight.dtype)
+
+    out_dim = len(base_weight)
+    in_dim = len(base_weight[0]) if out_dim else 0
+    rank = len(lora_a)
+    sc = float(scale)
+    merged: list[list[float]] = []
+    for i in range(out_dim):
+        row_out: list[float] = []
+        b_row = lora_b[i]
+        w_row = base_weight[i]
+        for j in range(in_dim):
+            dot = sum(float(b_row[r]) * float(lora_a[r][j]) for r in range(rank))
+            row_out.append(float(w_row[j]) + sc * dot)
+        merged.append(row_out)
+    return merged
+
+
+def evaluate_parity_gate(
+    *,
+    adapter_val_loss: float,
+    merged_val_loss: float,
+    loss_tol: float,
+    greedy_comparisons: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """Evaluate mandatory pre-eval merge parity gate on held-out loss and greedy outputs."""
+    loss_abs_diff = abs(float(merged_val_loss) - float(adapter_val_loss))
+    loss_rel_diff = loss_abs_diff / max(abs(float(adapter_val_loss)), 1e-12)
+    loss_ok = loss_abs_diff <= float(loss_tol)
+
+    exact_matches = sum(1 for g in greedy_comparisons if bool(g.get("exact_match")))
+    greedy_ok = len(greedy_comparisons) > 0 and exact_matches == len(greedy_comparisons)
+    passed = bool(loss_ok and greedy_ok)
+
+    return {
+        "passed": passed,
+        "adapter_val_loss": round(float(adapter_val_loss), 6),
+        "merged_val_loss": round(float(merged_val_loss), 6),
+        "loss_abs_diff": round(loss_abs_diff, 6),
+        "loss_rel_diff": round(loss_rel_diff, 6),
+        "loss_tol": float(loss_tol),
+        "loss_passed": loss_ok,
+        "greedy_exact_matches": exact_matches,
+        "greedy_total": len(greedy_comparisons),
+        "greedy_passed": greedy_ok,
+        "greedy_comparisons": list(greedy_comparisons),
+    }
+
+
+def _drop_null_fields(value: Any, path: tuple[str, ...] = ()) -> Any:
+    """Mirror `prime_rl.trainer.sft.data._drop_null_fields` verbatim."""
+    if path[-3:] == ("tool_calls", "function", "arguments"):
+        return value
+    if isinstance(value, dict):
+        return {k: _drop_null_fields(v, (*path, k)) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_drop_null_fields(v, path) for v in value]
+    return value
+
+
+def _build_fixed_greedy_prompts(
+    seeds: Sequence[int] = DEFAULT_GREEDY_SEEDS,
+    *,
+    split: str = "val",
+    difficulty: str = "messy_compound",
+) -> list[dict[str, Any]]:
+    """Build deterministic Stage 3 `val/messy_compound` prompt payloads for greedy parity verification."""
+    from cosmreg.env import CosmRegEnv
+    from cosmreg.generator.engine import CosmRegScenarioGenerator
+    from cosmreg.rules.engine import RuleEngine
+
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(
+        rule_engine=engine,
+        default_difficulty=difficulty,  # type: ignore[arg-type]
+        default_split=split,  # type: ignore[arg-type]
+    )
+    prompts: list[dict[str, Any]] = []
+    for seed in seeds:
+        sc = gen.generate(seed=seed, difficulty=difficulty, split=split)  # type: ignore[arg-type]
+        env = CosmRegEnv(
+            scenarios=[sc],
+            rule_engine=engine,
+            gate2_mode=True,
+            enable_text_search=True,
+            workspace_difficulty="auto",
+            regulation_mode="raw_statute",
+            max_turns=28,
+            max_tool_calls=55,
+        )
+        obs, _ = env.reset(scenario_id=sc.scenario_id)
+        tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": t["name"],
+                    "description": t["description"],
+                    "parameters": t["parameters"],
+                },
+            }
+            for t in env.get_tool_definitions()
+        ]
+        prompts.append(
+            {
+                "seed": seed,
+                "scenario_id": sc.scenario_id,
+                "messages": [
+                    {"role": "system", "content": obs.system_prompt},
+                    {"role": "user", "content": obs.user_prompt},
+                ],
+                "tools": tools,
+            }
+        )
+    return prompts
+
+
+# ---------------------------------------------------------------------------
+# PyTorch / DCP Merge + GPU Parity Verification
+# ---------------------------------------------------------------------------
+
+
+def _resolve_dcp_dir(ckpt_dir: Path) -> tuple[Path, Path]:
+    """Return `(step_dir, dcp_dir)` for a `prime-rl` checkpoint directory."""
+    if (ckpt_dir / "trainer" / ".metadata").is_file():
+        return ckpt_dir, ckpt_dir / "trainer"
+    if (ckpt_dir / ".metadata").is_file():
+        return ckpt_dir.parent, ckpt_dir
+    raise FileNotFoundError(
+        f"No prime-rl DCP checkpoint (.metadata) found under {ckpt_dir} or {ckpt_dir / 'trainer'}"
+    )
+
+
+def _read_dcp_tensors(dcp_dir: Path, fqns: Sequence[str]) -> dict[str, Any]:
+    """Load the requested tensor FQNs from a PyTorch DCP directory onto CPU."""
+    import torch
+    from torch.distributed.checkpoint import FileSystemReader
+    from torch.distributed.checkpoint.state_dict_loader import load as dcp_load
+
+    reader = FileSystemReader(dcp_dir)
+    metadata = reader.read_metadata()
+    state_dict: dict[str, torch.Tensor] = {}
+    for fqn in fqns:
+        if fqn not in metadata.state_dict_metadata:
+            raise KeyError(f"Tensor {fqn!r} not found in DCP metadata at {dcp_dir}")
+        tmeta = metadata.state_dict_metadata[fqn]
+        state_dict[fqn] = torch.empty(tmeta.size, dtype=tmeta.properties.dtype, device="cpu")
+    dcp_load(state_dict, storage_reader=reader)
+    return state_dict
+
+
+def _extract_view(tensor: Any, index: Sequence[int]) -> Any:
+    out = tensor
+    for i in index:
+        out = out[int(i)]
+    return out
+
+
+def merge_prime_rl_lora_checkpoint(
+    *,
+    ckpt_dir: Path,
+    output_dir: Path,
+    base_model: str | None = None,
+    max_shard_bytes: int = DEFAULT_MAX_SHARD_BYTES,
+) -> tuple[dict[str, tuple[Any, Any, float]], dict[str, Any]]:
+    """Merge a `prime-rl` LoRA DCP checkpoint into standalone HF BF16 shards.
+
+    Returns `(lora_adapters_by_hf_weight_key, export_summary)` where each value in
+    `lora_adapters_by_hf_weight_key` is `(lora_A_cpu, lora_B_cpu, scale)` for parity verification.
+    """
+    import torch
+    from safetensors.torch import save_file
+
+    step_dir, dcp_dir = _resolve_dcp_dir(ckpt_dir)
+    mapping_path = dcp_dir / "mapping.json"
+    if not mapping_path.is_file():
+        raise FileNotFoundError(
+            f"Missing {mapping_path}; prime-rl writes mapping.json for supported LoRA checkpoints."
+        )
+
+    prefix, tensors_spec = parse_prime_mapping(mapping_path)
+    lora_entries, view_entries, concat_entries = classify_mapping_entries(tensors_spec)
+
+    # Collect all required DCP keys
+    needed_fqns: set[str] = set()
+    for spec in view_entries.values():
+        needed_fqns.add(prefix + spec["from"])
+    for spec in lora_entries.values():
+        needed_fqns.add(prefix + spec["base"]["from"])
+        needed_fqns.add(prefix + spec["lora_a"]["from"])
+        needed_fqns.add(prefix + spec["lora_b"]["from"])
+    for spec in concat_entries.values():
+        for part in spec["concat"]:
+            if "lora_a" in part:
+                needed_fqns.add(prefix + part["base"]["from"])
+                needed_fqns.add(prefix + part["lora_a"]["from"])
+                needed_fqns.add(prefix + part["lora_b"]["from"])
+            else:
+                needed_fqns.add(prefix + part["from"])
+
+    print(
+        f"Loading {len(needed_fqns)} DCP tensors ({len(lora_entries)} LoRA-adapted HF weights) "
+        f"from {dcp_dir}..."
+    )
+    loaded = _read_dcp_tensors(dcp_dir, sorted(needed_fqns))
+
+    lora_adapters: dict[str, tuple[torch.Tensor, torch.Tensor, float]] = {}
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Copy config, generation_config, tokenizer, and processor files from step_dir (or base_model)
+    asset_files = [
+        "config.json",
+        "generation_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
+        "vocab.json",
+        "merges.txt",
+        "chat_template.jinja",
+        "added_tokens.json",
+        "preprocessor_config.json",
+        "video_preprocessor_config.json",
+    ]
+    copied_assets: list[str] = []
+    for fname in asset_files:
+        src = step_dir / fname
+        if src.is_file():
+            shutil.copy2(src, output_dir / fname)
+            copied_assets.append(fname)
+    if "config.json" not in copied_assets and base_model:
+        from transformers import AutoConfig, AutoTokenizer
+
+        AutoConfig.from_pretrained(base_model).save_pretrained(output_dir)
+        AutoTokenizer.from_pretrained(base_model).save_pretrained(output_dir)
+
+    # Ensure config.json declares bfloat16 dtype cleanly
+    cfg_path = output_dir / "config.json"
+    if cfg_path.is_file():
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg.pop("torch_dtype", None)
+        cfg["dtype"] = "bfloat16"
+        cfg_path.write_text(json.dumps(cfg, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    # Stream merged HF tensors into bounded safetensors shards
+    shards_buffer: list[dict[str, torch.Tensor]] = []
+    current_shard: dict[str, torch.Tensor] = {}
+    current_bytes = 0
+    total_size = 0
+
+    def _resolve_part(part: dict[str, Any], hf_key: str) -> torch.Tensor:
+        if "lora_a" in part:
+            w_base = _extract_view(loaded[prefix + part["base"]["from"]], part["base"].get("index", []))
+            la = _extract_view(loaded[prefix + part["lora_a"]["from"]], part["lora_a"].get("index", []))
+            lb = _extract_view(loaded[prefix + part["lora_b"]["from"]], part["lora_b"].get("index", []))
+            scale = float(part["scale"])
+            lora_adapters[hf_key] = (la.detach().cpu(), lb.detach().cpu(), scale)
+            merged = merge_lora_weight_arrays(w_base, la, lb, scale)
+            return merged.to(torch.bfloat16).contiguous()
+        t = _extract_view(loaded[prefix + part["from"]], part.get("index", []))
+        return t.to(torch.bfloat16).contiguous() if t.is_floating_point() else t.contiguous()
+
+    for hf_name in sorted(tensors_spec):
+        spec = tensors_spec[hf_name]
+        if "concat" in spec:
+            parts = [_resolve_part(p, f"{hf_name}[{i}]") for i, p in enumerate(spec["concat"])]
+            tensor = torch.cat(parts, dim=int(spec["dim"])).contiguous()
+        else:
+            tensor = _resolve_part(spec, hf_name)
+
+        nbytes = tensor.numel() * tensor.element_size()
+        if current_shard and current_bytes + nbytes > max_shard_bytes:
+            shards_buffer.append(current_shard)
+            current_shard = {}
+            current_bytes = 0
+        current_shard[hf_name] = tensor
+        current_bytes += nbytes
+        total_size += nbytes
+
+    # Copy any untrained base-model tensors omitted by text-only prime-rl (e.g., Qwen3.5 vision_tower)
+    # so vLLM and prime-rl load the merged directory as a 100% drop-in replacement for base_model.
+    copied_untrained_keys = 0
+    if base_model:
+        try:
+            from safetensors import safe_open
+            from transformers.utils import SAFE_WEIGHTS_INDEX_NAME, cached_file
+
+            idx_file = cached_file(base_model, SAFE_WEIGHTS_INDEX_NAME)
+            base_wmap: dict[str, str] = json.loads(Path(idx_file).read_text(encoding="utf-8")).get(
+                "weight_map", {}
+            )
+            missing_by_shard: dict[str, list[str]] = {}
+            emitted_keys = set(tensors_spec.keys())
+            for k, shard_rel in base_wmap.items():
+                if k not in emitted_keys and not k.startswith("mtp."):
+                    missing_by_shard.setdefault(shard_rel, []).append(k)
+            for shard_rel, keys in sorted(missing_by_shard.items()):
+                shard_path = cached_file(base_model, shard_rel)
+                with safe_open(shard_path, framework="pt", device="cpu") as sf:
+                    for k in sorted(keys):
+                        t = sf.get_tensor(k)
+                        t = t.to(torch.bfloat16).contiguous() if t.is_floating_point() else t.contiguous()
+                        nbytes = t.numel() * t.element_size()
+                        if current_shard and current_bytes + nbytes > max_shard_bytes:
+                            shards_buffer.append(current_shard)
+                            current_shard = {}
+                            current_bytes = 0
+                        current_shard[k] = t
+                        current_bytes += nbytes
+                        total_size += nbytes
+                        copied_untrained_keys += 1
+        except OSError:
+            pass
+
+    if current_shard:
+        shards_buffer.append(current_shard)
+
+    num_shards = len(shards_buffer)
+    weight_map: dict[str, str] = {}
+    for idx, shard_dict in enumerate(shards_buffer, start=1):
+        shard_name = (
+            "model.safetensors"
+            if num_shards == 1
+            else f"model-{idx:05d}-of-{num_shards:05d}.safetensors"
+        )
+        save_file(shard_dict, str(output_dir / shard_name), metadata={"format": "pt"})
+        for k in shard_dict:
+            weight_map[k] = shard_name
+
+    if num_shards > 1:
+        index_obj = {"metadata": {"total_size": total_size}, "weight_map": weight_map}
+        (output_dir / "model.safetensors.index.json").write_text(
+            json.dumps(index_obj, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+
+    loaded.clear()
+    shards_buffer.clear()
+    gc.collect()
+
+    summary = {
+        "ckpt_dir": str(ckpt_dir),
+        "output_dir": str(output_dir),
+        "total_hf_tensors": len(weight_map),
+        "lora_adapted_tensors": len(lora_adapters),
+        "copied_untrained_base_tensors": copied_untrained_keys,
+        "num_shards": num_shards,
+        "total_bytes": total_size,
+    }
+    return lora_adapters, summary
+
+
+def _attach_unmerged_lora_hooks(
+    model: Any,
+    lora_adapters: dict[str, tuple[Any, Any, float]],
+) -> list[Any]:
+    """Attach forward hooks computing exact `prime-rl` `base(x) + scale * ((x @ A.T) @ B.T)`."""
+    import torch
+
+    named_modules = dict(model.named_modules())
+    handles: list[Any] = []
+    matched = 0
+
+    for hf_weight_key, (lora_a_cpu, lora_b_cpu, scale) in lora_adapters.items():
+        if not hf_weight_key.endswith(".weight"):
+            raise ValueError(f"Expected adapted HF key to end with '.weight', got {hf_weight_key!r}")
+        mod_name = hf_weight_key[: -len(".weight")]
+        candidates = [
+            mod_name,
+            mod_name.replace("model.language_model.", "model."),
+            f"model.language_model.{mod_name.removeprefix('model.')}",
+        ]
+        target_mod = None
+        for cand in candidates:
+            if cand in named_modules:
+                target_mod = named_modules[cand]
+                break
+        if target_mod is None:
+            raise KeyError(
+                f"Could not find nn.Module matching adapted weight {hf_weight_key!r} "
+                f"(tried {candidates})"
+            )
+
+        param_dev = target_mod.weight.device
+        param_dtype = target_mod.weight.dtype
+        la = lora_a_cpu.to(device=param_dev, dtype=param_dtype)
+        lb = lora_b_cpu.to(device=param_dev, dtype=param_dtype)
+        sc = float(scale)
+
+        def _make_hook(
+            a_mat: torch.Tensor, b_mat: torch.Tensor, scaling: float
+        ) -> Any:
+            def _hook(_mod: Any, inputs: tuple[Any, ...], output: Any) -> Any:
+                x = inputs[0]
+                x2d = x.reshape(-1, x.shape[-1])
+                delta = (x2d @ a_mat.T) @ b_mat.T
+                return output + scaling * delta.reshape(*x.shape[:-1], -1)
+
+            return _hook
+
+        handles.append(target_mod.register_forward_hook(_make_hook(la, lb, sc)))
+        matched += 1
+
+    print(f"Attached {matched}/{len(lora_adapters)} unmerged LoRA forward hooks for parity check.")
+    return handles
+
+
+def _compute_heldout_loss(
+    model: Any,
+    val_samples: Sequence[dict[str, Any]],
+) -> float:
+    """Compute exact token-weighted mean cross-entropy over `loss_mask` tokens (matches prime-rl)."""
+    import torch
+    import torch.nn.functional as F
+
+    device = next(model.parameters()).device
+    total_loss_sum = 0.0
+    total_tokens = 0
+
+    with torch.no_grad():
+        for sample in val_samples:
+            input_ids = torch.tensor([sample["input_ids"]], dtype=torch.long, device=device)
+            target_ids = torch.tensor(sample["target_ids"], dtype=torch.long, device=device)
+            loss_mask = torch.tensor(sample["loss_mask"], dtype=torch.bool, device=device)
+            logits = model(input_ids=input_ids, use_cache=False).logits[0]
+            masked_logits = logits[loss_mask].float()
+            masked_targets = target_ids[loss_mask]
+            if masked_targets.numel() == 0:
+                continue
+            loss_sum = F.cross_entropy(masked_logits, masked_targets, reduction="sum")
+            total_loss_sum += float(loss_sum.item())
+            total_tokens += int(masked_targets.numel())
+
+    if total_tokens == 0:
+        raise RuntimeError("No trainable tokens found in validation samples!")
+    return total_loss_sum / float(total_tokens)
+
+
+def _run_greedy_prompts(
+    model: Any,
+    tokenizer: Any,
+    rendered_prompt_ids: Sequence[tuple[int, str, list[int]]],
+    *,
+    max_new_tokens: int = 256,
+) -> list[dict[str, Any]]:
+    """Run deterministic greedy decoding (`do_sample=False`) on fixed prompts and return token IDs."""
+    import torch
+
+    device = next(model.parameters()).device
+    outputs: list[dict[str, Any]] = []
+    with torch.no_grad():
+        for seed, scenario_id, prompt_ids in rendered_prompt_ids:
+            inp = torch.tensor([prompt_ids], dtype=torch.long, device=device)
+            gen = model.generate(
+                input_ids=inp,
+                max_new_tokens=max_new_tokens,
+                do_sample=False,
+                use_cache=True,
+                pad_token_id=tokenizer.eos_token_id,
+            )
+            new_ids = [int(x) for x in gen[0, len(prompt_ids) :].tolist()]
+            text = tokenizer.decode(new_ids, skip_special_tokens=False)
+            outputs.append(
+                {
+                    "seed": seed,
+                    "scenario_id": scenario_id,
+                    "prompt_len": len(prompt_ids),
+                    "generated_token_ids": new_ids,
+                    "generated_len": len(new_ids),
+                    "generated_sha256": hashlib.sha256(
+                        json.dumps(new_ids).encode("utf-8")
+                    ).hexdigest(),
+                    "preview": text[:200],
+                }
+            )
+    return outputs
+
+
+def _prepare_val_samples_and_greedy_prompts(
+    *,
+    tokenizer: Any,
+    val_jsonl: Path,
+    seq_len: int,
+    greedy_seeds: Sequence[int],
+    max_val_rows: int | None = None,
+) -> tuple[list[dict[str, Any]], list[tuple[int, str, list[int]]]]:
+    from renderers import Qwen35RendererConfig
+    from renderers.base import build_training_sample, create_renderer
+
+    renderer = create_renderer(tokenizer, Qwen35RendererConfig(enable_thinking=True))
+    val_samples: list[dict[str, Any]] = []
+    lines = [ln for ln in val_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if max_val_rows is not None:
+        lines = lines[:max_val_rows]
+    for raw in lines:
+        row = json.loads(raw)
+        msgs = [_drop_null_fields(m) for m in row["messages"]]
+        tools = [_drop_null_fields(t) for t in row.get("tools") or []]
+        sample = build_training_sample(renderer, msgs, tools=tools, ensure_final_stop=True)
+        ids = list(sample.token_ids)
+        mask = list(sample.loss_mask)
+        inp = ids[:-1][:seq_len]
+        tgt = ids[1:][:seq_len]
+        msk = mask[1:][:seq_len]
+        val_samples.append({"input_ids": inp, "target_ids": tgt, "loss_mask": msk})
+
+    greedy_prompts = _build_fixed_greedy_prompts(seeds=greedy_seeds)
+    rendered_greedy: list[tuple[int, str, list[int]]] = []
+    for p in greedy_prompts:
+        pids = renderer.render_ids(p["messages"], tools=p["tools"], add_generation_prompt=True)
+        rendered_greedy.append((int(p["seed"]), str(p["scenario_id"]), list(pids)))
+    return val_samples, rendered_greedy
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Merge a prime-rl LoRA DCP checkpoint into standalone HF BF16 weights and verify "
+            "identical held-out loss + 3/3 exact greedy outputs against the unmerged adapter."
+        )
+    )
+    parser.add_argument("--ckpt-dir", type=Path, required=True, help="prime-rl checkpoint dir (step_N)")
+    parser.add_argument("--base-model", default="Qwen/Qwen3.5-9B", help="Base HF model ID or path")
+    parser.add_argument(
+        "--val-jsonl",
+        type=Path,
+        default=Path("data_rl/stage3/sft_qwen35_reasoning/validation.jsonl"),
+        help="Held-out validation JSONL (default: 50 messy_compound oracle traces).",
+    )
+    parser.add_argument("--output-dir", type=Path, required=True, help="Merged standalone HF BF16 dir")
+    parser.add_argument("--seq-len", type=int, default=32768)
+    parser.add_argument("--max-val-rows", type=int, default=None, help="Optional cap for quick dry tests")
+    parser.add_argument("--max-new-tokens", type=int, default=256)
+    parser.add_argument("--loss-tol", type=float, default=DEFAULT_LOSS_TOL)
+    parser.add_argument(
+        "--greedy-seeds",
+        type=int,
+        nargs="+",
+        default=list(DEFAULT_GREEDY_SEEDS),
+        help="Fixed val/messy_compound seeds for exact greedy output check (default: 100000 100001 100002).",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    lora_adapters, merge_summary = merge_prime_rl_lora_checkpoint(
+        ckpt_dir=args.ckpt_dir,
+        output_dir=args.output_dir,
+        base_model=args.base_model,
+    )
+
+    tokenizer = AutoTokenizer.from_pretrained(str(args.output_dir))
+    val_samples, rendered_greedy = _prepare_val_samples_and_greedy_prompts(
+        tokenizer=tokenizer,
+        val_jsonl=args.val_jsonl,
+        seq_len=args.seq_len,
+        greedy_seeds=args.greedy_seeds,
+        max_val_rows=args.max_val_rows,
+    )
+
+    # 1. Evaluate unmerged base + LoRA forward hooks
+    print(f"Loading unmerged base model {args.base_model} + {len(lora_adapters)} LoRA hooks...")
+    base_m = AutoModelForCausalLM.from_pretrained(
+        args.base_model,
+        dtype=torch.bfloat16,
+        device_map="auto",
+    )
+    base_m.eval()
+    handles = _attach_unmerged_lora_hooks(base_m, lora_adapters)
+    adapter_val_loss = _compute_heldout_loss(base_m, val_samples)
+    adapter_greedy = _run_greedy_prompts(
+        base_m, tokenizer, rendered_greedy, max_new_tokens=args.max_new_tokens
+    )
+    for h in handles:
+        h.remove()
+    del base_m, lora_adapters
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    # 2. Evaluate freshly reloaded standalone merged HF model
+    print(f"Reloading merged standalone HF model from {args.output_dir}...")
+    merged_m = AutoModelForCausalLM.from_pretrained(
+        str(args.output_dir),
+        dtype=torch.bfloat16,
+        device_map="auto",
+    )
+    merged_m.eval()
+    merged_val_loss = _compute_heldout_loss(merged_m, val_samples)
+    merged_greedy = _run_greedy_prompts(
+        merged_m, tokenizer, rendered_greedy, max_new_tokens=args.max_new_tokens
+    )
+    del merged_m
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    # 3. Compare greedy token IDs verbatim
+    greedy_comparisons: list[dict[str, Any]] = []
+    for ag, mg in zip(adapter_greedy, merged_greedy, strict=True):
+        a_ids = ag["generated_token_ids"]
+        m_ids = mg["generated_token_ids"]
+        exact = a_ids == m_ids
+        first_diff = None
+        if not exact:
+            for pos in range(min(len(a_ids), len(m_ids))):
+                if a_ids[pos] != m_ids[pos]:
+                    first_diff = {
+                        "position": pos,
+                        "adapter_token_id": a_ids[pos],
+                        "merged_token_id": m_ids[pos],
+                    }
+                    break
+            if first_diff is None:
+                first_diff = {"position": min(len(a_ids), len(m_ids)), "length_mismatch": True}
+        greedy_comparisons.append(
+            {
+                "seed": ag["seed"],
+                "scenario_id": ag["scenario_id"],
+                "exact_match": exact,
+                "adapter_len": ag["generated_len"],
+                "merged_len": mg["generated_len"],
+                "adapter_sha256": ag["generated_sha256"],
+                "merged_sha256": mg["generated_sha256"],
+                "first_diff": first_diff,
+            }
+        )
+
+    gate = evaluate_parity_gate(
+        adapter_val_loss=adapter_val_loss,
+        merged_val_loss=merged_val_loss,
+        loss_tol=args.loss_tol,
+        greedy_comparisons=greedy_comparisons,
+    )
+    report = {
+        "merge_summary": merge_summary,
+        "val_jsonl": str(args.val_jsonl),
+        "val_rows_scored": len(val_samples),
+        "parity_gate": gate,
+    }
+    report_path = args.output_dir / "merge_parity_report.json"
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+    status = "PASS" if gate["passed"] else "FAIL"
+    print(
+        f"[{status}] LoRA merge parity ({args.output_dir}): "
+        f"adapter_val_loss={gate['adapter_val_loss']:.6f}, merged_val_loss={gate['merged_val_loss']:.6f}, "
+        f"abs_diff={gate['loss_abs_diff']:.6f} (tol={gate['loss_tol']}), "
+        f"greedy_exact={gate['greedy_exact_matches']}/{gate['greedy_total']}"
+    )
+    print(f"Saved merge parity report -> {report_path}")
+    return 0 if gate["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

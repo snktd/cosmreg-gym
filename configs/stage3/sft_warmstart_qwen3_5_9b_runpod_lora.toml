@@ -1,0 +1,104 @@
+# CosmReg-Gym Stage 3 (Phase C) — Self-Hosted RunPod LoRA SFT Config (`prime-rl`)
+#
+# Verified against PrimeIntellect-ai/prime-rl SFTConfig / TrainerModelConfig / LoRAConfig /
+# SFTValConfig / CosineSchedulerConfig / Qwen35RendererConfig.
+#
+# Run on RunPod 2x H100 80GB (or 1x H100 80GB with `--deployment.num-train-gpus 1`):
+#   uv run sft @ /root/cosmreg-gym/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml
+#
+# Design rationale:
+# - LoRA rank=32, alpha=64.0 (alpha/r = 2.0), dropout=0.0 across ALL linear projections of
+#   Qwen/Qwen3.5-9B's 3:1 hybrid architecture:
+#     * Full-attention layers (25% of layers): q_proj, k_proj, v_proj, o_proj
+#     * Gated DeltaNet linear_attn layers (75% of layers): in_proj_qkv, in_proj_z, in_proj_a,
+#       in_proj_b, out_proj (omitted by prime-rl's default LoRAConfig.target_modules!)
+#     * Dense SwiGLU MLP (100% of layers): gate_proj, up_proj, down_proj
+# - lr=1e-4 (10x prime-rl's full-FT Qwen3.5-9B SFT recipe lr=1e-5; matches LoRA optimal LR scaling
+#   for short 40-step SFT while cosine-decaying to 1e-5 after 4-step warmup).
+# - max_steps=40 with batch_size=32 on 500 curriculum rows -> 1.28 effective epochs at step 20 and
+#   2.56 effective epochs at step 40; saves checkpoints at steps 20 and 40 and logs held-out loss on
+#   50 disjoint messy_compound oracle traces at steps 0, 20, and 40.
+# - Uses reasoning_content-formatted traces (data_rl/stage3/sft_qwen35_reasoning/) so Qwen35Renderer
+#   produces 0 empty `<think>` blocks and aligns 100% with vllm==0.35.0 multi-turn tool-call eval.
+
+mode = "sft"
+max_steps = 40
+output_dir = "/workspace/runs/stage3"
+
+[run]
+name = "cosmreg-v024-sft-qwen35-9b-lora"
+
+[deployment]
+type = "single_node"
+num_train_gpus = 2
+
+[model]
+name = "Qwen/Qwen3.5-9B"
+
+[model.ac]
+mode = "full"
+
+[model.lora]
+rank = 32
+alpha = 64.0
+dropout = 0.0
+target_modules = [
+  "q_proj",
+  "k_proj",
+  "v_proj",
+  "o_proj",
+  "gate_proj",
+  "up_proj",
+  "down_proj",
+  "in_proj_qkv",
+  "in_proj_z",
+  "in_proj_a",
+  "in_proj_b",
+  "out_proj",
+]
+
+[renderer]
+name = "qwen3.5"
+enable_thinking = true
+
+[optim]
+type = "adamw"
+lr = 1e-4
+weight_decay = 0.01
+max_norm = 1.0
+
+[scheduler]
+type = "cosine"
+warmup_steps = 4
+min_lr = 1e-5
+
+[data]
+seq_len = 32768
+batch_size = 32
+micro_batch_size = 1
+shuffle = true
+seed = 42
+
+[[data.source]]
+name = "cosmreg-sft-500"
+dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning"
+split = "train"
+
+[val]
+interval = 20
+eval_on_start = true
+
+[val.data]
+seq_len = 32768
+batch_size = 2
+micro_batch_size = 1
+shuffle = false
+
+[[val.data.source]]
+name = "cosmreg-sft-val-50"
+dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning"
+split = "validation"
+
+[ckpt]
+interval = 20
+keep_last = 3

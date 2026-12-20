@@ -185,3 +185,29 @@ uv run python scripts/aggregate_benchmarks.py \
   --out-dir results/stage3/eval_ood_agg \
   --format-version v0.2
 ```
+
+---
+
+## Phase C Prep (Self-Hosted `prime-rl` LoRA SFT on RunPod + Merge Verification)
+
+- **Verified Multi-Turn Thinking Parity (`vllm==0.35.0` vs. `prime-rl` `Qwen35Renderer`):**
+  - Live Phase B telemetry and local token-ID checks confirm `harness.py` + `vllm==0.35.0` keeps earlier-turn thinking across all normal `tool_calls` turns with exact token-ID parity against `Qwen35Renderer.bridge_to_next_turn` (`thinking_retention="tool_cycle"`).
+  - Note on `finish_reason="length"` (no tool calls): `harness.py` injects a `role="user"` recovery nudge (advancing `last_query_index` and dropping prior thinking identically to `Qwen35Renderer` fallback re-render), whereas `verifiers.v1` `NullHarness` (`verifiers/v1/harnesses/utils/core.py`) ends the rollout immediately on any turn without `tool_calls`.
+- **Qwen3.5 `reasoning_content` SFT Export + Held-Out 50-Trace Validation Set:**
+  ```bash
+  uv run python scripts/export_stage3_sft_qwen35.py --out-dir data_rl/stage3/sft_qwen35_reasoning
+  ```
+  Produces `train.jsonl` (500 rows matching `sft_train_500_openai.jsonl` seeds `0..517`, `0/2,916` empty `<think>` blocks) and `validation.jsonl` (50 disjoint `messy_compound` traces from unused `train` seeds `2000..2104`, `0/350` empty `<think>` blocks).
+- **RunPod LoRA SFT Config (`configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml`):**
+  - `LoRA rank=32, alpha=64.0, dropout=0.0, lr=1e-4` (cosine decay to `1e-5`, 4 warmup steps) targeting full-attention (`q/k/v/o_proj`), SwiGLU MLP (`gate/up/down_proj`), AND all 5 Qwen3.5 Gated DeltaNet projections (`in_proj_qkv, in_proj_z, in_proj_a, in_proj_b, out_proj`).
+  - `max_steps=40`, checkpoints at steps **20** and **40**, and held-out validation loss logged at steps **0, 20, and 40**.
+- **Mandatory Pre-Eval LoRA Merge & Parity Gate (`scripts/merge_and_verify_lora.py`):**
+  - Before any vLLM eval spend on an SFT checkpoint, merge the `prime-rl` DCP LoRA checkpoint into standalone HF BF16 weights and verify identical held-out loss on the 50 validation traces AND 3/3 exact greedy token-ID identity on `val` seeds `100000..100002`:
+    ```bash
+    python scripts/merge_and_verify_lora.py \
+      --ckpt-dir /workspace/runs/stage3/cosmreg-v024-sft-qwen35-9b-lora/checkpoints/step_20 \
+      --base-model Qwen/Qwen3.5-9B \
+      --val-jsonl /root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning/validation.jsonl \
+      --output-dir /workspace/merged/sft_step20_bf16
+    ```
+

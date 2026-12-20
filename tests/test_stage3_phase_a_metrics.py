@@ -658,4 +658,197 @@ def test_eval_stage3_records_server_metadata_in_results_json(tmp_path: Path) -> 
         assert obj["eval_config"]["vllm_version"] == "0.35.0"
         assert obj["eval_config"]["vllm_launch_flags"] == flags
         assert obj["eval_config"]["chat_template_sha256"] == sha
+    assert "_vllm0.35.0.json" in json_path.name
+
+
+def test_eval_stage3_fingerprint_and_filename_guard_vllm_version(tmp_path: Path) -> None:
+    """Verify vllm_version appears in filenames and fails fast on resume mismatch."""
+    import eval_stage3_checkpoint as eval_mod
+
+    _, json_path, _ = eval_mod.run_stage3_split_eval(
+        provider="mock",
+        model="oracle_tool_agent",
+        checkpoint_label="base",
+        split="val",
+        difficulty="small_rl",
+        count=1,
+        rollouts=2,
+        enable_thinking=True,
+        vllm_version="0.35.0",
+        resume=False,
+        out_dir=tmp_path,
+    )
+    assert "_base_vllm0.35.0_k2.json" in json_path.name
+    ckpt_path = json_path.with_name(json_path.name.replace(".json", ".checkpoint.jsonl"))
+    assert ckpt_path.is_file()
+
+    # Exact fingerprint resumes cleanly
+    good_fp = eval_mod._build_resume_fingerprint(
+        model="oracle_tool_agent",
+        split="val",
+        difficulty="small_rl",
+        enable_thinking=True,
+        vllm_version="0.35.0",
+        temperature=0.6,
+        top_p=0.95,
+        max_tokens=8192,
+        max_turns=28,
+        max_tool_calls=55,
+        regulation_mode="raw_statute",
+        max_schema_retries=1,
+    )
+    loaded = eval_mod._load_checkpoint_ledger(ckpt_path, good_fp)
+    assert len(loaded) == 2
+
+    # Mismatched vllm_version must raise ValueError
+    bad_vllm_fp = {**good_fp, "vllm_version": "0.36.0"}
+    with pytest.raises(ValueError, match="vllm_version"):
+        eval_mod._load_checkpoint_ledger(ckpt_path, bad_vllm_fp)
+
+
+def test_export_qwen35_sft_dataset_reasoning_content_and_disjoint_val(tmp_path: Path) -> None:
+    """Verify Qwen3.5 SFT exporter puts reasoning in reasoning_content with empty content and disjoint val seeds/SKUs."""
+    import export_stage3_sft_qwen35 as exp_mod
+
+    manifest = exp_mod.export_qwen35_sft_dataset(
+        tmp_path,
+        train_spec=[("small_rl", 0, 2), ("messy_compound", 300, 2)],
+        val_count=3,
+        val_start_index=2000,
+        rl_train_spec=[("small_rl", 0, 4)],
+        eval_split_count=5,
+    )
+    assert manifest["train"]["count"] == 4
+    assert manifest["validation"]["count"] == 3
+    assert manifest["disjointness_verified"] == {
+        "train_vs_val_seed_overlap": 0,
+        "rl_train_vs_val_seed_overlap": 0,
+        "train_vs_val_sku_overlap": 0,
+        "eval_and_rl_vs_val_sku_overlap": 0,
+    }
+
+    train_rows = [json.loads(line) for line in (tmp_path / "train.jsonl").read_text().splitlines() if line.strip()]
+    val_rows = [json.loads(line) for line in (tmp_path / "validation.jsonl").read_text().splitlines() if line.strip()]
+    assert len(train_rows) == 4 and len(val_rows) == 3
+
+    train_seeds = {r["metadata"]["seed"] for r in train_rows}
+    val_seeds = {r["metadata"]["seed"] for r in val_rows}
+    assert not (train_seeds & val_seeds)
+    assert min(val_seeds) >= 2000
+
+    for row in train_rows + val_rows:
+        assert row["format"] == "openai_reasoning_content"
+        asst_msgs = [m for m in row["messages"] if m["role"] == "assistant"]
+        assert len(asst_msgs) >= 2
+        for amsg in asst_msgs:
+            assert amsg["content"] == ""
+            assert isinstance(amsg["reasoning_content"], str) and len(amsg["reasoning_content"].strip()) >= 20
+
+
+def test_merge_and_verify_lora_math_mapping_and_parity_gate(tmp_path: Path) -> None:
+    """Verify prime-rl mapping.json parsing, exact LoRA merge math, and parity gate pass/fail behavior."""
+    import merge_and_verify_lora as mvl
+
+    mapping = {
+        "prefix": "app.model.",
+        "tensors": {
+            "model.embed_tokens.weight": {"from": "model.embed_tokens.weight", "index": []},
+            "model.layers.0.linear_attn.in_proj_qkv.weight": {
+                "base": {"from": "model.layers.0.linear_attn.in_proj_qkv.weight", "index": []},
+                "lora_a": {"from": "model.layers.0.linear_attn.in_proj_qkv.lora_A", "index": []},
+                "lora_b": {"from": "model.layers.0.linear_attn.in_proj_qkv.lora_B", "index": []},
+                "scale": 2.0,
+            },
+        },
+    }
+    mp = tmp_path / "mapping.json"
+    mp.write_text(json.dumps(mapping), encoding="utf-8")
+    prefix, tensors = mvl.parse_prime_mapping(mp)
+    assert prefix == "app.model."
+    loras, views, concats = mvl.classify_mapping_entries(tensors)
+    assert set(loras) == {"model.layers.0.linear_attn.in_proj_qkv.weight"}
+    assert set(views) == {"model.embed_tokens.weight"}
+    assert concats == {}
+
+    # Verify exact algebraic identity: x @ W_merged.T == x @ W_base.T + scale * ((x @ A.T) @ B.T)
+    w_base = [[1.0, -0.5, 0.25], [0.0, 2.0, -1.0]]  # [out=2, in=3]
+    lora_a = [[0.5, -1.0, 0.2], [0.1, 0.3, -0.4]]   # [rank=2, in=3]
+    lora_b = [[1.5, -0.5], [0.25, 2.0]]             # [out=2, rank=2]
+    scale = 2.0
+    w_merged = mvl.merge_lora_weight_arrays(w_base, lora_a, lora_b, scale)
+
+    x = [0.7, -1.2, 0.4]
+    y_merged = [sum(w_merged[i][j] * x[j] for j in range(3)) for i in range(2)]
+    y_base = [sum(w_base[i][j] * x[j] for j in range(3)) for i in range(2)]
+    ax = [sum(lora_a[r][j] * x[j] for j in range(3)) for r in range(2)]
+    bax = [sum(lora_b[i][r] * ax[r] for r in range(2)) for i in range(2)]
+    y_unmerged = [y_base[i] + scale * bax[i] for i in range(2)]
+    assert y_merged == pytest.approx(y_unmerged, abs=1e-6)
+
+    # Gate passes when loss matches within tol and 3/3 greedy outputs match
+    gate_pass = mvl.evaluate_parity_gate(
+        adapter_val_loss=0.4120,
+        merged_val_loss=0.4128,
+        loss_tol=5e-3,
+        greedy_comparisons=[
+            {"seed": 100000, "exact_match": True},
+            {"seed": 100001, "exact_match": True},
+            {"seed": 100002, "exact_match": True},
+        ],
+    )
+    assert gate_pass["passed"] is True
+
+    # Gate fails if loss diverges beyond tol
+    gate_loss_fail = mvl.evaluate_parity_gate(
+        adapter_val_loss=0.4120,
+        merged_val_loss=0.4250,
+        loss_tol=5e-3,
+        greedy_comparisons=[{"seed": 100000, "exact_match": True}],
+    )
+    assert gate_loss_fail["passed"] is False and gate_loss_fail["loss_passed"] is False
+
+    # Gate fails if any greedy prompt differs
+    gate_greedy_fail = mvl.evaluate_parity_gate(
+        adapter_val_loss=0.4120,
+        merged_val_loss=0.4120,
+        loss_tol=5e-3,
+        greedy_comparisons=[
+            {"seed": 100000, "exact_match": True},
+            {"seed": 100001, "exact_match": False},
+            {"seed": 100002, "exact_match": True},
+        ],
+    )
+    assert gate_greedy_fail["passed"] is False and gate_greedy_fail["greedy_passed"] is False
+
+
+def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
+    """Verify RunPod prime-rl LoRA SFT config covers Qwen3.5 GDN targets and evals held-out loss at steps 0/20/40."""
+    import tomllib
+
+    cfg_path = _REPO_ROOT / "configs" / "stage3" / "sft_warmstart_qwen3_5_9b_runpod_lora.toml"
+    cfg = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+
+    assert cfg["mode"] == "sft"
+    assert cfg["max_steps"] == 40
+    assert cfg["model"]["name"] == "Qwen/Qwen3.5-9B"
+    assert cfg["model"]["lora"]["rank"] == 32
+    assert cfg["model"]["lora"]["alpha"] == 64.0
+    assert cfg["model"]["lora"]["dropout"] == 0.0
+    targets = set(cfg["model"]["lora"]["target_modules"])
+    # Verify full-attn + MLP + all 5 Qwen3.5 Gated DeltaNet projections are targeted
+    expected = {
+        "q_proj", "k_proj", "v_proj", "o_proj",
+        "gate_proj", "up_proj", "down_proj",
+        "in_proj_qkv", "in_proj_z", "in_proj_a", "in_proj_b", "out_proj",
+    }
+    assert expected.issubset(targets)
+    assert cfg["renderer"] == {"name": "qwen3.5", "enable_thinking": True}
+    assert cfg["optim"]["lr"] == 1e-4
+    assert cfg["scheduler"]["type"] == "cosine"
+    assert cfg["ckpt"]["interval"] == 20
+    assert cfg["val"]["interval"] == 20
+    assert cfg["val"]["eval_on_start"] is True
+    assert cfg["data"]["seq_len"] == 32768
+    assert cfg["val"]["data"]["seq_len"] == 32768
+
 

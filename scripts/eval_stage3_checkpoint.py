@@ -68,6 +68,7 @@ _FINGERPRINT_KEYS: tuple[str, ...] = (
     "split",
     "difficulty",
     "enable_thinking",
+    "vllm_version",
     "temperature",
     "top_p",
     "max_tokens",
@@ -208,6 +209,7 @@ def _build_resume_fingerprint(
     split: str,
     difficulty: str,
     enable_thinking: bool | None,
+    vllm_version: str | None,
     temperature: float,
     top_p: float | None,
     max_tokens: int,
@@ -221,6 +223,7 @@ def _build_resume_fingerprint(
         "split": split,
         "difficulty": difficulty,
         "enable_thinking": enable_thinking,
+        "vllm_version": vllm_version,
         "temperature": temperature,
         "top_p": top_p,
         "max_tokens": max_tokens,
@@ -366,9 +369,15 @@ def run_stage3_split_eval(
 
     safe_model = model.replace("/", "_").replace(":", "_")
     label_suffix = f"_{checkpoint_label}" if checkpoint_label else ""
+    safe_vllm = (
+        vllm_version.strip().replace("/", "_").replace(":", "_").replace(" ", "_")
+        if vllm_version and vllm_version.strip()
+        else ""
+    )
+    vllm_suffix = f"_vllm{safe_vllm}" if safe_vllm else ""
     rollout_suffix = f"_k{rollouts}" if rollouts > 1 else ""
     eff_suite = f"gate3_{split}_{preset.name}"
-    stem = f"{eff_suite}_{provider}_{safe_model}{label_suffix}{rollout_suffix}"
+    stem = f"{eff_suite}_{provider}_{safe_model}{label_suffix}{vllm_suffix}{rollout_suffix}"
 
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / f"{stem}.json"
@@ -380,6 +389,7 @@ def run_stage3_split_eval(
         split=split,
         difficulty=preset.name,
         enable_thinking=enable_thinking,
+        vllm_version=vllm_version,
         temperature=eff_temp,
         top_p=eff_top_p,
         max_tokens=max_tokens,
