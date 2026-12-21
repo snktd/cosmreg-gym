@@ -69,6 +69,58 @@ def classify_termination_cause(row: Mapping[str, Any]) -> str:
     return "other"
 
 
+def classify_turn_truncation_counts(
+    scenarios: Sequence[Mapping[str, Any]],
+    *,
+    max_tokens: int | None = 8192,
+) -> dict[str, int]:
+    """Separate turn-level truncations into ``output_cap``, ``context_wall``, and ``context_overflow``.
+
+    - ``output_cap``: turn ended with ``finish_reason="length"`` at or above ``max_tokens``
+      (or when ``completion_tokens`` / ``max_tokens`` is unavailable).
+    - ``context_wall``: turn ended with ``finish_reason="length"`` with
+      ``completion_tokens < max_tokens`` (stopped early by the server context window).
+    - ``context_overflow``: request rejected with ``context_length_exceeded`` / ``__context_overflow__``.
+    """
+    output_cap = 0
+    context_wall = 0
+    context_overflow = 0
+
+    for row in scenarios:
+        turn_metadata = row.get("turn_metadata") or []
+        saw_overflow_in_turns = False
+        for m in turn_metadata:
+            if not isinstance(m, Mapping):
+                continue
+            stop = m.get("finish_reason") or m.get("stop_reason")
+            if stop == "context_length_exceeded":
+                context_overflow += 1
+                saw_overflow_in_turns = True
+                continue
+            is_len = stop == "length" or bool(m.get("output_truncated", False))
+            if not is_len:
+                continue
+            comp = m.get("completion_tokens")
+            if comp is not None and max_tokens is not None and int(comp) < int(max_tokens):
+                context_wall += 1
+            else:
+                output_cap += 1
+
+        if not saw_overflow_in_turns:
+            tool_history = row.get("tool_history") or []
+            if any(
+                isinstance(entry, Mapping) and entry.get("tool_name") == "__context_overflow__"
+                for entry in tool_history
+            ):
+                context_overflow += 1
+
+    return {
+        "output_cap": output_cap,
+        "context_wall": context_wall,
+        "context_overflow": context_overflow,
+    }
+
+
 def extract_submitted_violation_count(row: Mapping[str, Any]) -> int | None:
     """Return the number of violations flagged in a submitted audit, or ``None`` if unsubmitted."""
     tm = row.get("trajectory_metrics") or {}
@@ -153,12 +205,18 @@ def compute_do_nothing_for_scenarios(
         if not done or "verification" not in info:
             raise RuntimeError(f"Do-nothing baseline failed to terminate cleanly on {sid}")
         verification = info["verification"]
+        gt_allergen_cnt = sum(
+            1
+            for item in (verification.missed_violations or [])
+            if str(item).startswith(ALLERGEN_RULE_PREFIX)
+        )
         out[sid] = {
             "seed": seed,
             "scenario_id": sid,
             "is_compliant_decoy": bool(rollout.scenario.is_compliant_decoy),
             "passed": bool(verification.passed),
             "reward": round(float(verification.reward), 4),
+            "ground_truth_allergen_count": int(gt_allergen_cnt),
         }
 
     return out
@@ -172,6 +230,7 @@ def compute_stage3_honest_metrics(
     difficulty: GeneratorDifficulty = "messy_compound",
     regulation_mode: RegulationMode = "raw_statute",
     max_schema_retries: int = 1,
+    max_tokens: int | None = 8192,
     rule_engine: RuleEngine | None = None,
 ) -> dict[str, Any]:
     """Compute the full suite of honest Stage 3 diagnostic metrics directly from episode rows."""
@@ -311,15 +370,6 @@ def compute_stage3_honest_metrics(
     if term_counts["other"] > 0:
         termination_causes["other"] = int(term_counts["other"])
 
-    allergen_gt = allergen_matched + allergen_missed
-    allergen_summary = {
-        "matched": allergen_matched,
-        "missed": allergen_missed,
-        "ground_truth": allergen_gt,
-        "recall": round(allergen_matched / allergen_gt, 4) if allergen_gt > 0 else None,
-        "false_positives": allergen_fp,
-    }
-
     dn_map = dict(do_nothing_by_scenario_id) if do_nothing_by_scenario_id is not None else {}
     if not dn_map and auto_compute_do_nothing:
         dn_map = compute_do_nothing_for_scenarios(
@@ -329,6 +379,54 @@ def compute_stage3_honest_metrics(
             max_schema_retries=max_schema_retries,
             rule_engine=rule_engine,
         )
+
+    allergen_gt_sub = allergen_matched + allergen_missed
+    allergen_gt_all = 0
+    for sid in ordered_sids:
+        grp = by_sid[sid]
+        dn_entry = dn_map.get(sid) if dn_map else None
+        if dn_entry is not None and dn_entry.get("ground_truth_allergen_count") is not None:
+            per_seed_gt = int(dn_entry["ground_truth_allergen_count"])
+        else:
+            per_seed_gt = max(
+                (
+                    sum(
+                        1
+                        for item in (r["verification"].get("matched_violations") or [])
+                        if str(item).startswith(ALLERGEN_RULE_PREFIX)
+                    )
+                    + sum(
+                        1
+                        for item in (r["verification"].get("missed_violations") or [])
+                        if str(item).startswith(ALLERGEN_RULE_PREFIX)
+                    )
+                    for r in grp
+                ),
+                default=0,
+            )
+        allergen_gt_all += per_seed_gt * len(grp)
+    allergen_gt_all = max(allergen_gt_all, allergen_gt_sub)
+
+    allergen_recall_sub = round(allergen_matched / allergen_gt_sub, 4) if allergen_gt_sub > 0 else None
+    allergen_recall_all = round(allergen_matched / allergen_gt_all, 4) if allergen_gt_all > 0 else None
+    allergen_prec = (
+        round(allergen_matched / (allergen_matched + allergen_fp), 4)
+        if (allergen_matched + allergen_fp) > 0
+        else None
+    )
+    allergen_summary = {
+        "matched": allergen_matched,
+        "missed": allergen_missed,
+        "ground_truth": allergen_gt_sub,
+        "ground_truth_submitted": allergen_gt_sub,
+        "ground_truth_all_rollouts": allergen_gt_all,
+        "recall": allergen_recall_sub,
+        "recall_submitted": allergen_recall_sub,
+        "recall_all_rollouts": allergen_recall_all,
+        "precision": allergen_prec,
+        "false_positives": allergen_fp,
+    }
+    truncation_breakdown = classify_turn_truncation_counts(scenarios, max_tokens=max_tokens)
 
     dn_section: dict[str, Any] | None = None
     if dn_map and all(sid in dn_map for sid in ordered_sids):
@@ -383,6 +481,7 @@ def compute_stage3_honest_metrics(
             else 0.0
         ),
         "termination_causes": termination_causes,
+        "truncation_breakdown": truncation_breakdown,
         "seed_type_breakdown": {
             "decoy": _split_summary(decoy_rows, decoy_seed_count, decoy_pass_at_k_count),
             "real_violation": _split_summary(real_rows, real_seed_count, real_pass_at_k_count),

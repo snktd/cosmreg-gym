@@ -188,11 +188,32 @@ uv run python scripts/aggregate_benchmarks.py \
 
 ---
 
-## Phase C Prep (Self-Hosted `prime-rl` LoRA SFT on RunPod + Merge Verification)
+## Phase B Canonical `val` Gate & Phase C Prep (Self-Hosted `prime-rl` LoRA SFT on RunPod + Merge Verification)
 
-- **Verified Multi-Turn Thinking Parity (`vllm==0.35.0` vs. `prime-rl` `Qwen35Renderer`):**
-  - Live Phase B telemetry and local token-ID checks confirm `harness.py` + `vllm==0.35.0` keeps earlier-turn thinking across all normal `tool_calls` turns with exact token-ID parity against `Qwen35Renderer.bridge_to_next_turn` (`thinking_retention="tool_cycle"`).
-  - Note on `finish_reason="length"` (no tool calls): `harness.py` injects a `role="user"` recovery nudge (advancing `last_query_index` and dropping prior thinking identically to `Qwen35Renderer` fallback re-render), whereas `verifiers.v1` `NullHarness` (`verifiers/v1/harnesses/utils/core.py`) ends the rollout immediately on any turn without `tool_calls`.
+### Verified Phase B Canonical `val` Gate (`Qwen/Qwen3.5-9B` Base)
+
+Verified from the audited 480-rollout Phase B `val` run (`commit cb71c45`, `vllm==0.35.0`, `120` seeds `100000..100119` × `k=4`, `temp=0.6`, `top_p=0.95`, `enable_thinking=True`, `max_tokens=8192`, `max_turns=28`, `max_tool_calls=55`, `max_model_len=49152`):
+
+| Metric | Phase B `val` Base (`Qwen/Qwen3.5-9B`) | Phase C Promotion Gate (SFT vs. Base on `val`) |
+|---|---:|---|
+| **Real-Violation `pass@1`** *(decision metric)* | **4.7%** | Must exceed base AND (95% paired bootstrap CI excludes `0` OR gain `>= +5.0 pp`) |
+| **Real-Violation `pass@4`** (`>=1/4`) | **10.0%** (`9/90`; `81/90` seeds `0/4`) | Diagnostic coverage check |
+| **Submission Rate** (`valid_json_rate` alias) | **85.4%** | Must NOT be lower than base (`>= 85.4%`) |
+| **Decoy `pass@1` / `pass@4`** | **34.2%** / **63.3%** | Decoy `pass@1` must NOT drop by more than `5.0 pp` (`>= 29.2%`) |
+| **Mean Reward** | **-0.418** | Guardrail (vs. do-nothing baseline) |
+| **EU Allergen-Disclosure Recall / Precision** | **15.8%** (`24/152` sub \| `24/180` all) / **10.0%** | Key skill diagnostic (`13/34` allergen seeds found >=1 allergen) |
+| **Missing-Document / Label-MoCRA / Conc-Cap Recall** | **6.0%** (`5/83`) / **25.6%** (`20.4%` prec) / **61.7%** (`41.6%` prec) | Root-cause failure tracking |
+
+### Multi-Turn Thinking & `NullHarness` Parity Notes
+
+- **Normal `tool_calls` transitions (`vllm==0.35.0` vs. `prime-rl` `Qwen35Renderer`):**
+  - Audited across **6,162** live Phase B `tool_calls` transitions (`prompt_tokens` never shrank once) and verified locally at exact token-ID granularity against `Qwen35Renderer.bridge_to_next_turn` (`thinking_retention="tool_cycle"`). Earlier-turn thinking is preserved identically across `harness.py` + `vllm==0.35.0`, Qwen3.5 SFT rendering, and `prime-rl` GRPO rollouts.
+- **`finish_reason="length"` / tool-less turns (`verifiers.v1` `NullHarness`, `verifiers/v1/harnesses/utils/core.py:824-827`):**
+  - In eval (`harness.py`), a `finish_reason="length"` turn without tool calls injects a `role="user"` recovery nudge (advancing `last_query_index` in Qwen3.5's chat template and stripping prior thinking on the next prompt).
+  - In RL training (`verifiers.v1` `NullHarness`, `core.py:824-827`), any assistant turn without `tool_calls` terminates the rollout immediately rather than injecting a `role="user"` message — so **no mid-episode thinking wipe occurs in RL**. Phase D step-1 telemetry must explicitly log `finish_reason="length"` termination counts so any length-termination spike is caught immediately.
+
+### Phase C RunPod Self-Hosted LoRA SFT + Merge Verification
+
 - **Qwen3.5 `reasoning_content` SFT Export + Held-Out 50-Trace Validation Set (Pod Handoff w/ SHA-256 Gate):**
   ```bash
   uv run python scripts/export_stage3_sft_qwen35.py \
@@ -200,12 +221,13 @@ uv run python scripts/aggregate_benchmarks.py \
     --verify-expected-sha256
   ```
   Regenerates `train.jsonl` (500 rows, seeds `0..517`, `0/2,916` empty `<think>` blocks, pinned SHA-256 `697951fa24daad68...`) and `validation.jsonl` (50 disjoint `messy_compound` traces, seeds `2000..2104`, `0/350` empty `<think>` blocks, pinned SHA-256 `93fe08b123e3f0c8...`) directly on the RunPod pod and fails fast if either digest mismatches.
-- **RunPod LoRA SFT Config (`configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml`):**
+- **RunPod `1× H100 80GB` LoRA SFT Config (`configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml`):**
+  - `[deployment] num_train_gpus = 1` (`dp=1`, `batch_size=16`, `grad_accum=16`, `val.data.batch_size=1`).
   - `LoRA rank=32, alpha=64.0, dropout=0.0, lr=1e-4` (cosine decay to `1e-5`, 4 warmup steps) targeting all 248 decoder linear layers: full-attention (`q/k/v/o_proj` × 8 layers), SwiGLU MLP (`gate/up/down_proj` × 32 layers), AND all 5 Qwen3.5 Gated DeltaNet projections (`in_proj_qkv, in_proj_z, in_proj_a, in_proj_b, out_proj` × 24 layers).
-  - `seq_len=32768`, `batch_size=16` packed rows/step (`CatDataset` packs `1.70` traces / `~24,916` tokens per 32K row → `~398,650` tokens/step): `max_steps=40` yields **1.09 true epochs at step 20** and **2.18 true epochs at step 40**, saving checkpoints at steps **20** and **40** and logging held-out validation loss at steps **0, 20, and 40**.
+  - `seq_len=32768`, `batch_size=16` packed rows/step (`CatDataset` at `dp=1`, `seed=42` packs `1.72` traces / `~25,135` tokens per 32K row → `~402k–404k` tokens/step): `max_steps=40` yields **1.10 true epochs at step 20** (`551` traces) and **2.20 true epochs at step 40** (`1,100` traces), saving checkpoints at steps **20** and **40** and logging held-out validation loss at steps **0, 20, and 40**.
   - 80GB H100 VRAM guards: `[model.ac] mode="full"` + explicit `fused_lm_head_token_chunk_size=4096` (~4.1 GB peak chunked FP32 logits for Qwen3.5's 248,320 vocab).
 - **Mandatory Pre-Eval LoRA Merge & Parity Gate (`scripts/merge_and_verify_lora.py`):**
-  - Before any vLLM eval spend on an SFT checkpoint, merge the `prime-rl` DCP LoRA checkpoint into standalone HF BF16 weights and verify identical held-out loss on the 50 validation traces AND 3/3 exact greedy token-ID identity on `val` seeds `100000..100002`:
+  - Before any vLLM eval spend on an SFT checkpoint, merge the `prime-rl` DCP LoRA checkpoint into standalone HF BF16 weights (writing a fresh `model.safetensors.index.json` matching only saved weights, with zero dangling `mtp.*` entries) and verify identical held-out loss on the 50 validation traces AND 3/3 exact greedy token-ID identity on `val` seeds `100000..100002`:
     ```bash
     python scripts/merge_and_verify_lora.py \
       --ckpt-dir /workspace/runs/stage3/cosmreg-v024-sft-qwen35-9b-lora/checkpoints/step_20 \
@@ -213,4 +235,5 @@ uv run python scripts/aggregate_benchmarks.py \
       --val-jsonl /root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning/validation.jsonl \
       --output-dir /workspace/merged/sft_step20_bf16
     ```
+
 

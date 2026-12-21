@@ -16,6 +16,7 @@ from cosmreg.generator.engine import CosmRegScenarioGenerator
 from cosmreg.harness import MultiTurnHarness, load_json_maybe_gzip, write_json_maybe_gzip
 from cosmreg.metrics import (
     classify_termination_cause,
+    classify_turn_truncation_counts,
     compute_stage3_honest_metrics,
     extract_submitted_violation_count,
 )
@@ -247,7 +248,24 @@ def test_honest_stage3_metrics_small_fixture() -> None:
     assert m["mean_within_group_reward_sd"] == 0.375
 
     alg = m["allergen_disclosure"]
-    assert alg == {"matched": 1, "missed": 1, "ground_truth": 2, "recall": 0.5, "false_positives": 2}
+    # FIX-3 r0 submitted (1 matched, 1 missed => 2 GT in submitted); FIX-3 has 2 GT per rollout x 2 rollouts => 4 GT all rollouts
+    assert alg == {
+        "matched": 1,
+        "missed": 1,
+        "ground_truth": 2,
+        "ground_truth_submitted": 2,
+        "ground_truth_all_rollouts": 4,
+        "recall": 0.5,
+        "recall_submitted": 0.5,
+        "recall_all_rollouts": 0.25,
+        "precision": round(1 / 3, 4),
+        "false_positives": 2,
+    }
+    assert m["truncation_breakdown"] == {
+        "output_cap": 0,
+        "context_wall": 0,
+        "context_overflow": 1,
+    }
 
     dn = m["do_nothing_baseline"]
     assert dn is not None
@@ -832,6 +850,7 @@ def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
 
     assert cfg["mode"] == "sft"
     assert cfg["max_steps"] == 40
+    assert cfg["deployment"]["num_train_gpus"] == 1
     assert cfg["model"]["name"] == "Qwen/Qwen3.5-9B"
     assert cfg["model"]["fused_lm_head_token_chunk_size"] == 4096
     assert cfg["model"]["ac"]["mode"] == "full"
@@ -855,7 +874,99 @@ def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
     assert cfg["data"]["seq_len"] == 32768
     assert cfg["data"]["batch_size"] == 16
     assert cfg["val"]["data"]["seq_len"] == 32768
+    assert cfg["val"]["data"]["batch_size"] == 1
     assert len(exp_mod.EXPECTED_TRAIN_SHA256) == 64
     assert len(exp_mod.EXPECTED_VAL_SHA256) == 64
+
+
+def test_classify_turn_truncation_counts_separates_output_cap_context_wall_and_overflow() -> None:
+    """Verify output_cap (at 8192), context_wall (< 8192), and context_overflow are counted separately."""
+    rows = [
+        _make_row(
+            scenario_id="FIX-T1",
+            is_decoy=False,
+            passed=False,
+            reward=-0.5,
+            turn_metadata=[
+                {"turn": 1, "finish_reason": "tool_calls", "completion_tokens": 600},
+                {"turn": 2, "finish_reason": "length", "completion_tokens": 8192},
+                {"turn": 3, "finish_reason": "length", "completion_tokens": 1240},
+                {"turn": 4, "finish_reason": "length"},  # no completion_tokens -> output_cap fallback
+            ],
+        ),
+        _make_row(
+            scenario_id="FIX-T2",
+            is_decoy=False,
+            passed=False,
+            reward=-1.0,
+            submitted=False,
+            turn_metadata=[
+                {"turn": 1, "finish_reason": "context_length_exceeded"},
+            ],
+        ),
+        _make_row(
+            scenario_id="FIX-T3",
+            is_decoy=False,
+            passed=False,
+            reward=-1.0,
+            submitted=False,
+            tool_history=[{"turn": 2, "tool_name": "__context_overflow__", "arguments": {}, "result": {}}],
+            turn_metadata=[],
+        ),
+    ]
+    counts = classify_turn_truncation_counts(rows, max_tokens=8192)
+    assert counts == {
+        "output_cap": 2,
+        "context_wall": 1,
+        "context_overflow": 2,
+    }
+
+
+def test_merge_safetensors_index_excludes_mtp_and_dangling_keys() -> None:
+    """Assert merged safetensors index drops all mtp.* keys and contains zero dangling references."""
+    import merge_and_verify_lora as mvl
+
+    base_weight_map = {
+        "model.language_model.embed_tokens.weight": "model-00001-of-00004.safetensors",
+        "model.language_model.layers.0.linear_attn.in_proj_qkv.weight": "model-00001-of-00004.safetensors",
+        "model.visual.patch_embed.proj.weight": "model-00004-of-00004.safetensors",
+        "mtp.fc.weight": "model-00004-of-00004.safetensors",
+        "mtp.layers.0.mlp.down_proj.weight": "model-00004-of-00004.safetensors",
+        "mtp.norm.weight": "model-00004-of-00004.safetensors",
+    }
+    emitted_keys = {
+        "model.language_model.embed_tokens.weight",
+        "model.language_model.layers.0.linear_attn.in_proj_qkv.weight",
+    }
+
+    untrained = mvl.select_untrained_base_keys(base_weight_map, emitted_keys)
+    # Only model.visual.* should be copied; all mtp.* keys must be excluded
+    assert untrained == {
+        "model-00004-of-00004.safetensors": ["model.visual.patch_embed.proj.weight"]
+    }
+
+    saved_shards = [
+        (
+            "model-00001-of-00002.safetensors",
+            sorted(emitted_keys),
+        ),
+        (
+            "model-00002-of-00002.safetensors",
+            untrained["model-00004-of-00004.safetensors"],
+        ),
+    ]
+    idx = mvl.build_safetensors_index(saved_shards, total_size=123456)
+    saved_key_set = {k for _, ks in saved_shards for k in ks}
+    assert set(idx["weight_map"].keys()) == saved_key_set
+    assert not any(k.startswith("mtp.") for k in idx["weight_map"])
+    assert idx["metadata"]["total_size"] == 123456
+
+    # Attempting to include an mtp.* key in the index must raise ValueError
+    with pytest.raises(ValueError, match="mtp.fc.weight"):
+        mvl.build_safetensors_index(
+            [("model-00001-of-00001.safetensors", ["model.language_model.embed_tokens.weight", "mtp.fc.weight"])],
+            total_size=100,
+        )
+
 
 

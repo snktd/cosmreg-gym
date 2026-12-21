@@ -544,6 +544,7 @@ def run_stage3_split_eval(
         difficulty=preset.name,
         regulation_mode=regulation_mode,
         max_schema_retries=max_schema_retries,
+        max_tokens=max_tokens,
         rule_engine=engine,
     )
     metrics["submission_rate"] = stage3_metrics["submission_rate"]
@@ -749,20 +750,31 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         dec = (s3.get("seed_type_breakdown") or {}).get("decoy") or {}
         real = (s3.get("seed_type_breakdown") or {}).get("real_violation") or {}
         alg = s3.get("allergen_disclosure") or {}
+        tb = s3.get("truncation_breakdown") or {}
+        k_roll = int(s3.get("rollouts_per_example") or args.rollouts)
         axes = m.get("axis_attribution") or {}
         axis_summary = " | ".join(
             f"{k.split('_')[0]}_{k.split('_')[1]}={axes[k]['pass_rate'] * 100:.1f}%"
             for k in AXIS_KEYS
             if k in axes
         )
+        gt_sub = alg.get("ground_truth_submitted", alg.get("ground_truth", 0))
+        gt_all = alg.get("ground_truth_all_rollouts", gt_sub)
+        alg_matched = alg.get("matched", 0)
         honest_summary = (
             f" | sub={s3.get('submission_rate', 0.0) * 100:.1f}%, "
             f"schema_fail={s3.get('schema_failure_rate', 0.0) * 100:.1f}%, "
-            f"decoy={dec.get('pass_rate', 0.0) * 100:.1f}%, "
-            f"real={real.get('pass_rate', 0.0) * 100:.1f}%, "
-            f"allergen_rec={alg.get('matched', 0)}/{alg.get('ground_truth', 0)}"
+            f"real_p1={real.get('pass_rate', 0.0) * 100:.1f}% (p@{k_roll}={real.get('pass_at_k', 0.0) * 100:.1f}%), "
+            f"decoy_p1={dec.get('pass_rate', 0.0) * 100:.1f}% (p@{k_roll}={dec.get('pass_at_k', 0.0) * 100:.1f}%), "
+            f"allergen_rec={alg_matched}/{gt_sub} sub | {alg_matched}/{gt_all} all"
             if s3
             else ""
+        )
+        trunc_summary = (
+            f"out_cap/ctx_wall/ctx_ovf="
+            f"{tb.get('output_cap', 0)}/{tb.get('context_wall', 0)}/{tb.get('context_overflow', 0)}"
+            if tb
+            else f"trunc={m['total_output_truncated_turns']}"
         )
         print(
             f"Evaluated {payload['model']} on {split_name}/{args.difficulty} "
@@ -771,7 +783,8 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             f"pass={m['pass_rate'] * 100:.1f}%, valid_json={m['valid_json_rate'] * 100:.1f}%, "
             f"audit|valid={m['audit_pass_rate_given_valid_json']}, reward={m['mean_reward']:+.3f}, "
             f"calls={m['mean_tool_calls']:.1f}, "
-            f"inv/txt/trunc={m['total_invalid_tool_calls']}/{m['total_text_only_turns']}/{m['total_output_truncated_turns']}"
+            f"inv/txt={m['total_invalid_tool_calls']}/{m['total_text_only_turns']}, "
+            f"{trunc_summary}"
             + honest_summary
             + (f" [{axis_summary}]" if axis_summary else "")
         )
@@ -791,17 +804,21 @@ def render_stage3_metrics_markdown(
     dec = stage3_metrics["seed_type_breakdown"]["decoy"]
     real = stage3_metrics["seed_type_breakdown"]["real_violation"]
     term = stage3_metrics["termination_causes"]
+    tb = stage3_metrics.get("truncation_breakdown") or {}
     flagged = stage3_metrics["violations_flagged_per_submitted_audit"]
     alg = stage3_metrics["allergen_disclosure"]
     dn = stage3_metrics.get("do_nothing_baseline")
     k = stage3_metrics["rollouts_per_example"]
     hist_str = " / ".join(f"{lbl}: {cnt}" for lbl, cnt in stage3_metrics["per_seed_pass_histogram"].items())
 
-    alg_rec_str = (
-        f"{alg['matched']}/{alg['ground_truth']} ({alg['recall'] * 100:.2f}%)"
-        if alg["recall"] is not None
-        else "0/0 (—)"
-    )
+    gt_sub = alg.get("ground_truth_submitted", alg.get("ground_truth", 0))
+    gt_all = alg.get("ground_truth_all_rollouts", gt_sub)
+    rec_sub = alg.get("recall_submitted", alg.get("recall"))
+    rec_all = alg.get("recall_all_rollouts", rec_sub)
+    prec = alg.get("precision")
+    alg_sub_str = f"{alg['matched']}/{gt_sub} ({rec_sub * 100:.2f}%)" if rec_sub is not None else "0/0 (—)"
+    alg_all_str = f"{alg['matched']}/{gt_all} ({rec_all * 100:.2f}%)" if rec_all is not None else "0/0 (—)"
+    alg_prec_str = f"{prec * 100:.2f}%" if prec is not None else "—"
 
     lines = [
         f"# Stage 3 Honest Metrics — `{run_payload.get('model')}` (`{run_payload.get('suite')}`)",
@@ -818,6 +835,7 @@ def render_stage3_metrics_markdown(
         f"| Submission Rate (`valid_json_rate` alias) | {stage3_metrics['submission_rate'] * 100:.1f}% ({stage3_metrics['submitted_count']}/{stage3_metrics['total_rollouts']}) |",
         f"| Schema Failure Rate (of submitted) | {stage3_metrics['schema_failure_rate'] * 100:.2f}% ({stage3_metrics['schema_failure_count']}/{stage3_metrics['submitted_count']}) |",
         f"| Termination Causes | submitted={term['submitted']}, tool_cap={term['tool_cap']}, turn_cap={term['turn_cap']}, context_overflow={term['context_overflow']} |",
+        f"| Turn Truncation Breakdown | output_cap={tb.get('output_cap', 0)}, context_wall={tb.get('context_wall', 0)}, context_overflow={tb.get('context_overflow', 0)} |",
         f"| Decoy Pass Rate / Mean Reward | {dec['pass_rate'] * 100:.1f}% ({dec['passed_count']}/{dec['rollout_count']}) / {dec['mean_reward']:+.4f} |",
         f"| Decoy `pass@{k}` | {dec['pass_at_k'] * 100:.1f}% ({dec['pass_at_k_count']}/{dec['seed_count']}) |",
         f"| Real-Violation Pass Rate / Mean Reward | **{real['pass_rate'] * 100:.1f}%** ({real['passed_count']}/{real['rollout_count']}) / **{real['mean_reward']:+.4f}** |",
@@ -826,7 +844,7 @@ def render_stage3_metrics_markdown(
         f"| Per-Seed Pass Histogram (`0/{k}..{k}/{k}`) | {hist_str} |",
         f"| Zero-Variance Reward Groups | {stage3_metrics['zero_variance_group_count']}/{stage3_metrics['unique_seeds']} ({stage3_metrics['zero_variance_group_rate'] * 100:.1f}%; all-fail flat: {stage3_metrics['zero_variance_all_fail_group_count']}) |",
         f"| Mean Within-Group Reward SD (pop / sample) | {stage3_metrics['mean_within_group_reward_sd']:.4f} / {stage3_metrics['mean_within_group_reward_sd_sample']:.4f} |",
-        f"| EU Allergen-Disclosure Recall | **{alg_rec_str}** |",
+        f"| EU Allergen-Disclosure Recall (Sub \\| All) / Precision | **{alg_sub_str} sub \\| {alg_all_str} all** / {alg_prec_str} |",
         f"| EU Allergen False Positives | **{alg['false_positives']}** |",
     ]
     if dn is not None:
@@ -862,6 +880,7 @@ def _cmd_rescore(args: argparse.Namespace) -> int:
     difficulty = str(eval_cfg.get("difficulty") or "messy_compound")
     reg_mode = str(run_payload.get("regulation_mode") or "raw_statute")
     max_retries = int(run_payload.get("max_schema_retries", 1))
+    max_tokens_val = int(eval_cfg.get("max_tokens") or run_payload.get("max_tokens") or 8192)
 
     stage3_metrics = compute_stage3_honest_metrics(
         run_payload.get("scenarios") or [],
@@ -870,6 +889,7 @@ def _cmd_rescore(args: argparse.Namespace) -> int:
         difficulty=difficulty,  # type: ignore[arg-type]
         regulation_mode=reg_mode,  # type: ignore[arg-type]
         max_schema_retries=max_retries,
+        max_tokens=max_tokens_val,
     )
     md = render_stage3_metrics_markdown(run_payload, stage3_metrics)
     if args.out_json is not None:

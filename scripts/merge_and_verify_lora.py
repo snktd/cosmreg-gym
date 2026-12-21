@@ -114,6 +114,37 @@ def merge_lora_weight_arrays(
     return merged
 
 
+def select_untrained_base_keys(
+    base_weight_map: dict[str, str],
+    emitted_keys: set[str],
+) -> dict[str, list[str]]:
+    """Group non-MTP base-model tensors missing from `emitted_keys` by source shard filename.
+
+    Explicitly excludes `mtp.*` (Multi-Token Prediction heads dropped by `prime-rl`'s
+    `conversion_chain`) so no dangling `mtp.*` keys enter the merged safetensors shards or index.
+    """
+    missing_by_shard: dict[str, list[str]] = {}
+    for key, shard_rel in base_weight_map.items():
+        if key not in emitted_keys and not key.startswith("mtp."):
+            missing_by_shard.setdefault(shard_rel, []).append(key)
+    return {shard: sorted(keys) for shard, keys in sorted(missing_by_shard.items())}
+
+
+def build_safetensors_index(
+    shard_to_keys: Sequence[tuple[str, Sequence[str]]],
+    *,
+    total_size: int,
+) -> dict[str, Any]:
+    """Build a fresh `model.safetensors.index.json` containing ONLY tensors actually saved."""
+    weight_map: dict[str, str] = {}
+    for shard_name, keys in shard_to_keys:
+        for k in keys:
+            if k.startswith("mtp."):
+                raise ValueError(f"Refusing to write dropped MTP key {k!r} into safetensors index.")
+            weight_map[k] = shard_name
+    return {"metadata": {"total_size": int(total_size)}, "weight_map": weight_map}
+
+
 def evaluate_parity_gate(
     *,
     adapter_val_loss: float,
@@ -385,15 +416,11 @@ def merge_prime_rl_lora_checkpoint(
             base_wmap: dict[str, str] = json.loads(Path(idx_file).read_text(encoding="utf-8")).get(
                 "weight_map", {}
             )
-            missing_by_shard: dict[str, list[str]] = {}
-            emitted_keys = set(tensors_spec.keys())
-            for k, shard_rel in base_wmap.items():
-                if k not in emitted_keys and not k.startswith("mtp."):
-                    missing_by_shard.setdefault(shard_rel, []).append(k)
-            for shard_rel, keys in sorted(missing_by_shard.items()):
+            missing_by_shard = select_untrained_base_keys(base_wmap, set(tensors_spec.keys()))
+            for shard_rel, keys in missing_by_shard.items():
                 shard_path = cached_file(base_model, shard_rel)
                 with safe_open(shard_path, framework="pt", device="cpu") as sf:
-                    for k in sorted(keys):
+                    for k in keys:
                         t = sf.get_tensor(k)
                         t = t.to(torch.bfloat16).contiguous() if t.is_floating_point() else t.contiguous()
                         nbytes = t.numel() * t.element_size()
@@ -412,7 +439,7 @@ def merge_prime_rl_lora_checkpoint(
         shards_buffer.append(current_shard)
 
     num_shards = len(shards_buffer)
-    weight_map: dict[str, str] = {}
+    shard_to_keys: list[tuple[str, list[str]]] = []
     for idx, shard_dict in enumerate(shards_buffer, start=1):
         shard_name = (
             "model.safetensors"
@@ -420,11 +447,11 @@ def merge_prime_rl_lora_checkpoint(
             else f"model-{idx:05d}-of-{num_shards:05d}.safetensors"
         )
         save_file(shard_dict, str(output_dir / shard_name), metadata={"format": "pt"})
-        for k in shard_dict:
-            weight_map[k] = shard_name
+        shard_to_keys.append((shard_name, sorted(shard_dict.keys())))
 
+    index_obj = build_safetensors_index(shard_to_keys, total_size=total_size)
+    weight_map = index_obj["weight_map"]
     if num_shards > 1:
-        index_obj = {"metadata": {"total_size": total_size}, "weight_map": weight_map}
         (output_dir / "model.safetensors.index.json").write_text(
             json.dumps(index_obj, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )

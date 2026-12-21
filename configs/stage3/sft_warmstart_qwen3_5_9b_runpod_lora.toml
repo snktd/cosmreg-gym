@@ -3,7 +3,7 @@
 # Verified against PrimeIntellect-ai/prime-rl SFTConfig / TrainerModelConfig / LoRAConfig /
 # SFTValConfig / CosineSchedulerConfig / Qwen35RendererConfig.
 #
-# Run on RunPod 2x H100 80GB (or 1x H100 80GB with `--deployment.num-train-gpus 1`):
+# Run on RunPod 1x H100 80GB (dp=1, grad_accum=16; override `--deployment.num-train-gpus 2` for 2x H100):
 #   uv run sft @ /root/cosmreg-gym/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml
 #
 # Design rationale:
@@ -15,10 +15,10 @@
 #     * Dense SwiGLU MLP (100% of layers): gate_proj, up_proj, down_proj
 # - lr=1e-4 (10x prime-rl's full-FT Qwen3.5-9B SFT recipe lr=1e-5; matches LoRA optimal LR scaling
 #   for short 40-step SFT while cosine-decaying to 1e-5 after 4-step warmup).
-# - Sequence packing (CatDataset at seq_len=32768 packs 1.70 traces/row, ~24,916 tokens/row):
-#   batch_size=16 packed rows/step -> ~398,650 tokens/step (~27.3 traces/step):
-#     * step 20 = 545 samples (1.09 true epochs)
-#     * step 40 = 1,090 samples (2.18 true epochs)
+# - Sequence packing (CatDataset at seq_len=32768, dp=1 packs 1.72 traces/row, ~25,135 tokens/row):
+#   batch_size=16 packed rows/step (grad_accum=16) -> ~402,153 tokens/step (~27.5 traces/step):
+#     * step 20 = 551 samples (1.10 true epochs)
+#     * step 40 = 1,100 samples (2.20 true epochs)
 #   Saves checkpoints at steps 20 and 40 and logs held-out loss on 50 disjoint messy_compound
 #   oracle traces at steps 0, 20, and 40.
 # - 80GB H100 VRAM guards: full activation checkpointing ([model.ac] mode="full") + explicit
@@ -36,7 +36,7 @@ name = "cosmreg-v024-sft-qwen35-9b-lora"
 
 [deployment]
 type = "single_node"
-num_train_gpus = 2
+num_train_gpus = 1
 
 [model]
 name = "Qwen/Qwen3.5-9B"
@@ -97,7 +97,7 @@ eval_on_start = true
 
 [val.data]
 seq_len = 32768
-batch_size = 2
+batch_size = 1
 micro_batch_size = 1
 shuffle = false
 
