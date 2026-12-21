@@ -82,7 +82,7 @@ LOSS_TOL="${LOSS_TOL:-0.005}"
 # Preflight & watchdog thresholds
 MIN_CUDA_MAJOR="${MIN_CUDA_MAJOR:-13}"
 MIN_DRIVER_MAJOR="${MIN_DRIVER_MAJOR:-580}"
-MIN_ROOT_FREE_GB="${MIN_ROOT_FREE_GB:-35}"
+MIN_ROOT_FREE_GB="${MIN_ROOT_FREE_GB:-50}"
 if [[ "${MODE}" == "smoke" ]]; then
   MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-30}"
   MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-2700}"   # 45 minutes hard watchdog for smoke
@@ -211,7 +211,7 @@ else
   WS_FREE_GB="$(df -BG --output=avail /workspace | tail -n 1 | tr -dc '0-9')"
   echo "  Disk free: /root=${ROOT_FREE_GB:-0} GiB (min ${MIN_ROOT_FREE_GB} GiB) | /workspace=${WS_FREE_GB:-0} GiB (min ${MIN_WORKSPACE_FREE_GB} GiB)"
   if [[ -z "${ROOT_FREE_GB}" || "${ROOT_FREE_GB}" -lt "${MIN_ROOT_FREE_GB}" ]]; then
-    echo "PREFLIGHT FAIL: /root has ${ROOT_FREE_GB:-0} GiB free (< ${MIN_ROOT_FREE_GB} GiB required for HF cache + isolated venvs)." >&2
+    echo "PREFLIGHT FAIL: /root has ${ROOT_FREE_GB:-0} GiB free (< ${MIN_ROOT_FREE_GB} GiB required for HF cache + isolated venvs; set RunPod Container Disk >= 60 GB)." >&2
     PREFLIGHT_FAIL=1
   fi
   if [[ -z "${WS_FREE_GB}" || "${WS_FREE_GB}" -lt "${MIN_WORKSPACE_FREE_GB}" ]]; then
@@ -249,6 +249,7 @@ fi
   cd "${REPO_DIR}"
   uv sync
 )
+rm -rf "${UV_CACHE_DIR}"
 
 # ---------------------------------------------------------------------------
 # [2/7] Regenerate Qwen3.5 SFT + held-out val50 dataset with SHA-256 gate
@@ -287,6 +288,7 @@ echo "Verified prime-rl HEAD=${ACTUAL_PRIME_HEAD}"
   git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config
   uv sync --extra train --extra flash-attn-3 --extra flash-attn
 )
+rm -rf "${UV_CACHE_DIR}"
 
 # Sanity-verify isolated prime-rl venv imports (torch, transformers, safetensors, datasets, renderers)
 "${PRIME_RL_DIR}/.venv/bin/python" -c "import torch, transformers, safetensors, datasets, renderers, prime_rl; print('prime-rl venv OK:', torch.__version__, transformers.__version__)"
@@ -304,6 +306,8 @@ else
     uv pip install --python "${VLLM_VENV}/bin/python" --force-reinstall "vllm==${VLLM_VERSION}"
   fi
 fi
+rm -rf "${UV_CACHE_DIR}"
+echo "Free disk on /root before model download: $(df -h /root | tail -n 1)"
 
 # ---------------------------------------------------------------------------
 # [5/7] Run LoRA SFT (smoke=2 steps | full=160 steps) + monitor peak VRAM
