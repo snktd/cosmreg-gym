@@ -250,15 +250,22 @@ def evaluate_parity_gate(
     trainer_val_loss_step0: float | None = None,
     trainer_val_loss_ckpt: float | None = None,
     trainer_loss_tol: float = DEFAULT_TRAINER_LOSS_TOL,
+    trainer_loss_informational: bool = False,
 ) -> dict[str, Any]:
     """Evaluate mandatory pre-eval merge parity gate on loss parity + diagnostic greedy outputs.
 
-    Hard-fails on ANY loss parity failure:
-      1. `abs(merged_val_loss - adapter_val_loss) <= loss_tol`
-      2. If `trainer_val_loss_step0` is given: `abs(base_val_loss - trainer_val_loss_step0) <= trainer_loss_tol`
-      3. If `trainer_val_loss_ckpt` is given: `abs(merged_val_loss - trainer_val_loss_ckpt) <= trainer_loss_tol`
+    Hard-fails on ANY active loss parity failure:
+      1. `abs(merged_val_loss - adapter_val_loss) <= loss_tol` (always gated)
+      2. If `trainer_val_loss_step0` is given and `not trainer_loss_informational`:
+         `abs(base_val_loss - trainer_val_loss_step0) <= trainer_loss_tol`
+      3. If `trainer_val_loss_ckpt` is given and `not trainer_loss_informational`:
+         `abs(merged_val_loss - trainer_val_loss_ckpt) <= trainer_loss_tol`
 
-    When ALL loss parity checks pass, greedy token-ID mismatches are logged as diagnostics
+    When `trainer_loss_informational=True` (used on full runs where prime-rl validates BEFORE the
+    step-N optimizer update while saving `step_N` AFTER it), trainer-loss deltas are logged for
+    diagnostics while hooks-vs-merged parity (`loss_passed`) remains the hard gate.
+
+    When all active loss parity checks pass, greedy token-ID mismatches are logged as diagnostics
     (`greedy_status="diagnostic_mismatch"`) rather than failing the gate.
     """
     loss_abs_diff = abs(float(merged_val_loss) - float(adapter_val_loss))
@@ -284,7 +291,10 @@ def evaluate_parity_gate(
     else:
         trainer_ckpt_ok = True
 
-    all_loss_passed = bool(loss_ok and trainer_step0_ok and trainer_ckpt_ok)
+    if trainer_loss_informational:
+        all_loss_passed = bool(loss_ok)
+    else:
+        all_loss_passed = bool(loss_ok and trainer_step0_ok and trainer_ckpt_ok)
 
     exact_matches = sum(1 for g in greedy_comparisons if bool(g.get("exact_match")))
     greedy_ok = len(greedy_comparisons) > 0 and exact_matches == len(greedy_comparisons)
@@ -293,6 +303,7 @@ def evaluate_parity_gate(
     return {
         "passed": all_loss_passed,
         "loss_reduction_formula": "token_weighted_global_mean_ce_over_loss_mask",
+        "trainer_loss_mode": "informational" if trainer_loss_informational else "gated",
         "adapter_val_loss": round(float(adapter_val_loss), 6),
         "merged_val_loss": round(float(merged_val_loss), 6),
         "loss_abs_diff": round(loss_abs_diff, 6),
@@ -843,16 +854,24 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-new-tokens", type=int, default=256)
     parser.add_argument("--loss-tol", type=float, default=DEFAULT_LOSS_TOL)
     parser.add_argument(
+        "--trainer-val-loss-step1",
         "--trainer-val-loss-step0",
+        dest="trainer_val_loss_step0",
         type=float,
         default=None,
-        help="Trainer-logged step-0 validation loss (compared against unadapted base model).",
+        help=(
+            "Trainer-logged untrained base validation loss (logged as 'Validation | Step 1' in "
+            "prime-rl@ae84c92; compared against unadapted base model)."
+        ),
     )
     parser.add_argument(
         "--trainer-val-loss-ckpt",
         type=float,
         default=None,
-        help="Trainer-logged checkpoint-step validation loss (compared against standalone merged model).",
+        help=(
+            "Trainer-logged validation loss for this checkpoint (e.g. 'Validation | Step 2' for "
+            "checkpoints/step_1 in smoke mode; compared against standalone merged model)."
+        ),
     )
     parser.add_argument(
         "--trainer-loss-tol",
@@ -861,9 +880,17 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Tolerance for HF standalone vs. prime-rl trainer logged val loss (default: {DEFAULT_TRAINER_LOSS_TOL}).",
     )
     parser.add_argument(
+        "--trainer-loss-informational",
+        action="store_true",
+        help=(
+            "Log trainer-loss deltas as informational diagnostics only; hooks-vs-merged parity "
+            "(--loss-tol) stays the hard gate (used on full runs where validation runs pre-update)."
+        ),
+    )
+    parser.add_argument(
         "--require-trainer-val-loss",
         action="store_true",
-        help="Fail loudly (exit 2) if --trainer-val-loss-step0 or --trainer-val-loss-ckpt is omitted.",
+        help="Fail loudly (exit 2) if --trainer-val-loss-step1/--trainer-val-loss-step0 or --trainer-val-loss-ckpt is omitted.",
     )
     parser.add_argument(
         "--greedy-seeds",
@@ -881,7 +908,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.trainer_val_loss_step0 is None or args.trainer_val_loss_ckpt is None
     ):
         print(
-            "ERROR: --require-trainer-val-loss is set, but --trainer-val-loss-step0 and/or "
+            "ERROR: --require-trainer-val-loss is set, but --trainer-val-loss-step1 and/or "
             "--trainer-val-loss-ckpt was not provided.",
             file=sys.stderr,
         )
@@ -905,7 +932,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_val_rows=args.max_val_rows,
     )
 
-    # 1. Load base model once: score unadapted base (if step-0 trainer loss given), then attach LoRA hooks
+    # 1. Load base model once: score unadapted base (if Step 1 trainer loss given), then attach LoRA hooks
     print(f"Loading base model {args.base_model}...")
     base_m = AutoModelForCausalLM.from_pretrained(
         args.base_model,
@@ -916,7 +943,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     base_val_loss: float | None = None
     if args.trainer_val_loss_step0 is not None:
-        print("Computing unadapted base held-out loss for step-0 trainer parity check...")
+        print("Computing unadapted base held-out loss for trainer Step 1 comparison...")
         base_val_loss = _compute_heldout_loss(base_m, val_samples)
 
     print(f"Attaching {len(lora_adapters)} unmerged LoRA hooks for adapter parity check...")
@@ -964,6 +991,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         trainer_val_loss_step0=args.trainer_val_loss_step0,
         trainer_val_loss_ckpt=args.trainer_val_loss_ckpt,
         trainer_loss_tol=args.trainer_loss_tol,
+        trainer_loss_informational=bool(args.trainer_loss_informational),
     )
     report = {
         "merge_summary": merge_summary,
@@ -975,16 +1003,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
     status = "PASS" if gate["passed"] else "FAIL"
+    tmode = gate["trainer_loss_mode"]
     extra_bits: list[str] = []
     if gate["trainer_val_loss_step0"] is not None:
         extra_bits.append(
-            f"base_vs_trainer_step0={gate['base_val_loss']:.6f} vs {gate['trainer_val_loss_step0']:.6f} "
+            f"base_vs_trainer_step1[{tmode}]={gate['base_val_loss']:.6f} vs {gate['trainer_val_loss_step0']:.6f} "
             f"(abs_diff={gate['trainer_step0_abs_diff']:.6f}, tol={gate['trainer_loss_tol']}, "
             f"ok={gate['trainer_step0_passed']})"
         )
     if gate["trainer_val_loss_ckpt"] is not None:
         extra_bits.append(
-            f"merged_vs_trainer_ckpt={gate['merged_val_loss']:.6f} vs {gate['trainer_val_loss_ckpt']:.6f} "
+            f"merged_vs_trainer_ckpt[{tmode}]={gate['merged_val_loss']:.6f} vs {gate['trainer_val_loss_ckpt']:.6f} "
             f"(abs_diff={gate['trainer_ckpt_abs_diff']:.6f}, tol={gate['trainer_loss_tol']}, "
             f"ok={gate['trainer_ckpt_passed']})"
         )

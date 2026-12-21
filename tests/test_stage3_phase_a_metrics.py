@@ -918,6 +918,36 @@ def test_merge_and_verify_lora_math_mapping_and_parity_gate(tmp_path: Path) -> N
     assert gate_greedy_diag["greedy_passed"] is False
     assert gate_greedy_diag["greedy_status"] == "diagnostic_mismatch"
 
+    # Full-run mode: trainer_loss_informational=True logs trainer deltas without gating, while
+    # hooks-vs-merged parity still hard-gates
+    gate_info_pass = mvl.evaluate_parity_gate(
+        adapter_val_loss=0.4120,
+        merged_val_loss=0.4121,
+        loss_tol=5e-3,
+        base_val_loss=0.5810,
+        trainer_val_loss_step0=0.5800,
+        trainer_val_loss_ckpt=0.3800,  # pre-update step difference
+        trainer_loss_tol=1e-2,
+        trainer_loss_informational=True,
+        greedy_comparisons=[{"seed": 100000, "exact_match": True}],
+    )
+    assert gate_info_pass["passed"] is True
+    assert gate_info_pass["trainer_loss_mode"] == "informational"
+    assert gate_info_pass["trainer_ckpt_passed"] is False
+
+    gate_info_hooks_fail = mvl.evaluate_parity_gate(
+        adapter_val_loss=0.4120,
+        merged_val_loss=0.4300,
+        loss_tol=5e-3,
+        base_val_loss=0.5810,
+        trainer_val_loss_step0=0.5800,
+        trainer_val_loss_ckpt=0.4300,
+        trainer_loss_tol=1e-2,
+        trainer_loss_informational=True,
+        greedy_comparisons=[{"seed": 100000, "exact_match": True}],
+    )
+    assert gate_info_hooks_fail["passed"] is False and gate_info_hooks_fail["loss_passed"] is False
+
 
 def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
     """Verify RunPod prime-rl LoRA SFT full & smoke2 configs cover Qwen3.5 GDN targets, batch_size=4 x 160, VRAM guards, and steps 0/80/160 val."""
@@ -959,12 +989,12 @@ def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
     assert len(exp_mod.EXPECTED_TRAIN_SHA256) == 64
     assert len(exp_mod.EXPECTED_VAL_SHA256) == 64
 
-    # Verify 2-step smoke TOML mirrors model/LoRA/data/VRAM settings cleanly
+    # Verify 2-step smoke TOML mirrors model/LoRA/data/VRAM settings cleanly (val=1, ckpt=1 for Step 1/2 parity)
     smoke_path = _REPO_ROOT / "configs" / "stage3" / "sft_warmstart_qwen3_5_9b_runpod_lora_smoke2.toml"
     smoke = tomllib.loads(smoke_path.read_text(encoding="utf-8"))
     assert smoke["max_steps"] == 2
-    assert smoke["ckpt"]["interval"] == 2
-    assert smoke["val"]["interval"] == 2
+    assert smoke["ckpt"]["interval"] == 1
+    assert smoke["val"]["interval"] == 1
     assert smoke["val"]["eval_on_start"] is True
     assert smoke["model"] == cfg["model"]
     assert smoke["renderer"] == cfg["renderer"]
@@ -1033,7 +1063,7 @@ def test_export_qwen35_sft_allergen_unit_conversions_verbatim_and_exact_math(tmp
             body, tot_str = lm.group(2), lm.group(3)
             terms = list(term_re.finditer(body))
             assert len(terms) >= 1
-            sum_exact = Decimal(0)
+            sum_shown = Decimal(0)
             for tm in terms:
                 verified_terms += 1
                 oil_pct = Decimal(tm.group(2))
@@ -1061,10 +1091,10 @@ def test_export_qwen35_sft_allergen_unit_conversions_verbatim_and_exact_math(tmp
                 assert abs(conv_exact - Decimal(conv_str)) <= Decimal("1e-6")
                 prod_exact = (oil_pct / Decimal(100)) * conv_exact
                 assert abs(prod_exact - Decimal(prod_str)) <= Decimal("1e-6")
-                sum_exact += prod_exact
+                sum_shown += Decimal(prod_str)
 
             if tot_str is not None:
-                assert abs(sum_exact - Decimal(tot_str)) <= Decimal("1e-5")
+                assert sum_shown == Decimal(tot_str)
 
     assert verified_terms >= 50
     assert saw_violation_line, "Expected at least one violating allergen roll-up line"

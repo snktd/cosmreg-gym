@@ -236,23 +236,24 @@ uv run python scripts/compare_checkpoints.py \
   ```
   - Causally joins Master Formula `RCV-*` rows to exact Receiving Ledger `VL-*` lots so 100% of active signed GC-MS allergen certificates are read before `submit_audit`.
   - Writes out explicit per-oil allergen unit conversions (`oil% × raw_val unit (= conv%) = contrib%`) for BOTH violating rows AND below-threshold/compliant decoy roll-ups (`1,311` lines / `3,616` per-oil terms, `0` verbatim provenance failures, `0` empty `<think>` blocks).
-  - Regenerates `train.jsonl` (500 rows, `p50=11,772`, `p90=23,502`, `max=25,759 <= 32768`, pinned SHA-256 `9ec499a799d62a4a...`) and `validation.jsonl` (50 disjoint `messy_compound` traces, `p50=21,652`, `p90=23,989`, `max=24,746 <= 32768`, pinned SHA-256 `a844127ca0767322...`) directly on the RunPod pod and fails fast on any digest mismatch.
+  - Regenerates `train.jsonl` (500 rows, `p50=11,772`, `p90=23,502`, `max=25,759 <= 32768`, pinned SHA-256 `3de08cd080e7329f...`) and `validation.jsonl` (50 disjoint `messy_compound` traces, `p50=21,652`, `p90=23,989`, `max=24,746 <= 32768`, pinned SHA-256 `a844127ca0767322...`) directly on the RunPod pod and fails fast on any digest mismatch.
 - **RunPod `1× H100 80GB` LoRA SFT Config (`configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml`):**
   - `[deployment] num_train_gpus = 1` (`dp=1`, `batch_size=4`, `grad_accum=4`, `val.data.batch_size=1`).
   - `LoRA rank=32, alpha=64.0, dropout=0.0, lr=1e-4` (cosine decay to `1e-5`, `warmup_steps=16` = 10% warmup) targeting all 248 decoder linear layers: full-attention (`q/k/v/o_proj` × 8 layers), SwiGLU MLP (`gate/up/down_proj` × 32 layers), AND all 5 Qwen3.5 Gated DeltaNet projections (`in_proj_qkv, in_proj_z, in_proj_a, in_proj_b, out_proj` × 24 layers).
-  - `seq_len=32768`, `batch_size=4` packed rows/step (`CatDataset` at `dp=1`, `seed=42` packs `~1.69` traces / `~24.9K` tokens per 32K row → `~99,784` tokens/step): `max_steps=160` yields **1.074 true epochs at step 80** (`537` traces, `8.00M` tok) and **2.158 true epochs at step 160** (`1,079` traces, `15.97M` tok), saving checkpoints at steps **80** and **160** and logging exact token-weighted held-out validation loss at steps **0, 80, and 160**.
+  - `seq_len=32768`, `batch_size=4` packed rows/step (`CatDataset` at `dp=1`, `seed=42` packs `~1.69` traces / `~24.9K` tokens per 32K row → `~99,784` tokens/step): `max_steps=160` yields **1.074 true epochs at step 80** (`537` traces, `8.00M` tok) and **2.158 true epochs at step 160** (`1,079` traces, `15.97M` tok), saving checkpoints at steps **80** and **160** and logging exact token-weighted held-out validation loss pre-update at steps **1 (untrained base), 80, and 160**.
   - 80GB H100 VRAM guards: `[model.ac] mode="full"` + explicit `fused_lm_head_token_chunk_size=4096` (~4.1 GB peak chunked FP32 logits for Qwen3.5's 248,320 vocab).
-  - 2-step smoke config: `configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_smoke2.toml` (`max_steps=2`, `warmup_steps=1`, `ckpt.interval=2`, `val.interval=2`, `eval_on_start=true`).
+  - 2-step smoke config: `configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_smoke2.toml` (`max_steps=2`, `warmup_steps=1`, `ckpt.interval=1`, `val.interval=1`, `eval_on_start=true`) so base aligns exactly with `Validation | Step 1` and `checkpoints/step_1` aligns exactly with `Validation | Step 2`.
 - **Pinned Fresh-Pod Runner (`scripts/runpod_phase_c_sft.sh`, `prime-rl@ae84c92`):**
-  - Installs `prime-rl` pinned to exact commit `ae84c92` in `/root/prime-rl` (isolated from `/root/cosmreg-gym` and `/root/vllm-env`), verifies `git rev-parse HEAD`, regenerates the dataset with `--verify-expected-sha256`, checks `trainer/mapping.json`, runs `scripts/merge_and_verify_lora.py` tied to BOTH trainer step-0 and checkpoint logged validation losses (hard-failing on any loss parity failure; logging first-diff + top-5 logit delta diagnostically if greedy diverges while loss passes), serves the merged BF16 dir via `vllm==0.35.0`, and auto-stops the pod (`AUTO_STOP_POD=1`).
+  - Runs pre-install preflight checks (NVIDIA driver `>= 580` / CUDA `>= 13.0` for `torch 2.14.0+cu130`, `nvcc` + `gcc/g++` for `mamba-ssm`, free disk on `/root` and `/workspace`) and starts a max-runtime watchdog (**45 min** in smoke mode) that triggers identical cleanup and stops (not terminates) the pod.
+  - Installs `prime-rl` pinned to exact commit `ae84c92` in `/root/prime-rl` (isolated from `/root/cosmreg-gym` and `/root/vllm-env`), verifies `git rev-parse HEAD`, regenerates the dataset with `--verify-expected-sha256`, checks `trainer/mapping.json`, runs `scripts/merge_and_verify_lora.py` (smoke: hard-gated on Step 1 base, Step 2 `step_1`, and hooks-vs-merged; full: trainer-loss informational while hooks-vs-merged stays the hard gate), serves the merged BF16 dir via `vllm==0.35.0`, and stops the pod (`AUTO_STOP_POD=1`, reminding you to terminate manually after retrieving results).
     ```bash
-    # 2-step end-to-end smoke gate (cap $3):
-    curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_c_sft.sh | \
-      MODE=smoke bash
+    # 2-step end-to-end smoke gate (cap $3, 45-min watchdog):
+    nohup bash -c 'curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_c_sft.sh | MODE=smoke bash' > /workspace/phase_c_smoke.log 2>&1 &
+    tail -f /workspace/phase_c_smoke.log
 
     # Full 160-step LoRA SFT + step_80 & step_160 merge parity + val k=4 evals (only after smoke passes):
-    curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_c_sft.sh | \
-      MODE=full bash
+    nohup bash -c 'curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_c_sft.sh | MODE=full bash' > /workspace/phase_c_full.log 2>&1 &
+    tail -f /workspace/phase_c_full.log
     ```
 
 

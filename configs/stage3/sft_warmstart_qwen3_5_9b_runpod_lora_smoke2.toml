@@ -3,10 +3,10 @@
 # Identical model, LoRA (248 decoder linear layers), renderer, optimizer, VRAM guards, and data
 # settings as `sft_warmstart_qwen3_5_9b_runpod_lora.toml`, scaled to 2 steps for end-to-end
 # plumbing verification before committing full SFT + eval budget:
-#   1. Step-0 held-out validation loss (50 traces)
-#   2. 2 packed training steps (batch_size=4, ~175K tokens, peak VRAM measurement)
-#   3. Step-2 held-out validation loss + DCP checkpoint (`checkpoints/step_2/trainer/mapping.json`)
-#   4. Standalone HF BF16 merge + trainer-loss parity check + vLLM 0.35.0 5x4 val smoke
+#   1. Step-1 pre-update held-out validation loss (`Validation | Step 1`, untrained base weights)
+#   2. Step-1 training update + DCP checkpoint (`checkpoints/step_1/trainer/mapping.json`)
+#   3. Step-2 pre-update held-out validation loss (`Validation | Step 2`, exact `checkpoints/step_1` weights) + Step-2 update
+#   4. Standalone HF BF16 merge of `step_1` + exact trainer-loss parity gate + vLLM 0.35.0 5x4 val smoke
 
 mode = "sft"
 max_steps = 2
@@ -73,7 +73,7 @@ dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning"
 split = "train"
 
 [val]
-interval = 2
+interval = 1
 eval_on_start = true
 
 [val.data]
@@ -88,5 +88,5 @@ dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning"
 split = "validation"
 
 [ckpt]
-interval = 2
+interval = 1
 keep_last = 2

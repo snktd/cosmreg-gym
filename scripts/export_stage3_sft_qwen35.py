@@ -79,7 +79,7 @@ from cosmreg.units import (
 DEFAULT_VAL_START_INDEX = 2000
 DEFAULT_VAL_COUNT = 50
 # Pinned v0.2.4 / commit 735fd91 canonical SHA-256 digests (explicit allergen unit conversions)
-EXPECTED_TRAIN_SHA256 = "9ec499a799d62a4a156d4172d1839ad02bde91ab6b21e9f976a94efbaf919bc6"
+EXPECTED_TRAIN_SHA256 = "3de08cd080e7329f97847b0a0572ef45112d126dc775a472580938e960374f66"
 EXPECTED_VAL_SHA256 = "a844127ca0767322f34d970edc815bcafc982b2409764f42e6993de86f7aa0bd"
 
 _VL_TOKEN_RE = re.compile(r"\bVL-\d{2}-\d{3}[A-Z]\b")
@@ -782,11 +782,12 @@ def build_qwen35_submit_audit_reasoning(
         else:
             for alg, entries in sorted(allergen_sources.items()):
                 term_strs: list[str] = []
-                contribs: list[Decimal] = []
+                shown_contribs: list[Decimal] = []
                 for _oil_inci, oil_pct, _c_pct, v_entry in entries:
                     assert v_entry is not None
                     contrib = (oil_pct / Decimal(100)) * v_entry.converted_pct
-                    contribs.append(contrib)
+                    shown_contrib = contrib.quantize(Decimal("0.000001"))
+                    shown_contribs.append(shown_contrib)
                     raw_disp = (
                         f"{v_entry.raw_value_str}† {v_entry.raw_unit_str}"
                         if v_entry.is_footnote
@@ -794,9 +795,9 @@ def build_qwen35_submit_audit_reasoning(
                     )
                     term_strs.append(
                         f"{v_entry.oil_label} {_fmt_dec(oil_pct, 4)}% × {raw_disp} "
-                        f"(= {_fmt_dec(v_entry.converted_pct, 6)}%) = {_fmt_dec(contrib, 6)}%"
+                        f"(= {_fmt_dec(v_entry.converted_pct, 6)}%) = {_fmt_dec(shown_contrib, 6)}%"
                     )
-                tot = sum(contribs, Decimal(0))
+                tot = sum(shown_contribs, Decimal(0))
                 canon_alg = canonicalize_target(alg)
                 if tot <= thresh:
                     status_lbl = f"<= {thresh_str} threshold; safe decoy"

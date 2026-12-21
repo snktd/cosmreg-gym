@@ -1,24 +1,36 @@
 #!/usr/bin/env bash
 # CosmReg-Gym Stage 3 (Phase C) — Pinned RunPod LoRA SFT + Merge Parity + vLLM Eval Runner
 #
-# Installs `prime-rl` pinned to exact commit `ae84c92` in an isolated venv (`/root/prime-rl`),
-# keeps `cosmreg-gym` (`/root/cosmreg-gym`) and `vllm==0.35.0` (`/root/vllm-env`) cleanly isolated,
-# regenerates the Qwen3.5 SFT dataset with `--verify-expected-sha256`, runs LoRA SFT, verifies
-# standalone HF BF16 merge parity against BOTH unmerged hooks AND trainer-logged validation losses,
-# evaluates via vLLM `0.35.0`, and auto-stops the pod on exit (`AUTO_STOP_POD=1`).
+# Key guarantees verified against PrimeIntellect-ai/prime-rl@ae84c92:
+# - Preflight checks BEFORE any install/download:
+#     1. nvidia-smi GPU & driver version vs. torch 2.14.0+cu130 (CUDA >= 13.0 / driver >= 580)
+#     2. nvcc + gcc/g++ present (mamba-ssm builds from source during uv sync --extra train)
+#     3. Free disk space on /root (>= 35 GiB) and /workspace (>= 30 GiB smoke / >= 60 GiB full)
+# - Max-runtime watchdog (smoke default: 45 min / 2700s; full default: 7 hr / 25200s) that sends
+#   SIGTERM to trigger the identical cleanup & pod auto-stop handler.
+# - Step/validation ordering in prime-rl@ae84c92 (src/prime_rl/trainer/train.py:518-622):
+#     * progress.step starts at 1; validation runs BEFORE that step's optimizer.step();
+#       checkpoints/step_N is saved AFTER step N's optimizer.step().
+#     * Therefore untrained base validation logs as "Validation | Step 1".
+#     * Smoke mode (val.interval=1, ckpt.interval=1, max_steps=2):
+#         - Base HF loss is hard-gated against "Validation | Step 1".
+#         - Merged checkpoints/step_1 is hard-gated against "Validation | Step 2" (exact pre-step-2
+#           weights == post-step-1 weights) AND against unmerged hooks (--loss-tol 0.005).
+#     * Full mode (val.interval=80, ckpt.interval=80, max_steps=160):
+#         - Validation | Step 80/160 reflects step 79/159 weights (pre-update), so trainer-loss
+#           comparison is logged as informational only (--trainer-loss-informational); hooks-vs-merged
+#           parity (--loss-tol 0.005) remains the hard gate.
+# - Cleanup stops the RunPod pod (compute billing paused) and prints explicitly that the pod is
+#   STOPPED, NOT terminated.
 #
-# Usage on a fresh RunPod 1x H100 80GB pod (with Object Store mounted at /workspace):
-#   # 2-step end-to-end smoke gate (~15-25 min, cap $3):
-#   curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_c_sft.sh | \
-#     MODE=smoke bash
+# Usage on a fresh RunPod 1x H100 80GB pod (CUDA 13.2 PyTorch template, Object Store at /workspace):
+#   # 2-step end-to-end smoke gate (cap $3, 45-min watchdog):
+#   nohup bash -c 'curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_c_sft.sh | MODE=smoke bash' > /workspace/phase_c_smoke.log 2>&1 &
+#   tail -f /workspace/phase_c_smoke.log
 #
 #   # Full 160-step LoRA SFT + step_80 & step_160 merge parity + full val k=4 evals:
-#   curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_c_sft.sh | \
-#     MODE=full bash
-#
-# Also supports direct CLI invocation:
-#   bash scripts/runpod_phase_c_sft.sh --mode smoke
-#   bash scripts/runpod_phase_c_sft.sh --mode full
+#   nohup bash -c 'curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_c_sft.sh | MODE=full bash' > /workspace/phase_c_full.log 2>&1 &
+#   tail -f /workspace/phase_c_full.log
 
 set -euo pipefail
 
@@ -67,17 +79,40 @@ AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
 TRAINER_LOSS_TOL="${TRAINER_LOSS_TOL:-0.01}"
 LOSS_TOL="${LOSS_TOL:-0.005}"
 
-export PATH="$HOME/.local/bin:$PATH"
+# Preflight & watchdog thresholds
+MIN_CUDA_MAJOR="${MIN_CUDA_MAJOR:-13}"
+MIN_DRIVER_MAJOR="${MIN_DRIVER_MAJOR:-580}"
+MIN_ROOT_FREE_GB="${MIN_ROOT_FREE_GB:-35}"
+if [[ "${MODE}" == "smoke" ]]; then
+  MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-30}"
+  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-2700}"   # 45 minutes hard watchdog for smoke
+else
+  MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-60}"
+  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-25200}"  # 7 hours hard watchdog for full
+fi
+
+export PATH="$HOME/.local/bin:/usr/local/cuda/bin:$PATH"
 export UV_CACHE_DIR="/root/.cache/uv"
 export UV_LINK_MODE="copy"
 export HF_HOME
 
 VLLM_PID=""
 VRAM_MON_PID=""
+WATCHDOG_PID=""
 VRAM_LOG="/tmp/phase_c_vram_peak.log"
+CLEANUP_RAN=0
 
 cleanup() {
   local exit_code=$?
+  if [[ "${CLEANUP_RAN}" == "1" ]]; then
+    return
+  fi
+  CLEANUP_RAN=1
+
+  if [[ -n "${WATCHDOG_PID}" ]] && kill -0 "${WATCHDOG_PID}" 2>/dev/null; then
+    kill "${WATCHDOG_PID}" 2>/dev/null || true
+    wait "${WATCHDOG_PID}" 2>/dev/null || true
+  fi
   if [[ -n "${VRAM_MON_PID}" ]] && kill -0 "${VRAM_MON_PID}" 2>/dev/null; then
     kill "${VRAM_MON_PID}" 2>/dev/null || true
     wait "${VRAM_MON_PID}" 2>/dev/null || true
@@ -88,20 +123,108 @@ cleanup() {
     wait "${VLLM_PID}" 2>/dev/null || true
   fi
   if [[ "${AUTO_STOP_POD}" == "1" && -n "${RUNPOD_POD_ID:-}" ]]; then
-    echo "AUTO_STOP_POD=1 (exit=${exit_code}): stopping RunPod pod ${RUNPOD_POD_ID} to prevent idle billing..."
+    echo "AUTO_STOP_POD=1 (exit=${exit_code}): stopping RunPod pod ${RUNPOD_POD_ID}..."
     if command -v runpodctl >/dev/null 2>&1; then
       runpodctl stop pod "${RUNPOD_POD_ID}" || true
+      echo "IMPORTANT: Pod ${RUNPOD_POD_ID} has been STOPPED (GPU compute billing paused), NOT terminated."
+      echo "           After retrieving your logs/results, click TERMINATE in the RunPod console to release storage."
     else
-      echo "WARNING: runpodctl not found; please stop/terminate pod ${RUNPOD_POD_ID} manually!" >&2
+      echo "WARNING: runpodctl not found; please STOP/TERMINATE pod ${RUNPOD_POD_ID} manually!" >&2
     fi
+  else
+    echo "NOTE: AUTO_STOP_POD=${AUTO_STOP_POD} (RUNPOD_POD_ID='${RUNPOD_POD_ID:-unset}'). Remember to stop/terminate the pod manually."
   fi
   exit "${exit_code}"
 }
+trap 'echo "Received termination signal; triggering cleanup..." >&2; exit 124' TERM INT
 trap cleanup EXIT
+
+# Launch max-runtime watchdog immediately so even a hung install/compile cannot burn idle GPU hours
+if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
+  MAIN_PID="$$"
+  (
+    sleep "${MAX_RUNTIME_SECONDS}"
+    echo "ERROR: Max-runtime watchdog (${MAX_RUNTIME_SECONDS}s) exceeded! Signaling pid=${MAIN_PID} to clean up and stop pod..." >&2
+    kill -TERM "${MAIN_PID}" 2>/dev/null || true
+    sleep 15
+    kill -KILL "${MAIN_PID}" 2>/dev/null || true
+  ) &
+  WATCHDOG_PID=$!
+fi
 
 echo "=== CosmReg-Gym Stage 3 Phase C Runner (mode=${MODE}) ==="
 echo "cosmreg-gym branch=${REPO_BRANCH} | prime-rl commit=${PRIME_RL_COMMIT} | vLLM==${VLLM_VERSION}"
-echo "HF_HOME=${HF_HOME} | RUN_ROOT=${RUN_ROOT} | MERGED_ROOT=${MERGED_ROOT} | AUTO_STOP_POD=${AUTO_STOP_POD}"
+echo "HF_HOME=${HF_HOME} | RUN_ROOT=${RUN_ROOT} | MERGED_ROOT=${MERGED_ROOT} | MAX_RUNTIME_SECONDS=${MAX_RUNTIME_SECONDS}s | AUTO_STOP_POD=${AUTO_STOP_POD}"
+
+# ---------------------------------------------------------------------------
+# [0/7] Preflight checks BEFORE any install, clone, or model download
+# ---------------------------------------------------------------------------
+echo "[0/7] Running preflight checks (driver/CUDA 13.0, nvcc, gcc/g++, free disk on /root & /workspace)..."
+PREFLIGHT_FAIL=0
+
+# 0a. nvidia-smi driver version vs. torch 2.14.0+cu130
+if ! command -v nvidia-smi >/dev/null 2>&1; then
+  echo "PREFLIGHT FAIL: nvidia-smi not found on PATH." >&2
+  PREFLIGHT_FAIL=1
+else
+  GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -n 1 || true)"
+  DRIVER_VER="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n 1 || true)"
+  CUDA_HEADER_VER="$(nvidia-smi | sed -n 's/.*CUDA Version: \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
+  echo "  GPU: ${GPU_NAME:-unknown} | Driver: ${DRIVER_VER:-unknown} | nvidia-smi CUDA Version: ${CUDA_HEADER_VER:-unknown}"
+  DRIVER_MAJOR="${DRIVER_VER%%.*}"
+  CUDA_MAJOR="${CUDA_HEADER_VER%%.*}"
+  if [[ -z "${DRIVER_MAJOR}" || ! "${DRIVER_MAJOR}" =~ ^[0-9]+$ || "${DRIVER_MAJOR}" -lt "${MIN_DRIVER_MAJOR}" ]]; then
+    echo "PREFLIGHT FAIL: NVIDIA driver '${DRIVER_VER:-missing}' is below ${MIN_DRIVER_MAJOR}.x required for torch 2.14.0+cu130." >&2
+    PREFLIGHT_FAIL=1
+  fi
+  if [[ -z "${CUDA_MAJOR}" || ! "${CUDA_MAJOR}" =~ ^[0-9]+$ || "${CUDA_MAJOR}" -lt "${MIN_CUDA_MAJOR}" ]]; then
+    echo "PREFLIGHT FAIL: nvidia-smi CUDA Version '${CUDA_HEADER_VER:-missing}' is below ${MIN_CUDA_MAJOR}.0 required for torch 2.14.0+cu130." >&2
+    PREFLIGHT_FAIL=1
+  fi
+fi
+
+# 0b. nvcc + gcc + g++ (mamba-ssm builds from source in uv sync --extra train)
+if [[ -x "/usr/local/cuda/bin/nvcc" ]]; then
+  export CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
+fi
+if ! command -v nvcc >/dev/null 2>&1; then
+  echo "PREFLIGHT FAIL: nvcc not found (required to build mamba-ssm from source). Use a CUDA toolkit image (e.g. CUDA 13.2 devel/PyTorch)." >&2
+  PREFLIGHT_FAIL=1
+else
+  NVCC_VER="$(nvcc --version | tail -n 1 || true)"
+  echo "  nvcc: $(command -v nvcc) (${NVCC_VER})"
+fi
+
+if ! command -v gcc >/dev/null 2>&1 || ! command -v g++ >/dev/null 2>&1; then
+  echo "PREFLIGHT FAIL: gcc/g++ not found (required to build mamba-ssm from source)." >&2
+  PREFLIGHT_FAIL=1
+else
+  echo "  gcc:  $(gcc --version | head -n 1)"
+fi
+
+# 0c. Free disk space on /root and /workspace
+if [[ ! -d "/workspace" ]]; then
+  echo "PREFLIGHT FAIL: /workspace directory does not exist (mount your RunPod volume/object store at /workspace)." >&2
+  PREFLIGHT_FAIL=1
+else
+  ROOT_FREE_GB="$(df -BG --output=avail /root | tail -n 1 | tr -dc '0-9')"
+  WS_FREE_GB="$(df -BG --output=avail /workspace | tail -n 1 | tr -dc '0-9')"
+  echo "  Disk free: /root=${ROOT_FREE_GB:-0} GiB (min ${MIN_ROOT_FREE_GB} GiB) | /workspace=${WS_FREE_GB:-0} GiB (min ${MIN_WORKSPACE_FREE_GB} GiB)"
+  if [[ -z "${ROOT_FREE_GB}" || "${ROOT_FREE_GB}" -lt "${MIN_ROOT_FREE_GB}" ]]; then
+    echo "PREFLIGHT FAIL: /root has ${ROOT_FREE_GB:-0} GiB free (< ${MIN_ROOT_FREE_GB} GiB required for HF cache + isolated venvs)." >&2
+    PREFLIGHT_FAIL=1
+  fi
+  if [[ -z "${WS_FREE_GB}" || "${WS_FREE_GB}" -lt "${MIN_WORKSPACE_FREE_GB}" ]]; then
+    echo "PREFLIGHT FAIL: /workspace has ${WS_FREE_GB:-0} GiB free (< ${MIN_WORKSPACE_FREE_GB} GiB required for checkpoints + merged weights)." >&2
+    PREFLIGHT_FAIL=1
+  fi
+fi
+
+if [[ "${PREFLIGHT_FAIL}" != "0" ]]; then
+  echo "ERROR: Preflight failed before installing any packages. Aborting cleanly." >&2
+  exit 1
+fi
+echo "Preflight PASSED."
 
 mkdir -p "${HF_HOME}" "${RUN_ROOT}" "${MERGED_ROOT}" "${RESULTS_ROOT}"
 
@@ -188,7 +311,10 @@ fi
 if [[ "${MODE}" == "smoke" ]]; then
   SFT_TOML="${REPO_DIR}/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_smoke2.toml"
   RUN_NAME="cosmreg-v024-sft-qwen35-9b-lora-smoke2"
-  STEPS_TO_VERIFY=(2)
+  # In smoke mode (val.interval=1, ckpt.interval=1, max_steps=2):
+  #   Validation | Step 1 = untrained base weights
+  #   checkpoints/step_1  = weights after 1 optimizer step == Validation | Step 2 (pre-step-2)
+  STEPS_TO_VERIFY=(1)
   EVAL_COUNT=5
   EVAL_ROLLOUTS=4
 else
@@ -236,7 +362,10 @@ if rows:
 "
 fi
 
-# Extract trainer-logged validation losses cleanly (stripping ANSI escapes)
+# Extract trainer-logged validation losses cleanly (stripping ANSI escapes).
+# prime-rl@ae84c92 starts at Step 1 and validates BEFORE that step's optimizer.step():
+#   - Untrained base loss logs as "Validation | Step 1 | Loss <X>"
+#   - Post-step-1 weights (checkpoints/step_1) log as "Validation | Step 2 | Loss <X>"
 extract_trainer_val_loss() {
   local step_num="$1"
   "${REPO_DIR}/.venv/bin/python" -c "
@@ -251,11 +380,11 @@ print(matches[-1])
 "
 }
 
-VAL_LOSS_STEP0="$(extract_trainer_val_loss 0)" || {
-  echo "ERROR: Could not parse 'Validation | Step 0 | Loss <X>' from ${SFT_LOG}!" >&2
+VAL_LOSS_BASE="$(extract_trainer_val_loss 1)" || {
+  echo "ERROR: Could not parse untrained base loss 'Validation | Step 1 | Loss <X>' from ${SFT_LOG}!" >&2
   exit 1
 }
-echo "Parsed trainer step-0 validation loss: ${VAL_LOSS_STEP0}"
+echo "Parsed trainer Step 1 (untrained base) validation loss: ${VAL_LOSS_BASE}"
 
 # Helper to start & stop vLLM on a merged standalone HF directory
 start_vllm_for_dir() {
@@ -305,7 +434,7 @@ stop_vllm() {
 }
 
 # ---------------------------------------------------------------------------
-# [6/7 & 7/7] Per-checkpoint: assert mapping.json -> merge + trainer-loss parity -> vLLM eval
+# [6/7 & 7/7] Per-checkpoint: assert mapping.json -> merge + parity -> vLLM eval
 # ---------------------------------------------------------------------------
 for STEP in "${STEPS_TO_VERIFY[@]}"; do
   CKPT_DIR="${RUN_DIR}/checkpoints/step_${STEP}"
@@ -317,17 +446,36 @@ for STEP in "${STEPS_TO_VERIFY[@]}"; do
   fi
   echo "Verified ${MAPPING_FILE} exists."
 
-  VAL_LOSS_CKPT="$(extract_trainer_val_loss "${STEP}")" || {
-    echo "ERROR: Could not parse 'Validation | Step ${STEP} | Loss <X>' from ${SFT_LOG}!" >&2
-    exit 1
-  }
-  echo "Parsed trainer step-${STEP} validation loss: ${VAL_LOSS_CKPT}"
-
+  TRAINER_LOSS_ARGS=()
   if [[ "${MODE}" == "smoke" ]]; then
+    # Smoke mode: checkpoints/step_1 matches Validation | Step 2 (pre-step-2 weights == post-step-1 weights)
+    VAL_STEP_FOR_CKPT=$((STEP + 1))
+    VAL_LOSS_CKPT="$(extract_trainer_val_loss "${VAL_STEP_FOR_CKPT}")" || {
+      echo "ERROR: Could not parse 'Validation | Step ${VAL_STEP_FOR_CKPT} | Loss <X>' for checkpoints/step_${STEP} from ${SFT_LOG}!" >&2
+      exit 1
+    }
+    echo "Parsed trainer Step ${VAL_STEP_FOR_CKPT} validation loss (exact match for checkpoints/step_${STEP}): ${VAL_LOSS_CKPT}"
+    TRAINER_LOSS_ARGS=(
+      --trainer-val-loss-step1 "${VAL_LOSS_BASE}"
+      --trainer-val-loss-ckpt "${VAL_LOSS_CKPT}"
+      --require-trainer-val-loss
+    )
     MERGED_DIR="${MERGED_ROOT}/sft_smoke_step${STEP}_bf16"
     OUT_DIR="${RESULTS_ROOT}/sft_smoke_step${STEP}_val5x4"
     CKPT_LABEL="sft_smoke_step${STEP}"
   else
+    # Full mode: Validation | Step N runs BEFORE step N's optimizer update while checkpoints/step_N is
+    # saved AFTER it. Trainer-loss comparison is therefore informational only; hooks-vs-merged parity
+    # (--loss-tol) stays the hard gate.
+    VAL_LOSS_CKPT="$(extract_trainer_val_loss "${STEP}" || true)"
+    TRAINER_LOSS_ARGS=(
+      --trainer-val-loss-step1 "${VAL_LOSS_BASE}"
+      --trainer-loss-informational
+    )
+    if [[ -n "${VAL_LOSS_CKPT}" ]]; then
+      echo "Parsed trainer Step ${STEP} validation loss (informational; pre-update step $((STEP - 1)) weights): ${VAL_LOSS_CKPT}"
+      TRAINER_LOSS_ARGS+=(--trainer-val-loss-ckpt "${VAL_LOSS_CKPT}")
+    fi
     MERGED_DIR="${MERGED_ROOT}/sft_step${STEP}_bf16"
     OUT_DIR="${RESULTS_ROOT}/sft_step${STEP}_val_avg4"
     CKPT_LABEL="sft_step${STEP}"
@@ -343,9 +491,7 @@ for STEP in "${STEPS_TO_VERIFY[@]}"; do
     --output-dir "${MERGED_DIR}" \
     --loss-tol "${LOSS_TOL}" \
     --trainer-loss-tol "${TRAINER_LOSS_TOL}" \
-    --trainer-val-loss-step0 "${VAL_LOSS_STEP0}" \
-    --trainer-val-loss-ckpt "${VAL_LOSS_CKPT}" \
-    --require-trainer-val-loss
+    "${TRAINER_LOSS_ARGS[@]}"
 
   echo "[7/7] Serving ${MERGED_DIR} via vLLM==${VLLM_VERSION} and evaluating val (${EVAL_COUNT} x ${EVAL_ROLLOUTS})..."
   start_vllm_for_dir "${MERGED_DIR}"
