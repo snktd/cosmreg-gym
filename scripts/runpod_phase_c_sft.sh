@@ -344,15 +344,60 @@ if command -v nvidia-smi >/dev/null 2>&1; then
   VRAM_MON_PID=$!
 fi
 
+# Helper to find the newest attempt_N/trainer.log written by prime-rl's launcher
+latest_trainer_log() {
+  "${REPO_DIR}/.venv/bin/python" -c "
+import re
+from pathlib import Path
+logs_dir = Path('${RUN_DIR}') / 'logs'
+if not logs_dir.is_dir():
+    raise SystemExit(1)
+cands = []
+for p in logs_dir.glob('attempt_*/trainer.log'):
+    m = re.search(r'attempt_(\d+)$', p.parent.name)
+    cands.append((int(m.group(1)) if m else 0, p.stat().st_mtime, str(p)))
+if not cands:
+    raise SystemExit(1)
+cands.sort()
+print(cands[-1][2])
+"
+}
+
+SFT_RC=0
 (
   cd "${PRIME_RL_DIR}"
+  export VIRTUAL_ENV="${PRIME_RL_DIR}/.venv"
+  export PATH="${PRIME_RL_DIR}/.venv/bin:${PATH}"
+  RESOLVED_TORCHRUN="$(command -v torchrun)"
+  echo "Verified torchrun binary: ${RESOLVED_TORCHRUN}"
+  if [[ "${RESOLVED_TORCHRUN}" != "${PRIME_RL_DIR}/.venv/bin/torchrun" ]]; then
+    echo "ERROR: torchrun resolved to '${RESOLVED_TORCHRUN}', expected '${PRIME_RL_DIR}/.venv/bin/torchrun'!" >&2
+    exit 1
+  fi
+  set +e
   "${PRIME_RL_DIR}/.venv/bin/sft" @ "${SFT_TOML}" 2>&1 | tee "${SFT_LOG}"
-)
+  exit "${PIPESTATUS[0]}"
+) || SFT_RC=$?
 
 if [[ -n "${VRAM_MON_PID}" ]] && kill -0 "${VRAM_MON_PID}" 2>/dev/null; then
   kill "${VRAM_MON_PID}" 2>/dev/null || true
   wait "${VRAM_MON_PID}" 2>/dev/null || true
   VRAM_MON_PID=""
+fi
+
+TRAINER_LOG_FILE="$(latest_trainer_log 2>/dev/null || true)"
+if [[ -n "${TRAINER_LOG_FILE}" && -f "${TRAINER_LOG_FILE}" ]]; then
+  echo "=== Latest prime-rl trainer.log (${TRAINER_LOG_FILE}) ==="
+  if [[ "${SFT_RC}" != "0" ]]; then
+    tail -n 120 "${TRAINER_LOG_FILE}" || true
+  else
+    grep -E "Validation \| Step|Step [0-9]+ \||Peak Mem\.|Saving checkpoint|ERROR|Traceback" "${TRAINER_LOG_FILE}" | tail -n 60 || true
+  fi
+fi
+
+if [[ "${SFT_RC}" != "0" ]]; then
+  echo "ERROR: prime-rl SFT exited with code ${SFT_RC}." >&2
+  exit "${SFT_RC}"
 fi
 
 if [[ -f "${VRAM_LOG}" ]]; then
@@ -367,7 +412,8 @@ if rows:
 fi
 
 # Extract trainer-logged validation losses cleanly (stripping ANSI escapes).
-# prime-rl@ae84c92 starts at Step 1 and validates BEFORE that step's optimizer.step():
+# prime-rl@ae84c92 writes trainer logs into logs/attempt_N/trainer.log, starts at Step 1, and
+# validates BEFORE that step's optimizer.step():
 #   - Untrained base loss logs as "Validation | Step 1 | Loss <X>"
 #   - Post-step-1 weights (checkpoints/step_1) log as "Validation | Step 2 | Loss <X>"
 extract_trainer_val_loss() {
@@ -375,17 +421,25 @@ extract_trainer_val_loss() {
   "${REPO_DIR}/.venv/bin/python" -c "
 import re, sys
 from pathlib import Path
-text = Path('${SFT_LOG}').read_text(encoding='utf-8', errors='replace')
-clean = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
-matches = re.findall(r'Validation\s*\|\s*Step\s+${step_num}\s*\|\s*Loss\s+([0-9]+(?:\.[0-9]+)?)', clean)
-if not matches:
-    sys.exit(1)
-print(matches[-1])
+candidates = []
+if '${TRAINER_LOG_FILE}':
+    candidates.append(Path('${TRAINER_LOG_FILE}'))
+candidates.append(Path('${SFT_LOG}'))
+for path in candidates:
+    if not path.is_file():
+        continue
+    text = path.read_text(encoding='utf-8', errors='replace')
+    clean = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
+    matches = re.findall(r'Validation\s*\|\s*Step\s+${step_num}\s*\|\s*Loss\s+([0-9]+(?:\.[0-9]+)?)', clean)
+    if matches:
+        print(matches[-1])
+        sys.exit(0)
+sys.exit(1)
 "
 }
 
 VAL_LOSS_BASE="$(extract_trainer_val_loss 1)" || {
-  echo "ERROR: Could not parse untrained base loss 'Validation | Step 1 | Loss <X>' from ${SFT_LOG}!" >&2
+  echo "ERROR: Could not parse untrained base loss 'Validation | Step 1 | Loss <X>' from ${TRAINER_LOG_FILE:-$SFT_LOG}!" >&2
   exit 1
 }
 echo "Parsed trainer Step 1 (untrained base) validation loss: ${VAL_LOSS_BASE}"

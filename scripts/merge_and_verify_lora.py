@@ -516,7 +516,7 @@ def merge_prime_rl_lora_checkpoint(
     for fname in asset_files:
         src = step_dir / fname
         if src.is_file():
-            shutil.copy2(src, output_dir / fname)
+            shutil.copyfile(src, output_dir / fname)
             copied_assets.append(fname)
     if "config.json" not in copied_assets and base_model:
         from transformers import AutoConfig, AutoTokenizer
