@@ -312,9 +312,12 @@ echo "Free disk on /root before model download: $(df -h /root | tail -n 1)"
 # ---------------------------------------------------------------------------
 # [5/7] Run LoRA SFT (smoke=2 steps | full=160 steps) + monitor peak VRAM
 # ---------------------------------------------------------------------------
+RUN_STAMP="$(date -u +%Y%m%d_%H%M%S)"
+SFT_EXTRA_ARGS=()
 if [[ "${MODE}" == "smoke" ]]; then
   SFT_TOML="${REPO_DIR}/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_smoke2.toml"
-  RUN_NAME="cosmreg-v024-sft-qwen35-9b-lora-smoke2"
+  # Unique timestamped run name prevents FileExistsError against prior /workspace smoke attempts
+  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-sft-qwen35-9b-lora-smoke2-${RUN_STAMP}}"
   # In smoke mode (val.interval=1, ckpt.interval=1, max_steps=2):
   #   Validation | Step 1 = untrained base weights
   #   checkpoints/step_1  = weights after 1 optimizer step == Validation | Step 2 (pre-step-2)
@@ -323,7 +326,16 @@ if [[ "${MODE}" == "smoke" ]]; then
   EVAL_ROLLOUTS=4
 else
   SFT_TOML="${REPO_DIR}/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml"
-  RUN_NAME="cosmreg-v024-sft-qwen35-9b-lora"
+  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-sft-qwen35-9b-lora}"
+  if [[ -d "${RUN_ROOT}/${RUN_NAME}" ]]; then
+    if compgen -G "${RUN_ROOT}/${RUN_NAME}/checkpoints/step_*" >/dev/null 2>&1; then
+      echo "Existing full run with checkpoints found at ${RUN_ROOT}/${RUN_NAME}; resuming..."
+      SFT_EXTRA_ARGS+=(--resume)
+    else
+      echo "Existing failed/empty run dir found at ${RUN_ROOT}/${RUN_NAME} (no checkpoints); using fresh timestamped run name."
+      RUN_NAME="${RUN_NAME}-${RUN_STAMP}"
+    fi
+  fi
   STEPS_TO_VERIFY=(80 160)
   EVAL_COUNT=120
   EVAL_ROLLOUTS=4
@@ -332,7 +344,8 @@ fi
 RUN_DIR="${RUN_ROOT}/${RUN_NAME}"
 SFT_LOG="${RUN_ROOT}/${RUN_NAME}_sft.log"
 
-echo "[5/7] Launching prime-rl SFT (${SFT_TOML}) -> log: ${SFT_LOG}..."
+echo "[5/7] Launching prime-rl SFT (${SFT_TOML}, run.name=${RUN_NAME}) -> log: ${SFT_LOG}..."
+SFT_START_EPOCH="$(date +%s)"
 rm -f "${VRAM_LOG}"
 if command -v nvidia-smi >/dev/null 2>&1; then
   (
@@ -344,7 +357,7 @@ if command -v nvidia-smi >/dev/null 2>&1; then
   VRAM_MON_PID=$!
 fi
 
-# Helper to find the newest attempt_N/trainer.log written by prime-rl's launcher
+# Helper to find the newest attempt_N/trainer.log written during THIS run (mtime >= SFT_START_EPOCH)
 latest_trainer_log() {
   "${REPO_DIR}/.venv/bin/python" -c "
 import re
@@ -354,8 +367,11 @@ if not logs_dir.is_dir():
     raise SystemExit(1)
 cands = []
 for p in logs_dir.glob('attempt_*/trainer.log'):
+    st = p.stat()
+    if st.st_mtime + 2 < ${SFT_START_EPOCH}:
+        continue
     m = re.search(r'attempt_(\d+)$', p.parent.name)
-    cands.append((int(m.group(1)) if m else 0, p.stat().st_mtime, str(p)))
+    cands.append((int(m.group(1)) if m else 0, st.st_mtime, str(p)))
 if not cands:
     raise SystemExit(1)
 cands.sort()
@@ -375,7 +391,7 @@ SFT_RC=0
     exit 1
   fi
   set +e
-  "${PRIME_RL_DIR}/.venv/bin/sft" @ "${SFT_TOML}" 2>&1 | tee "${SFT_LOG}"
+  "${PRIME_RL_DIR}/.venv/bin/sft" @ "${SFT_TOML}" --run.name "${RUN_NAME}" ${SFT_EXTRA_ARGS[@]+"${SFT_EXTRA_ARGS[@]}"} 2>&1 | tee "${SFT_LOG}"
   exit "${PIPESTATUS[0]}"
 ) || SFT_RC=$?
 
