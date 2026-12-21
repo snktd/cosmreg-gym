@@ -700,6 +700,20 @@ def main() -> int:
     gc.collect()
     torch.cuda.empty_cache()
 
+    if args.merged_dir.is_dir() and (args.merged_dir / "config.json").is_file():
+        disk_m = AutoModelForCausalLM.from_pretrained(str(args.merged_dir), dtype=torch.bfloat16).to("cuda")
+        disk_m.eval()
+        disk_a_log_dtypes = sorted({str(p.dtype) for n, p in disk_m.named_parameters() if n.endswith("A_log")})
+        m3b = _compute_heldout_loss(disk_m, hf_subset)
+        gpu_results["M3b_hf_disk_merged_dir"] = round(m3b, 6)
+        gpu_results["disk_merged_A_log_dtypes"] = disk_a_log_dtypes
+        print(
+            f"  [M3b] HF reloaded disk merged dir (first{len(hf_subset)}, A_log={disk_a_log_dtypes}): {m3b:.6f}"
+        )
+        del disk_m
+        gc.collect()
+        torch.cuda.empty_cache()
+
     results["gpu_ablations"] = gpu_results
     args.out_json.parent.mkdir(parents=True, exist_ok=True)
     args.out_json.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
