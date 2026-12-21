@@ -341,24 +341,12 @@ else
   EVAL_ROLLOUTS=4
 fi
 
-RUN_DIR="${RUN_ROOT}/${RUN_NAME}"
+RUN_DIR="${RESUME_RUN_DIR:-${RUN_ROOT}/${RUN_NAME}}"
 SFT_LOG="${RUN_ROOT}/${RUN_NAME}_sft.log"
 
-echo "[5/7] Launching prime-rl SFT (${SFT_TOML}, run.name=${RUN_NAME}) -> log: ${SFT_LOG}..."
-SFT_START_EPOCH="$(date +%s)"
-rm -f "${VRAM_LOG}"
-if command -v nvidia-smi >/dev/null 2>&1; then
-  (
-    while true; do
-      nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits >> "${VRAM_LOG}" 2>/dev/null || true
-      sleep 2
-    done
-  ) &
-  VRAM_MON_PID=$!
-fi
-
-# Helper to find the newest attempt_N/trainer.log written during THIS run (mtime >= SFT_START_EPOCH)
+# Helper to find the newest attempt_N/trainer.log written during THIS run (or any attempt if RESUME_RUN_DIR is set)
 latest_trainer_log() {
+  local min_epoch="${1:-0}"
   "${REPO_DIR}/.venv/bin/python" -c "
 import re
 from pathlib import Path
@@ -368,7 +356,7 @@ if not logs_dir.is_dir():
 cands = []
 for p in logs_dir.glob('attempt_*/trainer.log'):
     st = p.stat()
-    if st.st_mtime + 2 < ${SFT_START_EPOCH}:
+    if ${min_epoch} > 0 and st.st_mtime + 2 < ${min_epoch}:
         continue
     m = re.search(r'attempt_(\d+)$', p.parent.name)
     cands.append((int(m.group(1)) if m else 0, st.st_mtime, str(p)))
@@ -379,45 +367,66 @@ print(cands[-1][2])
 "
 }
 
-SFT_RC=0
-(
-  cd "${PRIME_RL_DIR}"
-  export VIRTUAL_ENV="${PRIME_RL_DIR}/.venv"
-  export PATH="${PRIME_RL_DIR}/.venv/bin:${PATH}"
-  RESOLVED_TORCHRUN="$(command -v torchrun)"
-  echo "Verified torchrun binary: ${RESOLVED_TORCHRUN}"
-  if [[ "${RESOLVED_TORCHRUN}" != "${PRIME_RL_DIR}/.venv/bin/torchrun" ]]; then
-    echo "ERROR: torchrun resolved to '${RESOLVED_TORCHRUN}', expected '${PRIME_RL_DIR}/.venv/bin/torchrun'!" >&2
+if [[ -n "${RESUME_RUN_DIR:-}" ]]; then
+  echo "[5/7] RESUME_RUN_DIR set (${RUN_DIR}); skipping SFT training and resuming at merge parity + vLLM eval..."
+  if [[ ! -d "${RUN_DIR}" ]]; then
+    echo "ERROR: RESUME_RUN_DIR='${RUN_DIR}' does not exist!" >&2
     exit 1
   fi
-  set +e
-  "${PRIME_RL_DIR}/.venv/bin/sft" @ "${SFT_TOML}" --run.name "${RUN_NAME}" ${SFT_EXTRA_ARGS[@]+"${SFT_EXTRA_ARGS[@]}"} 2>&1 | tee "${SFT_LOG}"
-  exit "${PIPESTATUS[0]}"
-) || SFT_RC=$?
-
-if [[ -n "${VRAM_MON_PID}" ]] && kill -0 "${VRAM_MON_PID}" 2>/dev/null; then
-  kill "${VRAM_MON_PID}" 2>/dev/null || true
-  wait "${VRAM_MON_PID}" 2>/dev/null || true
-  VRAM_MON_PID=""
-fi
-
-TRAINER_LOG_FILE="$(latest_trainer_log 2>/dev/null || true)"
-if [[ -n "${TRAINER_LOG_FILE}" && -f "${TRAINER_LOG_FILE}" ]]; then
-  echo "=== Latest prime-rl trainer.log (${TRAINER_LOG_FILE}) ==="
-  if [[ "${SFT_RC}" != "0" ]]; then
-    tail -n 120 "${TRAINER_LOG_FILE}" || true
-  else
-    grep -E "Validation \| Step|Step [0-9]+ \||Peak Mem\.|Saving checkpoint|ERROR|Traceback" "${TRAINER_LOG_FILE}" | tail -n 60 || true
+  TRAINER_LOG_FILE="$(latest_trainer_log 0 2>/dev/null || true)"
+else
+  echo "[5/7] Launching prime-rl SFT (${SFT_TOML}, run.name=${RUN_NAME}) -> log: ${SFT_LOG}..."
+  SFT_START_EPOCH="$(date +%s)"
+  rm -f "${VRAM_LOG}"
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    (
+      while true; do
+        nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits >> "${VRAM_LOG}" 2>/dev/null || true
+        sleep 2
+      done
+    ) &
+    VRAM_MON_PID=$!
   fi
-fi
 
-if [[ "${SFT_RC}" != "0" ]]; then
-  echo "ERROR: prime-rl SFT exited with code ${SFT_RC}." >&2
-  exit "${SFT_RC}"
-fi
+  SFT_RC=0
+  (
+    cd "${PRIME_RL_DIR}"
+    export VIRTUAL_ENV="${PRIME_RL_DIR}/.venv"
+    export PATH="${PRIME_RL_DIR}/.venv/bin:${PATH}"
+    RESOLVED_TORCHRUN="$(command -v torchrun)"
+    echo "Verified torchrun binary: ${RESOLVED_TORCHRUN}"
+    if [[ "${RESOLVED_TORCHRUN}" != "${PRIME_RL_DIR}/.venv/bin/torchrun" ]]; then
+      echo "ERROR: torchrun resolved to '${RESOLVED_TORCHRUN}', expected '${PRIME_RL_DIR}/.venv/bin/torchrun'!" >&2
+      exit 1
+    fi
+    set +e
+    "${PRIME_RL_DIR}/.venv/bin/sft" @ "${SFT_TOML}" --run.name "${RUN_NAME}" ${SFT_EXTRA_ARGS[@]+"${SFT_EXTRA_ARGS[@]}"} 2>&1 | tee "${SFT_LOG}"
+    exit "${PIPESTATUS[0]}"
+  ) || SFT_RC=$?
 
-if [[ -f "${VRAM_LOG}" ]]; then
-  "${REPO_DIR}/.venv/bin/python" -c "
+  if [[ -n "${VRAM_MON_PID}" ]] && kill -0 "${VRAM_MON_PID}" 2>/dev/null; then
+    kill "${VRAM_MON_PID}" 2>/dev/null || true
+    wait "${VRAM_MON_PID}" 2>/dev/null || true
+    VRAM_MON_PID=""
+  fi
+
+  TRAINER_LOG_FILE="$(latest_trainer_log "${SFT_START_EPOCH}" 2>/dev/null || true)"
+  if [[ -n "${TRAINER_LOG_FILE}" && -f "${TRAINER_LOG_FILE}" ]]; then
+    echo "=== Latest prime-rl trainer.log (${TRAINER_LOG_FILE}) ==="
+    if [[ "${SFT_RC}" != "0" ]]; then
+      tail -n 120 "${TRAINER_LOG_FILE}" || true
+    else
+      grep -E "Validation \| Step|Step [0-9]+ \||Peak Mem\.|Saving checkpoint|ERROR|Traceback" "${TRAINER_LOG_FILE}" | tail -n 60 || true
+    fi
+  fi
+
+  if [[ "${SFT_RC}" != "0" ]]; then
+    echo "ERROR: prime-rl SFT exited with code ${SFT_RC}." >&2
+    exit "${SFT_RC}"
+  fi
+
+  if [[ -f "${VRAM_LOG}" ]]; then
+    "${REPO_DIR}/.venv/bin/python" -c "
 from pathlib import Path
 rows = [ln.strip().split(',') for ln in Path('${VRAM_LOG}').read_text().splitlines() if ',' in ln]
 if rows:
@@ -425,6 +434,7 @@ if rows:
     tot = int(rows[0][1].strip())
     print(f'Peak GPU VRAM observed during SFT: {peak/1024:.2f} GiB / {tot/1024:.2f} GiB ({peak} MiB)')
 "
+  fi
 fi
 
 # Extract trainer-logged validation losses cleanly (stripping ANSI escapes).

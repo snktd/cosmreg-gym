@@ -933,12 +933,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     # 1. Load base model once: score unadapted base (if Step 1 trainer loss given), then attach LoRA hooks
-    print(f"Loading base model {args.base_model}...")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(f"Loading base model {args.base_model} onto {device}...")
     base_m = AutoModelForCausalLM.from_pretrained(
         args.base_model,
         dtype=torch.bfloat16,
-        device_map="auto",
-    )
+    ).to(device)
     base_m.eval()
 
     base_val_loss: float | None = None
@@ -960,12 +960,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         torch.cuda.empty_cache()
 
     # 2. Evaluate freshly reloaded standalone merged HF model (never holding both models in VRAM)
-    print(f"Reloading merged standalone HF model from {args.output_dir}...")
+    print(f"Reloading merged standalone HF model from {args.output_dir} onto {device}...")
     merged_m = AutoModelForCausalLM.from_pretrained(
         str(args.output_dir),
         dtype=torch.bfloat16,
-        device_map="auto",
-    )
+    ).to(device)
     merged_m.eval()
     merged_val_loss = _compute_heldout_loss(merged_m, val_samples)
     merged_greedy = _run_greedy_prompts(
