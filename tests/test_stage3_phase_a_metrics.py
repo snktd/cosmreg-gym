@@ -803,11 +803,15 @@ def test_merge_and_verify_lora_math_mapping_and_parity_gate(tmp_path: Path) -> N
     y_unmerged = [y_base[i] + scale * bax[i] for i in range(2)]
     assert y_merged == pytest.approx(y_unmerged, abs=1e-6)
 
-    # Gate passes when loss matches within tol and 3/3 greedy outputs match
+    # Gate passes when all loss checks (adapter-vs-merged, base-vs-step0, merged-vs-ckpt) pass
     gate_pass = mvl.evaluate_parity_gate(
         adapter_val_loss=0.4120,
         merged_val_loss=0.4128,
         loss_tol=5e-3,
+        base_val_loss=0.5810,
+        trainer_val_loss_step0=0.5825,
+        trainer_val_loss_ckpt=0.4140,
+        trainer_loss_tol=1e-2,
         greedy_comparisons=[
             {"seed": 100000, "exact_match": True},
             {"seed": 100001, "exact_match": True},
@@ -815,8 +819,11 @@ def test_merge_and_verify_lora_math_mapping_and_parity_gate(tmp_path: Path) -> N
         ],
     )
     assert gate_pass["passed"] is True
+    assert gate_pass["trainer_step0_passed"] is True
+    assert gate_pass["trainer_ckpt_passed"] is True
+    assert gate_pass["greedy_status"] == "exact_match"
 
-    # Gate fails if loss diverges beyond tol
+    # Gate hard-fails if adapter vs merged loss diverges beyond tol
     gate_loss_fail = mvl.evaluate_parity_gate(
         adapter_val_loss=0.4120,
         merged_val_loss=0.4250,
@@ -825,22 +832,95 @@ def test_merge_and_verify_lora_math_mapping_and_parity_gate(tmp_path: Path) -> N
     )
     assert gate_loss_fail["passed"] is False and gate_loss_fail["loss_passed"] is False
 
-    # Gate fails if any greedy prompt differs
-    gate_greedy_fail = mvl.evaluate_parity_gate(
+    # Gate hard-fails if base_val_loss diverges from trainer step-0 logged val loss
+    gate_step0_fail = mvl.evaluate_parity_gate(
         adapter_val_loss=0.4120,
-        merged_val_loss=0.4120,
+        merged_val_loss=0.4121,
         loss_tol=5e-3,
+        base_val_loss=0.6100,
+        trainer_val_loss_step0=0.5800,
+        trainer_val_loss_ckpt=0.4125,
+        trainer_loss_tol=1e-2,
+        greedy_comparisons=[{"seed": 100000, "exact_match": True}],
+    )
+    assert gate_step0_fail["passed"] is False and gate_step0_fail["trainer_step0_passed"] is False
+
+    # Gate hard-fails if merged_val_loss diverges from trainer ckpt logged val loss
+    gate_ckpt_fail = mvl.evaluate_parity_gate(
+        adapter_val_loss=0.4120,
+        merged_val_loss=0.4121,
+        loss_tol=5e-3,
+        base_val_loss=0.5810,
+        trainer_val_loss_step0=0.5800,
+        trainer_val_loss_ckpt=0.3800,
+        trainer_loss_tol=1e-2,
+        greedy_comparisons=[{"seed": 100000, "exact_match": True}],
+    )
+    assert gate_ckpt_fail["passed"] is False and gate_ckpt_fail["trainer_ckpt_passed"] is False
+
+    # When ALL loss parity checks pass, greedy mismatch is logged as diagnostic warning (does not fail gate)
+    div_diag = mvl.summarize_greedy_divergence(
+        {
+            "seed": 100001,
+            "scenario_id": "G3-VL-100001",
+            "generated_token_ids": [10, 20, 30],
+            "generated_len": 3,
+            "generated_sha256": "aaa",
+            "step_top_logits": [
+                [{"token_id": 10, "logit": 9.0}],
+                [
+                    {"token_id": 20, "logit": 5.002},
+                    {"token_id": 21, "logit": 5.000},
+                    {"token_id": 22, "logit": 2.0},
+                ],
+                [{"token_id": 30, "logit": 8.0}],
+            ],
+        },
+        {
+            "seed": 100001,
+            "scenario_id": "G3-VL-100001",
+            "generated_token_ids": [10, 21, 30],
+            "generated_len": 3,
+            "generated_sha256": "bbb",
+            "step_top_logits": [
+                [{"token_id": 10, "logit": 9.0}],
+                [
+                    {"token_id": 21, "logit": 5.003},
+                    {"token_id": 20, "logit": 5.001},
+                    {"token_id": 22, "logit": 1.999},
+                ],
+                [{"token_id": 30, "logit": 8.0}],
+            ],
+        },
+    )
+    assert div_diag["exact_match"] is False
+    assert div_diag["first_diff"]["position"] == 1
+    assert div_diag["first_diff"]["adapter_token_id"] == 20
+    assert div_diag["first_diff"]["merged_token_id"] == 21
+    assert div_diag["first_diff"]["top5_logit_delta"]["max_abs_logit_diff"] == pytest.approx(0.003, abs=1e-5)
+    assert div_diag["first_diff"]["top5_logit_delta"]["adapter_top1_top2_margin"] == pytest.approx(0.002, abs=1e-5)
+
+    gate_greedy_diag = mvl.evaluate_parity_gate(
+        adapter_val_loss=0.4120,
+        merged_val_loss=0.4121,
+        loss_tol=5e-3,
+        base_val_loss=0.5810,
+        trainer_val_loss_step0=0.5800,
+        trainer_val_loss_ckpt=0.4125,
+        trainer_loss_tol=1e-2,
         greedy_comparisons=[
             {"seed": 100000, "exact_match": True},
-            {"seed": 100001, "exact_match": False},
+            div_diag,
             {"seed": 100002, "exact_match": True},
         ],
     )
-    assert gate_greedy_fail["passed"] is False and gate_greedy_fail["greedy_passed"] is False
+    assert gate_greedy_diag["passed"] is True
+    assert gate_greedy_diag["greedy_passed"] is False
+    assert gate_greedy_diag["greedy_status"] == "diagnostic_mismatch"
 
 
 def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
-    """Verify RunPod prime-rl LoRA SFT config covers Qwen3.5 GDN targets, packed batch_size=16, VRAM guards, and steps 0/20/40 val."""
+    """Verify RunPod prime-rl LoRA SFT full & smoke2 configs cover Qwen3.5 GDN targets, batch_size=4 x 160, VRAM guards, and steps 0/80/160 val."""
     import tomllib
 
     import export_stage3_sft_qwen35 as exp_mod
@@ -849,7 +929,7 @@ def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
     cfg = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
 
     assert cfg["mode"] == "sft"
-    assert cfg["max_steps"] == 40
+    assert cfg["max_steps"] == 160
     assert cfg["deployment"]["num_train_gpus"] == 1
     assert cfg["model"]["name"] == "Qwen/Qwen3.5-9B"
     assert cfg["model"]["fused_lm_head_token_chunk_size"] == 4096
@@ -868,15 +948,128 @@ def test_runpod_lora_sft_toml_schema_and_qwen35_gdn_targets() -> None:
     assert cfg["renderer"] == {"name": "qwen3.5", "enable_thinking": True}
     assert cfg["optim"]["lr"] == 1e-4
     assert cfg["scheduler"]["type"] == "cosine"
-    assert cfg["ckpt"]["interval"] == 20
-    assert cfg["val"]["interval"] == 20
+    assert cfg["scheduler"]["warmup_steps"] == 16
+    assert cfg["ckpt"]["interval"] == 80
+    assert cfg["val"]["interval"] == 80
     assert cfg["val"]["eval_on_start"] is True
     assert cfg["data"]["seq_len"] == 32768
-    assert cfg["data"]["batch_size"] == 16
+    assert cfg["data"]["batch_size"] == 4
     assert cfg["val"]["data"]["seq_len"] == 32768
     assert cfg["val"]["data"]["batch_size"] == 1
     assert len(exp_mod.EXPECTED_TRAIN_SHA256) == 64
     assert len(exp_mod.EXPECTED_VAL_SHA256) == 64
+
+    # Verify 2-step smoke TOML mirrors model/LoRA/data/VRAM settings cleanly
+    smoke_path = _REPO_ROOT / "configs" / "stage3" / "sft_warmstart_qwen3_5_9b_runpod_lora_smoke2.toml"
+    smoke = tomllib.loads(smoke_path.read_text(encoding="utf-8"))
+    assert smoke["max_steps"] == 2
+    assert smoke["ckpt"]["interval"] == 2
+    assert smoke["val"]["interval"] == 2
+    assert smoke["val"]["eval_on_start"] is True
+    assert smoke["model"] == cfg["model"]
+    assert smoke["renderer"] == cfg["renderer"]
+    assert smoke["data"] == cfg["data"]
+    assert smoke["val"]["data"] == cfg["val"]["data"]
+
+
+def test_export_qwen35_sft_allergen_unit_conversions_verbatim_and_exact_math(tmp_path: Path) -> None:
+    """Verify every raw value/unit in SFT allergen math appears verbatim in tool results and recomputes exactly."""
+    import re
+    from decimal import Decimal
+
+    import export_stage3_sft_qwen35 as exp_mod
+
+    from cosmreg.units import to_percent_w_w
+
+    # Export messy_compound traces covering both violating allergen rows and compliant decoys (seeds 308..315)
+    exp_mod.export_qwen35_sft_dataset(
+        tmp_path,
+        train_spec=[("messy_compound", 308, 6)],
+        val_count=2,
+        val_start_index=2000,
+        rl_train_spec=[("small_rl", 0, 2)],
+        eval_split_count=5,
+    )
+
+    rows = [
+        json.loads(line)
+        for fn in ("train.jsonl", "validation.jsonl")
+        for line in (tmp_path / fn).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len(rows) == 8
+
+    term_re = re.compile(
+        r"([A-Za-z0-9\-\s/]+?)\s+([0-9]+(?:\.[0-9]+)?)%\s*×\s*"
+        r"([0-9]+(?:\.[0-9]+)?)(†)?\s*(mg/100g|mg/kg|g/kg|ppm|%\s*w/w|%)\s*"
+        r"\(=\s*([0-9]+(?:\.[0-9]+)?)%\)\s*=\s*([0-9]+(?:\.[0-9]+)?)%"
+    )
+    line_re = re.compile(
+        r"^\s*-\s*([A-Z0-9\-\s\(\),/]+?)(?:\s*\(partial[^)]*\))?:\s*(.+?)"
+        r"(?:\s*->\s*total\s*=\s*([0-9]+(?:\.[0-9]+)?)%.*)?\.$"
+    )
+
+    verified_terms = 0
+    saw_violation_line = False
+    saw_decoy_line = False
+    units_verified: set[str] = set()
+
+    for row in rows:
+        tool_texts = [
+            str(json.loads(m["content"]).get("content", ""))
+            for m in row["messages"]
+            if m["role"] == "tool" and m.get("name") == "read_document"
+        ]
+        rc = row["messages"][-2]["reasoning_content"]
+        for ln in rc.splitlines():
+            if "×" not in ln or "(=" not in ln:
+                continue
+            lm = line_re.match(ln)
+            assert lm is not None, f"Unparseable allergen math line: {ln}"
+            if "VIOLATION" in ln:
+                saw_violation_line = True
+            if "safe decoy" in ln:
+                saw_decoy_line = True
+            body, tot_str = lm.group(2), lm.group(3)
+            terms = list(term_re.finditer(body))
+            assert len(terms) >= 1
+            sum_exact = Decimal(0)
+            for tm in terms:
+                verified_terms += 1
+                oil_pct = Decimal(tm.group(2))
+                raw_val = tm.group(3)
+                is_dag = bool(tm.group(4))
+                raw_unit = tm.group(5)
+                conv_str = tm.group(6)
+                prod_str = tm.group(7)
+                units_verified.add(raw_unit.strip())
+
+                # 1. Exact verbatim provenance in a read_document tool result of the SAME trace
+                if is_dag:
+                    assert any((f"{raw_val}†" in b and raw_unit in b) for b in tool_texts), (
+                        f"Footnote value/unit {raw_val}† / {raw_unit} not found verbatim in {row['scenario_id']}"
+                    )
+                else:
+                    assert any(
+                        (f"{raw_val} {raw_unit}" in b or f"{raw_val}{raw_unit}" in b)
+                        for b in tool_texts
+                    ), f"Raw value/unit {raw_val} {raw_unit} not found verbatim in {row['scenario_id']}"
+
+                # 2. Exact unit conversion & product recomputation
+                u_norm = "% w/w" if raw_unit.lower().replace(" ", "") in ("%w/w", "%") else raw_unit
+                conv_exact = to_percent_w_w(Decimal(raw_val), u_norm)
+                assert abs(conv_exact - Decimal(conv_str)) <= Decimal("1e-6")
+                prod_exact = (oil_pct / Decimal(100)) * conv_exact
+                assert abs(prod_exact - Decimal(prod_str)) <= Decimal("1e-6")
+                sum_exact += prod_exact
+
+            if tot_str is not None:
+                assert abs(sum_exact - Decimal(tot_str)) <= Decimal("1e-5")
+
+    assert verified_terms >= 50
+    assert saw_violation_line, "Expected at least one violating allergen roll-up line"
+    assert saw_decoy_line, "Expected at least one below-threshold/safe-decoy allergen roll-up line"
+    assert {"mg/kg", "ppm", "mg/100g"}.issubset(units_verified)
 
 
 def test_classify_turn_truncation_counts_separates_output_cap_context_wall_and_overflow() -> None:

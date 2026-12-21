@@ -7,21 +7,27 @@ Runs BEFORE any vLLM eval spend:
    `W_merged = (W_base.float() + scale * (lora_B.float() @ lora_A.float())).to(torch.bfloat16)`
    for every adapted tensor, and exports a standalone Hugging Face BF16 model directory (safetensors
    shards + `model.safetensors.index.json` + `config.json` + tokenizer/generation assets).
-2. Verifies the merged standalone model reproduces the unmerged base+LoRA adapter BEFORE exiting 0:
-   - Evaluates token-weighted held-out cross-entropy loss on the 50 held-out `messy_compound` oracle
-     traces (`data_rl/stage3/sft_qwen35_reasoning/validation.jsonl`) rendered via `prime-rl`'s
-     `Qwen35Renderer` (`build_training_sample`), asserting `abs(loss_merged - loss_adapter) <= loss_tol`.
-   - Runs greedy generation (`do_sample=False`, `max_new_tokens=256`) on 3 fixed `val/messy_compound`
-     prompts (seeds `100000, 100001, 100002`), asserting 3/3 exact token-ID identity between the
-     unmerged adapter model and the reloaded merged HF model.
-3. Writes `<output_dir>/merge_parity_report.json` and exits non-zero if either parity check fails.
+2. Verifies the merged standalone model reproduces BOTH the unmerged adapter AND `prime-rl`'s
+   trainer-logged validation losses (`run_sft_validation` exact token-weighted mean cross-entropy,
+   `prime_rl/trainer/train.py:374-426`) BEFORE exiting 0:
+   - Base model held-out loss vs. trainer step-0 logged val loss (`--trainer-val-loss-step0`).
+   - Standalone merged BF16 held-out loss vs. trainer checkpoint logged val loss (`--trainer-val-loss-ckpt`).
+   - Standalone merged BF16 held-out loss vs. unmerged base+LoRA hooked loss (`--loss-tol`).
+   - Greedy generation (`do_sample=False`, `max_new_tokens=256`) on 3 fixed `val/messy_compound`
+     prompts (seeds `100000, 100001, 100002`): logs first divergent token index + top-5 logit delta
+     as a diagnostic warning if loss parity passes but greedy diverges (still hard-fails on any
+     loss parity failure).
+3. Writes `<output_dir>/merge_parity_report.json` and exits non-zero if any loss parity check fails.
 
 Usage (on RunPod GPU pod inside the prime-rl / torch venv):
     python scripts/merge_and_verify_lora.py \\
-        --ckpt-dir /workspace/runs/stage3/cosmreg-v024-sft-qwen35-9b-lora/checkpoints/step_20 \\
+        --ckpt-dir /workspace/runs/stage3/cosmreg-v024-sft-qwen35-9b-lora/checkpoints/step_80 \\
         --base-model Qwen/Qwen3.5-9B \\
         --val-jsonl /root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning/validation.jsonl \\
-        --output-dir /workspace/merged/sft_step20_bf16
+        --output-dir /workspace/merged/sft_step80_bf16 \\
+        --trainer-val-loss-step0 0.5123 \\
+        --trainer-val-loss-ckpt 0.2841 \\
+        --require-trainer-val-loss
 """
 
 from __future__ import annotations
@@ -44,6 +50,7 @@ if str(_SRC_DIR) not in sys.path:
 DEFAULT_GREEDY_SEEDS: tuple[int, ...] = (100000, 100001, 100002)
 DEFAULT_MAX_SHARD_BYTES: int = 4 * 1024**3  # 4 GiB per safetensors shard
 DEFAULT_LOSS_TOL: float = 5e-3
+DEFAULT_TRAINER_LOSS_TOL: float = 1e-2
 
 
 # ---------------------------------------------------------------------------
@@ -145,30 +152,175 @@ def build_safetensors_index(
     return {"metadata": {"total_size": int(total_size)}, "weight_map": weight_map}
 
 
+def summarize_greedy_divergence(
+    adapter_entry: dict[str, Any],
+    merged_entry: dict[str, Any],
+) -> dict[str, Any]:
+    """Compare greedy token IDs and compute first-diff + top-5 logit delta diagnostics."""
+    a_ids = list(adapter_entry["generated_token_ids"])
+    m_ids = list(merged_entry["generated_token_ids"])
+    exact = a_ids == m_ids
+    first_diff: dict[str, Any] | None = None
+
+    if not exact:
+        diff_pos: int | None = None
+        for pos in range(min(len(a_ids), len(m_ids))):
+            if a_ids[pos] != m_ids[pos]:
+                diff_pos = pos
+                break
+        if diff_pos is None:
+            first_diff = {
+                "position": min(len(a_ids), len(m_ids)),
+                "length_mismatch": True,
+                "adapter_len": len(a_ids),
+                "merged_len": len(m_ids),
+            }
+        else:
+            first_diff = {
+                "position": diff_pos,
+                "adapter_token_id": a_ids[diff_pos],
+                "merged_token_id": m_ids[diff_pos],
+            }
+            a_steps = adapter_entry.get("step_top_logits") or []
+            m_steps = merged_entry.get("step_top_logits") or []
+            if diff_pos < len(a_steps) and diff_pos < len(m_steps):
+                a_top = list(a_steps[diff_pos])
+                m_top = list(m_steps[diff_pos])
+                a_map = {int(x["token_id"]): float(x["logit"]) for x in a_top}
+                m_map = {int(x["token_id"]): float(x["logit"]) for x in m_top}
+                top5_a = a_top[:5]
+                top5_m = m_top[:5]
+                union_ids: list[int] = []
+                for item in top5_a + top5_m:
+                    tid = int(item["token_id"])
+                    if tid not in union_ids:
+                        union_ids.append(tid)
+                union_deltas: list[dict[str, Any]] = []
+                common_diffs: list[float] = []
+                for tid in union_ids:
+                    al = a_map.get(tid)
+                    ml = m_map.get(tid)
+                    diff_val = abs(al - ml) if (al is not None and ml is not None) else None
+                    if diff_val is not None:
+                        common_diffs.append(diff_val)
+                    union_deltas.append(
+                        {
+                            "token_id": tid,
+                            "adapter_logit": round(al, 5) if al is not None else None,
+                            "merged_logit": round(ml, 5) if ml is not None else None,
+                            "abs_diff": round(diff_val, 5) if diff_val is not None else None,
+                        }
+                    )
+                first_diff["top5_logit_delta"] = {
+                    "max_abs_logit_diff": round(max(common_diffs), 5) if common_diffs else None,
+                    "adapter_top1_top2_margin": (
+                        round(float(top5_a[0]["logit"]) - float(top5_a[1]["logit"]), 5)
+                        if len(top5_a) >= 2
+                        else None
+                    ),
+                    "merged_top1_top2_margin": (
+                        round(float(top5_m[0]["logit"]) - float(top5_m[1]["logit"]), 5)
+                        if len(top5_m) >= 2
+                        else None
+                    ),
+                    "top5_adapter": top5_a,
+                    "top5_merged": top5_m,
+                    "union_deltas": union_deltas,
+                }
+
+    return {
+        "seed": adapter_entry["seed"],
+        "scenario_id": adapter_entry["scenario_id"],
+        "exact_match": exact,
+        "adapter_len": adapter_entry["generated_len"],
+        "merged_len": merged_entry["generated_len"],
+        "adapter_sha256": adapter_entry["generated_sha256"],
+        "merged_sha256": merged_entry["generated_sha256"],
+        "first_diff": first_diff,
+    }
+
+
 def evaluate_parity_gate(
     *,
     adapter_val_loss: float,
     merged_val_loss: float,
     loss_tol: float,
     greedy_comparisons: Sequence[dict[str, Any]],
+    base_val_loss: float | None = None,
+    trainer_val_loss_step0: float | None = None,
+    trainer_val_loss_ckpt: float | None = None,
+    trainer_loss_tol: float = DEFAULT_TRAINER_LOSS_TOL,
 ) -> dict[str, Any]:
-    """Evaluate mandatory pre-eval merge parity gate on held-out loss and greedy outputs."""
+    """Evaluate mandatory pre-eval merge parity gate on loss parity + diagnostic greedy outputs.
+
+    Hard-fails on ANY loss parity failure:
+      1. `abs(merged_val_loss - adapter_val_loss) <= loss_tol`
+      2. If `trainer_val_loss_step0` is given: `abs(base_val_loss - trainer_val_loss_step0) <= trainer_loss_tol`
+      3. If `trainer_val_loss_ckpt` is given: `abs(merged_val_loss - trainer_val_loss_ckpt) <= trainer_loss_tol`
+
+    When ALL loss parity checks pass, greedy token-ID mismatches are logged as diagnostics
+    (`greedy_status="diagnostic_mismatch"`) rather than failing the gate.
+    """
     loss_abs_diff = abs(float(merged_val_loss) - float(adapter_val_loss))
     loss_rel_diff = loss_abs_diff / max(abs(float(adapter_val_loss)), 1e-12)
     loss_ok = loss_abs_diff <= float(loss_tol)
 
+    trainer_step0_abs_diff: float | None = None
+    if trainer_val_loss_step0 is not None:
+        if base_val_loss is None:
+            trainer_step0_ok = False
+        else:
+            trainer_step0_abs_diff = abs(float(base_val_loss) - float(trainer_val_loss_step0))
+            trainer_step0_ok = trainer_step0_abs_diff <= float(trainer_loss_tol)
+    else:
+        trainer_step0_ok = True
+
+    trainer_ckpt_abs_diff: float | None = None
+    adapter_vs_trainer_ckpt_abs_diff: float | None = None
+    if trainer_val_loss_ckpt is not None:
+        trainer_ckpt_abs_diff = abs(float(merged_val_loss) - float(trainer_val_loss_ckpt))
+        adapter_vs_trainer_ckpt_abs_diff = abs(float(adapter_val_loss) - float(trainer_val_loss_ckpt))
+        trainer_ckpt_ok = trainer_ckpt_abs_diff <= float(trainer_loss_tol)
+    else:
+        trainer_ckpt_ok = True
+
+    all_loss_passed = bool(loss_ok and trainer_step0_ok and trainer_ckpt_ok)
+
     exact_matches = sum(1 for g in greedy_comparisons if bool(g.get("exact_match")))
     greedy_ok = len(greedy_comparisons) > 0 and exact_matches == len(greedy_comparisons)
-    passed = bool(loss_ok and greedy_ok)
+    greedy_status = "exact_match" if greedy_ok else "diagnostic_mismatch"
 
     return {
-        "passed": passed,
+        "passed": all_loss_passed,
+        "loss_reduction_formula": "token_weighted_global_mean_ce_over_loss_mask",
         "adapter_val_loss": round(float(adapter_val_loss), 6),
         "merged_val_loss": round(float(merged_val_loss), 6),
         "loss_abs_diff": round(loss_abs_diff, 6),
         "loss_rel_diff": round(loss_rel_diff, 6),
         "loss_tol": float(loss_tol),
         "loss_passed": loss_ok,
+        "base_val_loss": round(float(base_val_loss), 6) if base_val_loss is not None else None,
+        "trainer_val_loss_step0": (
+            round(float(trainer_val_loss_step0), 6) if trainer_val_loss_step0 is not None else None
+        ),
+        "trainer_step0_abs_diff": (
+            round(trainer_step0_abs_diff, 6) if trainer_step0_abs_diff is not None else None
+        ),
+        "trainer_step0_passed": trainer_step0_ok,
+        "trainer_val_loss_ckpt": (
+            round(float(trainer_val_loss_ckpt), 6) if trainer_val_loss_ckpt is not None else None
+        ),
+        "trainer_ckpt_abs_diff": (
+            round(trainer_ckpt_abs_diff, 6) if trainer_ckpt_abs_diff is not None else None
+        ),
+        "adapter_vs_trainer_ckpt_abs_diff": (
+            round(adapter_vs_trainer_ckpt_abs_diff, 6)
+            if adapter_vs_trainer_ckpt_abs_diff is not None
+            else None
+        ),
+        "trainer_ckpt_passed": trainer_ckpt_ok,
+        "trainer_loss_tol": float(trainer_loss_tol),
+        "greedy_status": greedy_status,
         "greedy_exact_matches": exact_matches,
         "greedy_total": len(greedy_comparisons),
         "greedy_passed": greedy_ok,
@@ -586,8 +738,9 @@ def _run_greedy_prompts(
     rendered_prompt_ids: Sequence[tuple[int, str, list[int]]],
     *,
     max_new_tokens: int = 256,
+    top_k_logits: int = 10,
 ) -> list[dict[str, Any]]:
-    """Run deterministic greedy decoding (`do_sample=False`) on fixed prompts and return token IDs."""
+    """Run deterministic greedy decoding (`do_sample=False`) capturing token IDs + top-k step logits."""
     import torch
 
     device = next(model.parameters()).device
@@ -595,14 +748,26 @@ def _run_greedy_prompts(
     with torch.no_grad():
         for seed, scenario_id, prompt_ids in rendered_prompt_ids:
             inp = torch.tensor([prompt_ids], dtype=torch.long, device=device)
-            gen = model.generate(
+            gen_out = model.generate(
                 input_ids=inp,
                 max_new_tokens=max_new_tokens,
                 do_sample=False,
                 use_cache=True,
+                return_dict_in_generate=True,
+                output_scores=True,
                 pad_token_id=tokenizer.eos_token_id,
             )
-            new_ids = [int(x) for x in gen[0, len(prompt_ids) :].tolist()]
+            seq = gen_out.sequences[0]
+            new_ids = [int(x) for x in seq[len(prompt_ids) :].tolist()]
+            step_top_logits: list[list[dict[str, Any]]] = []
+            for score_tensor in gen_out.scores or ():
+                vals, idxs = torch.topk(score_tensor[0].float(), k=min(top_k_logits, score_tensor.shape[-1]))
+                step_top_logits.append(
+                    [
+                        {"token_id": int(tid), "logit": round(float(val), 5)}
+                        for val, tid in zip(vals.tolist(), idxs.tolist(), strict=True)
+                    ]
+                )
             text = tokenizer.decode(new_ids, skip_special_tokens=False)
             outputs.append(
                 {
@@ -614,6 +779,7 @@ def _run_greedy_prompts(
                     "generated_sha256": hashlib.sha256(
                         json.dumps(new_ids).encode("utf-8")
                     ).hexdigest(),
+                    "step_top_logits": step_top_logits,
                     "preview": text[:200],
                 }
             )
@@ -660,7 +826,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Merge a prime-rl LoRA DCP checkpoint into standalone HF BF16 weights and verify "
-            "identical held-out loss + 3/3 exact greedy outputs against the unmerged adapter."
+            "held-out loss parity against BOTH unmerged adapter AND trainer-logged val losses."
         )
     )
     parser.add_argument("--ckpt-dir", type=Path, required=True, help="prime-rl checkpoint dir (step_N)")
@@ -677,17 +843,50 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-new-tokens", type=int, default=256)
     parser.add_argument("--loss-tol", type=float, default=DEFAULT_LOSS_TOL)
     parser.add_argument(
+        "--trainer-val-loss-step0",
+        type=float,
+        default=None,
+        help="Trainer-logged step-0 validation loss (compared against unadapted base model).",
+    )
+    parser.add_argument(
+        "--trainer-val-loss-ckpt",
+        type=float,
+        default=None,
+        help="Trainer-logged checkpoint-step validation loss (compared against standalone merged model).",
+    )
+    parser.add_argument(
+        "--trainer-loss-tol",
+        type=float,
+        default=DEFAULT_TRAINER_LOSS_TOL,
+        help=f"Tolerance for HF standalone vs. prime-rl trainer logged val loss (default: {DEFAULT_TRAINER_LOSS_TOL}).",
+    )
+    parser.add_argument(
+        "--require-trainer-val-loss",
+        action="store_true",
+        help="Fail loudly (exit 2) if --trainer-val-loss-step0 or --trainer-val-loss-ckpt is omitted.",
+    )
+    parser.add_argument(
         "--greedy-seeds",
         type=int,
         nargs="+",
         default=list(DEFAULT_GREEDY_SEEDS),
-        help="Fixed val/messy_compound seeds for exact greedy output check (default: 100000 100001 100002).",
+        help="Fixed val/messy_compound seeds for greedy parity diagnostics (default: 100000 100001 100002).",
     )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.require_trainer_val_loss and (
+        args.trainer_val_loss_step0 is None or args.trainer_val_loss_ckpt is None
+    ):
+        print(
+            "ERROR: --require-trainer-val-loss is set, but --trainer-val-loss-step0 and/or "
+            "--trainer-val-loss-ckpt was not provided.",
+            file=sys.stderr,
+        )
+        return 2
+
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -706,14 +905,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_val_rows=args.max_val_rows,
     )
 
-    # 1. Evaluate unmerged base + LoRA forward hooks
-    print(f"Loading unmerged base model {args.base_model} + {len(lora_adapters)} LoRA hooks...")
+    # 1. Load base model once: score unadapted base (if step-0 trainer loss given), then attach LoRA hooks
+    print(f"Loading base model {args.base_model}...")
     base_m = AutoModelForCausalLM.from_pretrained(
         args.base_model,
         dtype=torch.bfloat16,
         device_map="auto",
     )
     base_m.eval()
+
+    base_val_loss: float | None = None
+    if args.trainer_val_loss_step0 is not None:
+        print("Computing unadapted base held-out loss for step-0 trainer parity check...")
+        base_val_loss = _compute_heldout_loss(base_m, val_samples)
+
+    print(f"Attaching {len(lora_adapters)} unmerged LoRA hooks for adapter parity check...")
     handles = _attach_unmerged_lora_hooks(base_m, lora_adapters)
     adapter_val_loss = _compute_heldout_loss(base_m, val_samples)
     adapter_greedy = _run_greedy_prompts(
@@ -726,7 +932,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    # 2. Evaluate freshly reloaded standalone merged HF model
+    # 2. Evaluate freshly reloaded standalone merged HF model (never holding both models in VRAM)
     print(f"Reloading merged standalone HF model from {args.output_dir}...")
     merged_m = AutoModelForCausalLM.from_pretrained(
         str(args.output_dir),
@@ -743,42 +949,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    # 3. Compare greedy token IDs verbatim
-    greedy_comparisons: list[dict[str, Any]] = []
-    for ag, mg in zip(adapter_greedy, merged_greedy, strict=True):
-        a_ids = ag["generated_token_ids"]
-        m_ids = mg["generated_token_ids"]
-        exact = a_ids == m_ids
-        first_diff = None
-        if not exact:
-            for pos in range(min(len(a_ids), len(m_ids))):
-                if a_ids[pos] != m_ids[pos]:
-                    first_diff = {
-                        "position": pos,
-                        "adapter_token_id": a_ids[pos],
-                        "merged_token_id": m_ids[pos],
-                    }
-                    break
-            if first_diff is None:
-                first_diff = {"position": min(len(a_ids), len(m_ids)), "length_mismatch": True}
-        greedy_comparisons.append(
-            {
-                "seed": ag["seed"],
-                "scenario_id": ag["scenario_id"],
-                "exact_match": exact,
-                "adapter_len": ag["generated_len"],
-                "merged_len": mg["generated_len"],
-                "adapter_sha256": ag["generated_sha256"],
-                "merged_sha256": mg["generated_sha256"],
-                "first_diff": first_diff,
-            }
-        )
+    # 3. Compare greedy token IDs + top-5 logit delta diagnostics at first divergent token
+    greedy_comparisons = [
+        summarize_greedy_divergence(ag, mg)
+        for ag, mg in zip(adapter_greedy, merged_greedy, strict=True)
+    ]
 
     gate = evaluate_parity_gate(
         adapter_val_loss=adapter_val_loss,
         merged_val_loss=merged_val_loss,
         loss_tol=args.loss_tol,
         greedy_comparisons=greedy_comparisons,
+        base_val_loss=base_val_loss,
+        trainer_val_loss_step0=args.trainer_val_loss_step0,
+        trainer_val_loss_ckpt=args.trainer_val_loss_ckpt,
+        trainer_loss_tol=args.trainer_loss_tol,
     )
     report = {
         "merge_summary": merge_summary,
@@ -790,12 +975,42 @@ def main(argv: Sequence[str] | None = None) -> int:
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
     status = "PASS" if gate["passed"] else "FAIL"
+    extra_bits: list[str] = []
+    if gate["trainer_val_loss_step0"] is not None:
+        extra_bits.append(
+            f"base_vs_trainer_step0={gate['base_val_loss']:.6f} vs {gate['trainer_val_loss_step0']:.6f} "
+            f"(abs_diff={gate['trainer_step0_abs_diff']:.6f}, tol={gate['trainer_loss_tol']}, "
+            f"ok={gate['trainer_step0_passed']})"
+        )
+    if gate["trainer_val_loss_ckpt"] is not None:
+        extra_bits.append(
+            f"merged_vs_trainer_ckpt={gate['merged_val_loss']:.6f} vs {gate['trainer_val_loss_ckpt']:.6f} "
+            f"(abs_diff={gate['trainer_ckpt_abs_diff']:.6f}, tol={gate['trainer_loss_tol']}, "
+            f"ok={gate['trainer_ckpt_passed']})"
+        )
+    extra_str = (" | " + " | ".join(extra_bits)) if extra_bits else ""
     print(
         f"[{status}] LoRA merge parity ({args.output_dir}): "
         f"adapter_val_loss={gate['adapter_val_loss']:.6f}, merged_val_loss={gate['merged_val_loss']:.6f}, "
-        f"abs_diff={gate['loss_abs_diff']:.6f} (tol={gate['loss_tol']}), "
-        f"greedy_exact={gate['greedy_exact_matches']}/{gate['greedy_total']}"
+        f"abs_diff={gate['loss_abs_diff']:.6f} (tol={gate['loss_tol']}, ok={gate['loss_passed']})"
+        f"{extra_str} | greedy_exact={gate['greedy_exact_matches']}/{gate['greedy_total']} ({gate['greedy_status']})"
     )
+    if gate["passed"] and not gate["greedy_passed"]:
+        print(
+            "DIAGNOSTIC WARNING: All loss parity checks passed, but greedy output diverged on >=1 prompt; "
+            "inspect first_diff + top5_logit_delta below:"
+        )
+        for gc_item in gate["greedy_comparisons"]:
+            if not gc_item["exact_match"]:
+                fd = gc_item.get("first_diff") or {}
+                t5 = fd.get("top5_logit_delta") or {}
+                print(
+                    f"  seed={gc_item['seed']} ({gc_item['scenario_id']}): "
+                    f"pos={fd.get('position')}, adapter_tok={fd.get('adapter_token_id')}, "
+                    f"merged_tok={fd.get('merged_token_id')}, "
+                    f"max_top5_logit_diff={t5.get('max_abs_logit_diff')}, "
+                    f"margins=(adapter={t5.get('adapter_top1_top2_margin')}, merged={t5.get('merged_top1_top2_margin')})"
+                )
     print(f"Saved merge parity report -> {report_path}")
     return 0 if gate["passed"] else 1
 

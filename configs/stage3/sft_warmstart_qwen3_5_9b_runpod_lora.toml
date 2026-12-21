@@ -1,34 +1,36 @@
-# CosmReg-Gym Stage 3 (Phase C) — Self-Hosted RunPod LoRA SFT Config (`prime-rl`)
+# CosmReg-Gym Stage 3 (Phase C) — Self-Hosted RunPod LoRA SFT Config (`prime-rl@ae84c92`)
 #
-# Verified against PrimeIntellect-ai/prime-rl SFTConfig / TrainerModelConfig / LoRAConfig /
+# Verified against PrimeIntellect-ai/prime-rl@ae84c92 SFTConfig / TrainerModelConfig / LoRAConfig /
 # SFTValConfig / CosineSchedulerConfig / Qwen35RendererConfig.
 #
-# Run on RunPod 1x H100 80GB (dp=1, grad_accum=16; override `--deployment.num-train-gpus 2` for 2x H100):
-#   uv run sft @ /root/cosmreg-gym/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml
+# Run on RunPod 1x H100 80GB (dp=1, grad_accum=4; override `--deployment.num-train-gpus 2` for 2x H100):
+#   /root/prime-rl/.venv/bin/sft @ /root/cosmreg-gym/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml
 #
 # Design rationale:
 # - LoRA rank=32, alpha=64.0 (alpha/r = 2.0), dropout=0.0 across ALL linear projections of
-#   Qwen/Qwen3.5-9B's 3:1 hybrid architecture:
-#     * Full-attention layers (25% of layers): q_proj, k_proj, v_proj, o_proj
-#     * Gated DeltaNet linear_attn layers (75% of layers): in_proj_qkv, in_proj_z, in_proj_a,
+#   Qwen/Qwen3.5-9B's 3:1 hybrid architecture (248 decoder linear layers):
+#     * Full-attention layers (8 layers): q_proj, k_proj, v_proj, o_proj
+#     * Gated DeltaNet linear_attn layers (24 layers): in_proj_qkv, in_proj_z, in_proj_a,
 #       in_proj_b, out_proj (omitted by prime-rl's default LoRAConfig.target_modules!)
-#     * Dense SwiGLU MLP (100% of layers): gate_proj, up_proj, down_proj
-# - lr=1e-4 (10x prime-rl's full-FT Qwen3.5-9B SFT recipe lr=1e-5; matches LoRA optimal LR scaling
-#   for short 40-step SFT while cosine-decaying to 1e-5 after 4-step warmup).
-# - Sequence packing (CatDataset at seq_len=32768, dp=1 packs 1.72 traces/row, ~25,135 tokens/row):
-#   batch_size=16 packed rows/step (grad_accum=16) -> ~402,153 tokens/step (~27.5 traces/step):
-#     * step 20 = 551 samples (1.10 true epochs)
-#     * step 40 = 1,100 samples (2.20 true epochs)
-#   Saves checkpoints at steps 20 and 40 and logs held-out loss on 50 disjoint messy_compound
-#   oracle traces at steps 0, 20, and 40.
+#     * Dense SwiGLU MLP (32 layers): gate_proj, up_proj, down_proj
+# - lr=1e-4 (10x prime-rl's full-FT Qwen3.5-9B SFT recipe lr=1e-5; well-matched to ~100K tok/step
+#   LoRA rank=32 updates with 16-step / 10% linear warmup and cosine decay to 1e-5).
+# - Sequence packing (CatDataset at seq_len=32768, dp=1, seed=42 packs ~1.69 traces/row, ~24.9K tok/row):
+#   batch_size=4 packed rows/step (grad_accum=4) -> ~99,784 tokens/step (~6.74 traces/step):
+#     * step 16  (10% warmup end) =   104 samples (0.208 true epochs,  1.55M tokens)
+#     * step 80  (checkpoint 1)   =   537 samples (1.074 true epochs,  8.00M tokens)
+#     * step 160 (checkpoint 2)   = 1,079 samples (2.158 true epochs, 15.97M tokens)
+#   Saves checkpoints at steps 80 and 160 and logs token-weighted held-out loss on 50 disjoint
+#   messy_compound oracle traces at steps 0, 80, and 160.
 # - 80GB H100 VRAM guards: full activation checkpointing ([model.ac] mode="full") + explicit
 #   chunked LM head (fused_lm_head_token_chunk_size=4096 -> ~4.1 GB peak FP32 chunk logits for
 #   Qwen3.5's 248,320 vocab instead of ~32.5 GB full logits).
-# - Uses reasoning_content-formatted traces (data_rl/stage3/sft_qwen35_reasoning/) so Qwen35Renderer
-#   produces 0 empty `<think>` blocks and aligns 100% with vllm==0.35.0 multi-turn tool-call eval.
+# - Uses reasoning_content-formatted traces with explicit verbatim per-oil allergen unit conversions
+#   (data_rl/stage3/sft_qwen35_reasoning/) so Qwen35Renderer produces 0 empty `<think>` blocks and
+#   aligns 100% with vllm==0.35.0 multi-turn tool-call eval.
 
 mode = "sft"
-max_steps = 40
+max_steps = 160
 output_dir = "/workspace/runs/stage3"
 
 [run]
@@ -76,12 +78,12 @@ max_norm = 1.0
 
 [scheduler]
 type = "cosine"
-warmup_steps = 4
+warmup_steps = 16
 min_lr = 1e-5
 
 [data]
 seq_len = 32768
-batch_size = 16
+batch_size = 4
 micro_batch_size = 1
 shuffle = true
 seed = 42
@@ -92,7 +94,7 @@ dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning"
 split = "train"
 
 [val]
-interval = 20
+interval = 80
 eval_on_start = true
 
 [val.data]
@@ -107,5 +109,5 @@ dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning"
 split = "validation"
 
 [ckpt]
-interval = 20
+interval = 80
 keep_last = 3

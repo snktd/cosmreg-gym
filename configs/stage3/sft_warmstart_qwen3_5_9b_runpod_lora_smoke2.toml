@@ -1,0 +1,92 @@
+# CosmReg-Gym Stage 3 (Phase C) — 2-Step Smoke Test RunPod LoRA SFT Config (`prime-rl@ae84c92`)
+#
+# Identical model, LoRA (248 decoder linear layers), renderer, optimizer, VRAM guards, and data
+# settings as `sft_warmstart_qwen3_5_9b_runpod_lora.toml`, scaled to 2 steps for end-to-end
+# plumbing verification before committing full SFT + eval budget:
+#   1. Step-0 held-out validation loss (50 traces)
+#   2. 2 packed training steps (batch_size=4, ~175K tokens, peak VRAM measurement)
+#   3. Step-2 held-out validation loss + DCP checkpoint (`checkpoints/step_2/trainer/mapping.json`)
+#   4. Standalone HF BF16 merge + trainer-loss parity check + vLLM 0.35.0 5x4 val smoke
+
+mode = "sft"
+max_steps = 2
+output_dir = "/workspace/runs/stage3"
+
+[run]
+name = "cosmreg-v024-sft-qwen35-9b-lora-smoke2"
+
+[deployment]
+type = "single_node"
+num_train_gpus = 1
+
+[model]
+name = "Qwen/Qwen3.5-9B"
+fused_lm_head_token_chunk_size = 4096
+
+[model.ac]
+mode = "full"
+
+[model.lora]
+rank = 32
+alpha = 64.0
+dropout = 0.0
+target_modules = [
+  "q_proj",
+  "k_proj",
+  "v_proj",
+  "o_proj",
+  "gate_proj",
+  "up_proj",
+  "down_proj",
+  "in_proj_qkv",
+  "in_proj_z",
+  "in_proj_a",
+  "in_proj_b",
+  "out_proj",
+]
+
+[renderer]
+name = "qwen3.5"
+enable_thinking = true
+
+[optim]
+type = "adamw"
+lr = 1e-4
+weight_decay = 0.01
+max_norm = 1.0
+
+[scheduler]
+type = "cosine"
+warmup_steps = 1
+min_lr = 1e-5
+
+[data]
+seq_len = 32768
+batch_size = 4
+micro_batch_size = 1
+shuffle = true
+seed = 42
+
+[[data.source]]
+name = "cosmreg-sft-500"
+dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning"
+split = "train"
+
+[val]
+interval = 2
+eval_on_start = true
+
+[val.data]
+seq_len = 32768
+batch_size = 1
+micro_batch_size = 1
+shuffle = false
+
+[[val.data.source]]
+name = "cosmreg-sft-val-50"
+dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning"
+split = "validation"
+
+[ckpt]
+interval = 2
+keep_last = 2
