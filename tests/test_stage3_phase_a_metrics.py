@@ -1269,6 +1269,37 @@ def test_merge_preserves_native_base_hf_dtypes() -> None:
     assert mvl.resolve_non_lora_target_dtype("model.language_model.layers.0.linear_attn.norm.weight", {}) == "float32"
     assert mvl.resolve_non_lora_target_dtype("model.language_model.layers.0.input_layernorm.weight", {}) == "bfloat16"
 
+    # Strict key-set (base minus mtp.*) and per-key dtype equality verification
+    base_with_mtp = {
+        **base_hf_dtypes,
+        "mtp.fc.weight": "BF16",
+        "mtp.norm.weight": "BF16",
+    }
+    merged_ok = {
+        k: mvl.resolve_non_lora_target_dtype(k, base_with_mtp)
+        for k in base_with_mtp
+        if not k.startswith("mtp.")
+    }
+    mvl.verify_merged_keys_and_dtypes(base_with_mtp, merged_ok)
+
+    # Missing key must fail loudly
+    merged_missing = dict(merged_ok)
+    merged_missing.pop("model.language_model.embed_tokens.weight")
+    with pytest.raises(ValueError, match="missing=1"):
+        mvl.verify_merged_keys_and_dtypes(base_with_mtp, merged_missing)
+
+    # Extra / dangling mtp.* key must fail loudly
+    merged_extra = {**merged_ok, "mtp.fc.weight": "bfloat16"}
+    with pytest.raises(ValueError, match="extra=1"):
+        mvl.verify_merged_keys_and_dtypes(base_with_mtp, merged_extra)
+
+    # Per-key dtype mismatch (e.g., A_log narrowed to bfloat16) must fail loudly
+    merged_bad_dtype = dict(merged_ok)
+    merged_bad_dtype["model.language_model.layers.0.linear_attn.A_log"] = "bfloat16"
+    with pytest.raises(ValueError, match="dtype mismatch"):
+        mvl.verify_merged_keys_and_dtypes(base_with_mtp, merged_bad_dtype)
+
+
 
 
 

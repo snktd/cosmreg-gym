@@ -110,7 +110,7 @@ cleanup() {
   CLEANUP_RAN=1
 
   if [[ -n "${WATCHDOG_PID}" ]] && kill -0 "${WATCHDOG_PID}" 2>/dev/null; then
-    kill "${WATCHDOG_PID}" 2>/dev/null || true
+    kill -TERM "${WATCHDOG_PID}" 2>/dev/null || true
     wait "${WATCHDOG_PID}" 2>/dev/null || true
   fi
   if [[ -n "${VRAM_MON_PID}" ]] && kill -0 "${VRAM_MON_PID}" 2>/dev/null; then
@@ -139,15 +139,51 @@ cleanup() {
 trap 'echo "Received termination signal; triggering cleanup..." >&2; exit 124' TERM INT
 trap cleanup EXIT
 
-# Launch max-runtime watchdog immediately so even a hung install/compile cannot burn idle GPU hours
+# Launch max-runtime watchdog immediately so even a hung foreground trainer/eval cannot burn idle GPU hours.
+# Bash defers TERM traps until foreground commands exit, so the watchdog directly kills descendants +
+# the process group and calls runpodctl stop pod itself.
 if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
   MAIN_PID="$$"
+  MAIN_PGID="$(ps -o pgid= -p "${MAIN_PID}" 2>/dev/null | tr -d ' ' || true)"
   (
-    sleep "${MAX_RUNTIME_SECONDS}"
-    echo "ERROR: Max-runtime watchdog (${MAX_RUNTIME_SECONDS}s) exceeded! Signaling pid=${MAIN_PID} to clean up and stop pod..." >&2
+    sleep "${MAX_RUNTIME_SECONDS}" &
+    SLEEP_PID=$!
+    trap 'kill -TERM "${SLEEP_PID}" 2>/dev/null || true; exit 0' TERM INT
+    wait "${SLEEP_PID}" || exit 0
+
+    trap '' TERM INT HUP
+    WD_PID="${BASHPID}"
+    echo "ERROR: Max-runtime watchdog (${MAX_RUNTIME_SECONDS}s) exceeded! Killing process group and stopping pod..." >&2
+
+    _kill_descendants() {
+      local sig="$1"
+      local parent="$2"
+      local child
+      for child in $(ps -o pid= --ppid "${parent}" 2>/dev/null || true); do
+        [[ "${child}" == "${WD_PID}" ]] && continue
+        _kill_descendants "${sig}" "${child}"
+        kill "-${sig}" "${child}" 2>/dev/null || true
+      done
+    }
+
+    _kill_descendants TERM "${MAIN_PID}"
+    if [[ -n "${MAIN_PGID}" && "${MAIN_PGID}" =~ ^[0-9]+$ && "${MAIN_PGID}" -gt 1 ]]; then
+      kill -TERM -"${MAIN_PGID}" 2>/dev/null || true
+    fi
     kill -TERM "${MAIN_PID}" 2>/dev/null || true
-    sleep 15
+    sleep 5
+    _kill_descendants KILL "${MAIN_PID}"
+
+    if [[ "${AUTO_STOP_POD}" == "1" && -n "${RUNPOD_POD_ID:-}" ]] && command -v runpodctl >/dev/null 2>&1; then
+      echo "WATCHDOG: Calling runpodctl stop pod ${RUNPOD_POD_ID} directly..." >&2
+      runpodctl stop pod "${RUNPOD_POD_ID}" || true
+      echo "IMPORTANT: Pod ${RUNPOD_POD_ID} has been STOPPED (GPU compute billing paused), NOT terminated." >&2
+    fi
+
     kill -KILL "${MAIN_PID}" 2>/dev/null || true
+    if [[ -n "${MAIN_PGID}" && "${MAIN_PGID}" =~ ^[0-9]+$ && "${MAIN_PGID}" -gt 1 ]]; then
+      kill -KILL -"${MAIN_PGID}" 2>/dev/null || true
+    fi
   ) &
   WATCHDOG_PID=$!
 fi
@@ -613,7 +649,7 @@ print(hashlib.sha256((t.chat_template or '').encode('utf-8')).hexdigest())
       --out-dir "${OUT_DIR}"
   )
 
-  # In smoke mode, assert non-empty reasoning AND parsed tool calls across the 5x4=20 rollouts
+  # In smoke mode, assert >= 90% non-empty reasoning turns AND parsed tool calls across the 5x4=20 rollouts
   if [[ "${MODE}" == "smoke" ]]; then
     "${REPO_DIR}/.venv/bin/python" -c "
 import gzip, json, sys
@@ -627,20 +663,32 @@ sc = data['scenarios']
 turns_total = 0
 turns_with_reasoning = 0
 total_tool_calls = 0
+total_text_only_turns = 0
+total_invalid_tool_calls = 0
+submissions = 0
 for row in sc:
-    total_tool_calls += int((row.get('trajectory_metrics') or {}).get('total_tool_calls', 0))
+    tm_agg = row.get('trajectory_metrics') or {}
+    total_tool_calls += int(tm_agg.get('total_tool_calls', 0))
+    total_text_only_turns += int(tm_agg.get('text_only_turns', 0))
+    total_invalid_tool_calls += int(tm_agg.get('invalid_tool_calls', 0))
+    if bool(tm_agg.get('submitted', False)):
+        submissions += 1
     for tm in (row.get('turn_metadata') or []):
         turns_total += 1
         if str(tm.get('reasoning') or '').strip():
             turns_with_reasoning += 1
-print(f'Smoke telemetry ({p.name}): rollouts={len(sc)}, turns={turns_total}, non_empty_reasoning={turns_with_reasoning}, total_tool_calls={total_tool_calls}')
-if len(sc) != ${EVAL_COUNT} * ${EVAL_ROLLOUTS}:
-    print('ERROR: unexpected rollout count', file=sys.stderr)
+reasoning_rate = (turns_with_reasoning / turns_total) if turns_total > 0 else 0.0
+print(
+    f'Smoke telemetry ({p.name}): rollouts={len(sc)}/{${EVAL_COUNT} * ${EVAL_ROLLOUTS}}, '
+    f'submissions={submissions}/{len(sc)}, turns={turns_total}, '
+    f'non_empty_reasoning={turns_with_reasoning}/{turns_total} ({reasoning_rate * 100:.1f}%), '
+    f'total_tool_calls={total_tool_calls}, text_only_turns={total_text_only_turns}, '
+    f'invalid_tool_calls={total_invalid_tool_calls}'
+)
+if len(sc) != ${EVAL_COUNT} * ${EVAL_ROLLOUTS} or turns_total == 0 or reasoning_rate < 0.90 or total_tool_calls == 0:
+    print('ERROR: merged vLLM smoke gate failed!', file=sys.stderr)
     sys.exit(1)
-if turns_with_reasoning == 0 or total_tool_calls == 0:
-    print('ERROR: merged vLLM model emitted zero reasoning or zero parsed tool calls!', file=sys.stderr)
-    sys.exit(1)
-print('SMOKE GATE PASSED: non-empty reasoning and parsed tool calls verified on merged BF16 model!')
+print('SMOKE GATE PASSED: >=90% reasoning turns and parsed tool calls verified on merged BF16 model!')
 "
   fi
 

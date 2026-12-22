@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CosmReg-Gym Stage 3 (Phase C) — Single-Session Step-2 Parity & vLLM Smoke Verification ($2 Cap)
+# CosmReg-Gym Stage 3 (Phase C) — Single-Session Step-2 Parity & vLLM Smoke Verification ($3 Fresh / $2 Warm Cap)
 #
 # Executes the exact 4-step verification sequence on the already-saved smoke run
 # (`cosmreg-v024-sft-qwen35-9b-lora-smoke2-20261221_220841`) in one auto-stopping 1x H100 session:
@@ -47,8 +47,14 @@ CONCURRENCY="${CONCURRENCY:-12}"
 AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
 MAX_MERGE_PENALTY_RATIO="${MAX_MERGE_PENALTY_RATIO:-0.10}"
 TRAINER_BASE_LOSS="${TRAINER_BASE_LOSS:-0.5601}"
-# 40-minute hard cap (~$1.60-$1.80 max on H100, strictly under $2 cap)
-MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-2400}"
+# Default cap: 3600s (~$3) on a fresh pod; 2400s (~$2) if /root already has prime-rl and Qwen3.5-9B cached.
+if [[ -z "${MAX_RUNTIME_SECONDS:-}" ]]; then
+  if [[ -x "${PRIME_RL_DIR}/.venv/bin/sft" && -d "${HF_HOME}/hub/models--Qwen--Qwen3.5-9B" ]]; then
+    MAX_RUNTIME_SECONDS=2400
+  else
+    MAX_RUNTIME_SECONDS=3600
+  fi
+fi
 
 export PATH="$HOME/.local/bin:/usr/local/cuda/bin:$PATH"
 export UV_CACHE_DIR="/root/.cache/uv"
@@ -67,7 +73,7 @@ cleanup() {
   CLEANUP_RAN=1
 
   if [[ -n "${WATCHDOG_PID}" ]] && kill -0 "${WATCHDOG_PID}" 2>/dev/null; then
-    kill "${WATCHDOG_PID}" 2>/dev/null || true
+    kill -TERM "${WATCHDOG_PID}" 2>/dev/null || true
     wait "${WATCHDOG_PID}" 2>/dev/null || true
   fi
   if [[ -n "${VLLM_PID}" ]] && kill -0 "${VLLM_PID}" 2>/dev/null; then
@@ -89,15 +95,59 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo "Received termination signal; running cleanup..." >&2; exit 143' TERM INT
 
-MAIN_PID=$$
-(
-  sleep "${MAX_RUNTIME_SECONDS}"
-  echo "WATCHDOG: Session exceeded ${MAX_RUNTIME_SECONDS}s ($2 cap); stopping pod cleanly..." >&2
-  kill -TERM "${MAIN_PID}" 2>/dev/null || true
-) &
-WATCHDOG_PID=$!
+if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
+  MAIN_PID=$$
+  MAIN_PGID="$(ps -o pgid= -p "${MAIN_PID}" 2>/dev/null | tr -d ' ' || true)"
+  (
+    sleep "${MAX_RUNTIME_SECONDS}" &
+    SLEEP_PID=$!
+    trap 'kill -TERM "${SLEEP_PID}" 2>/dev/null || true; exit 0' TERM INT
+    wait "${SLEEP_PID}" || exit 0
 
-echo "=== CosmReg-Gym Step-2 Parity & vLLM Smoke Verification ($2 Cap) ==="
+    # Watchdog fired! Ignore TERM/INT/HUP so killing the process group does NOT kill us.
+    # Bash defers TERM traps until foreground commands exit, so the watchdog must directly
+    # terminate descendants + the process group and call runpodctl stop pod itself.
+    trap '' TERM INT HUP
+    WD_PID="${BASHPID}"
+    echo "WATCHDOG: Session exceeded ${MAX_RUNTIME_SECONDS}s cap; killing process group and stopping pod..." >&2
+
+    _kill_descendants() {
+      local sig="$1"
+      local parent="$2"
+      local child
+      for child in $(ps -o pid= --ppid "${parent}" 2>/dev/null || true); do
+        [[ "${child}" == "${WD_PID}" ]] && continue
+        _kill_descendants "${sig}" "${child}"
+        kill "-${sig}" "${child}" 2>/dev/null || true
+      done
+    }
+
+    _kill_descendants TERM "${MAIN_PID}"
+    if [[ -n "${MAIN_PGID}" && "${MAIN_PGID}" =~ ^[0-9]+$ && "${MAIN_PGID}" -gt 1 ]]; then
+      kill -TERM -"${MAIN_PGID}" 2>/dev/null || true
+    fi
+    kill -TERM "${MAIN_PID}" 2>/dev/null || true
+    sleep 5
+    _kill_descendants KILL "${MAIN_PID}"
+
+    echo "=== Watchdog /workspace disk usage ===" >&2
+    df -h /workspace >&2 || true
+
+    if [[ "${AUTO_STOP_POD}" == "1" && -n "${RUNPOD_POD_ID:-}" ]] && command -v runpodctl >/dev/null 2>&1; then
+      echo "WATCHDOG: Calling runpodctl stop pod ${RUNPOD_POD_ID} directly..." >&2
+      runpodctl stop pod "${RUNPOD_POD_ID}" || true
+      echo "IMPORTANT: Pod ${RUNPOD_POD_ID} has been STOPPED (GPU compute billing paused), NOT terminated." >&2
+    fi
+
+    kill -KILL "${MAIN_PID}" 2>/dev/null || true
+    if [[ -n "${MAIN_PGID}" && "${MAIN_PGID}" =~ ^[0-9]+$ && "${MAIN_PGID}" -gt 1 ]]; then
+      kill -KILL -"${MAIN_PGID}" 2>/dev/null || true
+    fi
+  ) &
+  WATCHDOG_PID=$!
+fi
+
+echo "=== CosmReg-Gym Step-2 Parity & vLLM Smoke Verification ==="
 echo "RUN_DIR=${RUN_DIR}"
 echo "MERGED_DIR=${MERGED_DIR} | OUT_DIR=${OUT_DIR}"
 echo "PRIME_RL=${PRIME_RL_COMMIT} (expected transformers==${EXPECTED_TRANSFORMERS_VERSION}) | vLLM=${VLLM_VERSION}"
@@ -576,15 +626,33 @@ sc = data['scenarios']
 turns_total = 0
 turns_with_reasoning = 0
 total_tool_calls = 0
+total_text_only_turns = 0
+total_invalid_tool_calls = 0
+submissions = 0
 for row in sc:
-    total_tool_calls += int((row.get('trajectory_metrics') or {}).get('total_tool_calls', 0))
+    tm_agg = row.get('trajectory_metrics') or {}
+    total_tool_calls += int(tm_agg.get('total_tool_calls', 0))
+    total_text_only_turns += int(tm_agg.get('text_only_turns', 0))
+    total_invalid_tool_calls += int(tm_agg.get('invalid_tool_calls', 0))
+    if bool(tm_agg.get('submitted', False)):
+        submissions += 1
     for tm in (row.get('turn_metadata') or []):
         turns_total += 1
         if str(tm.get('reasoning') or '').strip():
             turns_with_reasoning += 1
-print(f'vLLM 5x4 smoke telemetry ({p.name}): rollouts={len(sc)}, turns={turns_total}, non_empty_reasoning={turns_with_reasoning}, total_tool_calls={total_tool_calls}')
-if len(sc) != 20 or turns_with_reasoning == 0 or total_tool_calls == 0:
-    print('ERROR: vLLM smoke telemetry check failed!', file=sys.stderr)
+reasoning_rate = (turns_with_reasoning / turns_total) if turns_total > 0 else 0.0
+print(
+    f'vLLM 5x4 smoke telemetry ({p.name}): '
+    f'rollouts={len(sc)}/20, submissions={submissions}/{len(sc)}, '
+    f'turns={turns_total}, non_empty_reasoning={turns_with_reasoning}/{turns_total} ({reasoning_rate * 100:.1f}%), '
+    f'total_tool_calls={total_tool_calls}, text_only_turns={total_text_only_turns}, '
+    f'invalid_tool_calls={total_invalid_tool_calls}'
+)
+if len(sc) != 20 or turns_total == 0 or reasoning_rate < 0.90 or total_tool_calls == 0:
+    print(
+        f'ERROR: vLLM smoke gate failed (rollouts={len(sc)}/20, reasoning_rate={reasoning_rate * 100:.1f}% < 90% or tool_calls={total_tool_calls})!',
+        file=sys.stderr,
+    )
     sys.exit(1)
 print('=== STEP-2 PARITY + vLLM 5x4 SMOKE COMPLETE & PASSED ===')
 "

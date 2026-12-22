@@ -87,6 +87,34 @@ def resolve_non_lora_target_dtype(
     return normalize_safetensors_dtype(default_dtype)
 
 
+def verify_merged_keys_and_dtypes(
+    base_hf_dtypes: dict[str, str],
+    merged_dtypes: dict[str, str],
+) -> None:
+    """Assert merged key set == (base key set minus mtp.*) AND per-key dtype equality."""
+    expected_keys = {k for k in base_hf_dtypes if not k.startswith("mtp.")}
+    actual_keys = set(merged_dtypes.keys())
+    missing = sorted(expected_keys - actual_keys)
+    extra = sorted(actual_keys - expected_keys)
+    if missing or extra:
+        raise ValueError(
+            f"Merged safetensors key set mismatch vs base (minus mtp.*): "
+            f"missing={len(missing)} ({missing[:5]}), extra={len(extra)} ({extra[:5]})."
+        )
+
+    mismatches: list[str] = []
+    for key in sorted(expected_keys):
+        exp_dt = normalize_safetensors_dtype(base_hf_dtypes[key])
+        act_dt = normalize_safetensors_dtype(merged_dtypes[key])
+        if act_dt != exp_dt:
+            mismatches.append(f"{key}: expected {exp_dt}, got {act_dt}")
+    if mismatches:
+        raise ValueError(
+            f"Merged safetensors per-key dtype mismatch on {len(mismatches)} tensor(s): "
+            f"{mismatches[:10]}"
+        )
+
+
 # ---------------------------------------------------------------------------
 # Pure-Python / Torch-free helpers (unit-tested locally on CPU)
 # ---------------------------------------------------------------------------
@@ -589,39 +617,53 @@ def merge_prime_rl_lora_checkpoint(
 
     # Inspect native base HF safetensors dtypes (header-only, zero tensor allocation) so EVERY non-LoRA
     # tensor preserves its exact native dtype (e.g. all 48 FP32 tensors on Qwen/Qwen3.5-9B:
-    # 24 linear_attn.A_log + 24 linear_attn.norm.weight).
+    # 24 linear_attn.A_log + 24 linear_attn.norm.weight). FATAL when base_model is provided.
     base_wmap: dict[str, str] = {}
     base_hf_dtypes: dict[str, str] = {}
     if base_model:
-        try:
-            from safetensors import safe_open
-            from transformers.utils import SAFE_WEIGHTS_INDEX_NAME, SAFE_WEIGHTS_NAME, cached_file
+        from safetensors import safe_open
+        from transformers.utils import cached_file
 
-            try:
-                idx_file = cached_file(base_model, SAFE_WEIGHTS_INDEX_NAME)
-                base_wmap = json.loads(Path(idx_file).read_text(encoding="utf-8")).get("weight_map", {})
-                by_shard: dict[str, list[str]] = {}
-                for k, rel in base_wmap.items():
-                    by_shard.setdefault(rel, []).append(k)
-                for shard_rel, keys in sorted(by_shard.items()):
-                    shard_path = cached_file(base_model, shard_rel)
-                    with safe_open(shard_path, framework="pt", device="cpu") as sf:
-                        for k in keys:
-                            base_hf_dtypes[k] = normalize_safetensors_dtype(sf.get_slice(k).get_dtype())
-            except OSError:
-                single_path = cached_file(base_model, SAFE_WEIGHTS_NAME)
-                with safe_open(single_path, framework="pt", device="cpu") as sf:
-                    for k in list(sf.keys()):
-                        base_wmap[k] = SAFE_WEIGHTS_NAME
-                        base_hf_dtypes[k] = normalize_safetensors_dtype(sf.get_slice(k).get_dtype())
+        safe_index_name = "model.safetensors.index.json"
+        safe_single_name = "model.safetensors"
+
+        idx_file: str | None = None
+        try:
+            idx_file = cached_file(base_model, safe_index_name)
         except OSError:
-            pass
+            idx_file = None
+
+        if idx_file is not None:
+            base_wmap = json.loads(Path(idx_file).read_text(encoding="utf-8")).get("weight_map", {})
+            if not base_wmap:
+                raise RuntimeError(f"Empty weight_map in {idx_file} for base model {base_model!r}.")
+            by_shard: dict[str, list[str]] = {}
+            for k, rel in base_wmap.items():
+                by_shard.setdefault(rel, []).append(k)
+            for shard_rel, keys in sorted(by_shard.items()):
+                shard_path = cached_file(base_model, shard_rel)
+                with safe_open(shard_path, framework="pt", device="cpu") as sf:
+                    for k in keys:
+                        base_hf_dtypes[k] = normalize_safetensors_dtype(sf.get_slice(k).get_dtype())
+        else:
+            # Single-shard model fallback (fatal if missing too!)
+            single_path = cached_file(base_model, safe_single_name)
+            with safe_open(single_path, framework="pt", device="cpu") as sf:
+                for k in list(sf.keys()):
+                    base_wmap[k] = safe_single_name
+                    base_hf_dtypes[k] = normalize_safetensors_dtype(sf.get_slice(k).get_dtype())
+
+        if not base_hf_dtypes:
+            raise RuntimeError(
+                f"Failed to read any safetensors header dtypes for --base-model {base_model!r}."
+            )
 
     # Stream merged HF tensors into bounded safetensors shards
     shards_buffer: list[dict[str, torch.Tensor]] = []
     current_shard: dict[str, torch.Tensor] = {}
     current_bytes = 0
     total_size = 0
+    saved_dtypes: dict[str, str] = {}
     preserved_fp32_keys: list[str] = []
     rounding_dw_rmses: list[float] = []
     rounding_changed_fracs: list[float] = []
@@ -636,20 +678,22 @@ def merge_prime_rl_lora_checkpoint(
             scale = float(part["scale"])
             lora_adapters[hf_key] = (la.detach().cpu(), lb.detach().cpu(), scale)
             merged_raw = merge_lora_weight_arrays(w_base, la, lb, scale)
-            merged_bf16 = merged_raw.to(torch.bfloat16).contiguous()
+            target_dtype_name = resolve_non_lora_target_dtype(hf_key, base_hf_dtypes, default_dtype="bfloat16")
+            target_dtype = getattr(torch, target_dtype_name, torch.bfloat16)
+            merged_cast = merged_raw.to(target_dtype).contiguous()
             if len(rounding_dw_rmses) < 32:
                 dw = (lb.float() @ la.float()).mul_(scale)
-                w_bf16 = w_base.to(torch.bfloat16)
-                actual_diff = merged_bf16.float() - w_bf16.float()
+                w_cast = w_base.to(target_dtype)
+                actual_diff = merged_cast.float() - w_cast.float()
                 rounding_dw_rmses.append(float(dw.pow(2).mean().sqrt().item()))
-                rounding_changed_fracs.append(float((merged_bf16 != w_bf16).float().mean().item()))
+                rounding_changed_fracs.append(float((merged_cast != w_cast).float().mean().item()))
                 dw_norm = float(dw.norm().item())
                 act_norm = float(actual_diff.norm().item())
                 if dw_norm > 0.0:
                     rounding_norm_ratios.append(act_norm / dw_norm)
                     if act_norm > 0.0:
                         rounding_cosines.append(float((actual_diff * dw).sum().item() / (act_norm * dw_norm)))
-            return merged_bf16
+            return merged_cast
         t = _extract_view(loaded[prefix + part["from"]], part.get("index", []))
         if not t.is_floating_point():
             return t.contiguous()
@@ -667,6 +711,7 @@ def merge_prime_rl_lora_checkpoint(
         else:
             tensor = _resolve_part(spec, hf_name)
 
+        saved_dtypes[hf_name] = normalize_safetensors_dtype(str(tensor.dtype))
         nbytes = tensor.numel() * tensor.element_size()
         if current_shard and current_bytes + nbytes > max_shard_bytes:
             shards_buffer.append(current_shard)
@@ -678,34 +723,37 @@ def merge_prime_rl_lora_checkpoint(
 
     # Copy any untrained base-model tensors omitted by text-only prime-rl (e.g., Qwen3.5 vision_tower)
     # in their EXACT native base HF dtype so vLLM/HF load the merged dir as a drop-in replacement.
+    # Fatal if base_model was specified and any untrained shard cannot be read.
     copied_untrained_keys = 0
     if base_model and base_wmap:
-        try:
-            from safetensors import safe_open
-            from transformers.utils import cached_file
+        from safetensors import safe_open
+        from transformers.utils import cached_file
 
-            missing_by_shard = select_untrained_base_keys(base_wmap, set(tensors_spec.keys()))
-            for shard_rel, keys in missing_by_shard.items():
-                shard_path = cached_file(base_model, shard_rel)
-                with safe_open(shard_path, framework="pt", device="cpu") as sf:
-                    for k in keys:
-                        t = sf.get_tensor(k).contiguous()
-                        if t.dtype == torch.float32:
-                            preserved_fp32_keys.append(k)
-                        nbytes = t.numel() * t.element_size()
-                        if current_shard and current_bytes + nbytes > max_shard_bytes:
-                            shards_buffer.append(current_shard)
-                            current_shard = {}
-                            current_bytes = 0
-                        current_shard[k] = t
-                        current_bytes += nbytes
-                        total_size += nbytes
-                        copied_untrained_keys += 1
-        except OSError:
-            pass
+        missing_by_shard = select_untrained_base_keys(base_wmap, set(tensors_spec.keys()))
+        for shard_rel, keys in missing_by_shard.items():
+            shard_path = cached_file(base_model, shard_rel)
+            with safe_open(shard_path, framework="pt", device="cpu") as sf:
+                for k in keys:
+                    t = sf.get_tensor(k).contiguous()
+                    if t.dtype == torch.float32:
+                        preserved_fp32_keys.append(k)
+                    saved_dtypes[k] = normalize_safetensors_dtype(str(t.dtype))
+                    nbytes = t.numel() * t.element_size()
+                    if current_shard and current_bytes + nbytes > max_shard_bytes:
+                        shards_buffer.append(current_shard)
+                        current_shard = {}
+                        current_bytes = 0
+                    current_shard[k] = t
+                    current_bytes += nbytes
+                    total_size += nbytes
+                    copied_untrained_keys += 1
 
     if current_shard:
         shards_buffer.append(current_shard)
+
+    # Strict pre-write assertion: merged key set == (base key set minus mtp.*) AND per-key dtype equality
+    if base_model:
+        verify_merged_keys_and_dtypes(base_hf_dtypes, saved_dtypes)
 
     num_shards = len(shards_buffer)
     shard_to_keys: list[tuple[str, list[str]]] = []
@@ -751,6 +799,7 @@ def merge_prime_rl_lora_checkpoint(
         "lora_adapted_tensors": len(lora_adapters),
         "copied_untrained_base_tensors": copied_untrained_keys,
         "base_hf_dtypes_inspected": len(base_hf_dtypes),
+        "dtype_and_keyset_verified": bool(base_model),
         "preserved_fp32_tensors": len(preserved_fp32_keys),
         "preserved_fp32_keys_sample": sorted(preserved_fp32_keys)[:10],
         "bf16_merge_rounding": bf16_rounding_summary,
@@ -759,7 +808,8 @@ def merge_prime_rl_lora_checkpoint(
     }
     print(
         f"Saved {len(weight_map)} HF tensors across {num_shards} shard(s) "
-        f"(preserved {len(preserved_fp32_keys)} native FP32 non-LoRA tensors)."
+        f"(preserved {len(preserved_fp32_keys)} native FP32 non-LoRA tensors; "
+        f"dtype_and_keyset_verified={bool(base_model)})."
     )
     return lora_adapters, summary
 
