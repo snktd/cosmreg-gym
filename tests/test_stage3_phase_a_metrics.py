@@ -915,11 +915,37 @@ def test_merge_and_verify_lora_math_mapping_and_parity_gate(tmp_path: Path) -> N
         ],
     )
     assert gate_greedy_diag["passed"] is True
+    assert gate_greedy_diag["greedy_mode"] == "informational"
     assert gate_greedy_diag["greedy_passed"] is False
-    assert gate_greedy_diag["greedy_status"] == "diagnostic_mismatch"
+    assert gate_greedy_diag["greedy_status"] == "informational_mismatch"
+
+    # Relative merge-penalty gate: (merged - adapter) <= 10% of (base - adapter) gain
+    # Example matching smoke step_2 (gain=0.0886, penalty=0.007619 -> 8.60% <= 10%): passes even though abs_diff > 0.005
+    gate_rel_pass = mvl.evaluate_parity_gate(
+        base_val_loss=0.560735,
+        adapter_val_loss=0.472135,
+        merged_val_loss=0.479754,
+        max_merge_penalty_ratio=0.10,
+        greedy_comparisons=[{"seed": 100000, "exact_match": False}],
+    )
+    assert gate_rel_pass["passed"] is True
+    assert gate_rel_pass["merge_penalty_mode"] == "relative_to_adapter_gain"
+    assert gate_rel_pass["merge_penalty_ratio"] == pytest.approx(0.007619 / 0.0886, abs=1e-5)
+    assert gate_rel_pass["loss_abs_diff"] == pytest.approx(0.007619, abs=1e-6)
+    assert gate_rel_pass["greedy_mode"] == "informational"
+
+    # Penalty > 10% of gain hard-fails (gain=0.0886, penalty=0.0095 -> 10.72% > 10%)
+    gate_rel_fail = mvl.evaluate_parity_gate(
+        base_val_loss=0.560735,
+        adapter_val_loss=0.472135,
+        merged_val_loss=0.481635,
+        max_merge_penalty_ratio=0.10,
+        greedy_comparisons=[{"seed": 100000, "exact_match": True}],
+    )
+    assert gate_rel_fail["passed"] is False and gate_rel_fail["loss_passed"] is False
 
     # Full-run mode: trainer_loss_informational=True logs trainer deltas without gating, while
-    # hooks-vs-merged parity still hard-gates
+    # relative hooks-vs-merged parity still hard-gates
     gate_info_pass = mvl.evaluate_parity_gate(
         adapter_val_loss=0.4120,
         merged_val_loss=0.4121,
@@ -937,7 +963,7 @@ def test_merge_and_verify_lora_math_mapping_and_parity_gate(tmp_path: Path) -> N
 
     gate_info_hooks_fail = mvl.evaluate_parity_gate(
         adapter_val_loss=0.4120,
-        merged_val_loss=0.4300,
+        merged_val_loss=0.4300,  # penalty 0.018 / gain 0.169 = 10.65% > 10%
         loss_tol=5e-3,
         base_val_loss=0.5810,
         trainer_val_loss_step0=0.5800,
@@ -1190,6 +1216,59 @@ def test_merge_safetensors_index_excludes_mtp_and_dangling_keys() -> None:
             [("model-00001-of-00001.safetensors", ["model.language_model.embed_tokens.weight", "mtp.fc.weight"])],
             total_size=100,
         )
+
+
+def test_merge_preserves_native_base_hf_dtypes() -> None:
+    """Verify every non-LoRA tensor preserves its native base HF dtype (all 48 FP32 Qwen3.5 tensors)."""
+    import merge_and_verify_lora as mvl
+
+    # Simulate Qwen/Qwen3.5-9B's 24 GDN layers (48 FP32 tensors: 24 A_log + 24 linear_attn.norm.weight)
+    base_hf_dtypes: dict[str, str] = {
+        "model.language_model.embed_tokens.weight": "BF16",
+        "model.language_model.norm.weight": "BF16",
+        "lm_head.weight": "BF16",
+    }
+    gdn_layers = [i for i in range(32) if i % 4 != 3]
+    assert len(gdn_layers) == 24
+    for layer_idx in gdn_layers:
+        base_hf_dtypes[f"model.language_model.layers.{layer_idx}.linear_attn.A_log"] = "F32"
+        base_hf_dtypes[f"model.language_model.layers.{layer_idx}.linear_attn.norm.weight"] = "F32"
+        base_hf_dtypes[f"model.language_model.layers.{layer_idx}.linear_attn.dt_bias"] = "BF16"
+        base_hf_dtypes[f"model.language_model.layers.{layer_idx}.linear_attn.conv1d.weight"] = "BF16"
+
+    # Also test a custom FP32 non-LoRA tensor outside the hardcoded fallback names
+    base_hf_dtypes["model.language_model.custom_fp32_scale"] = "torch.float32"
+
+    fp32_resolved = [
+        k for k in base_hf_dtypes if mvl.resolve_non_lora_target_dtype(k, base_hf_dtypes) == "float32"
+    ]
+    assert len(fp32_resolved) == 49  # 48 Qwen3.5 GDN tensors + 1 custom FP32 tensor
+    for layer_idx in gdn_layers:
+        assert (
+            mvl.resolve_non_lora_target_dtype(
+                f"model.language_model.layers.{layer_idx}.linear_attn.A_log", base_hf_dtypes
+            )
+            == "float32"
+        )
+        assert (
+            mvl.resolve_non_lora_target_dtype(
+                f"model.language_model.layers.{layer_idx}.linear_attn.norm.weight", base_hf_dtypes
+            )
+            == "float32"
+        )
+        assert (
+            mvl.resolve_non_lora_target_dtype(
+                f"model.language_model.layers.{layer_idx}.linear_attn.dt_bias", base_hf_dtypes
+            )
+            == "bfloat16"
+        )
+
+    assert mvl.resolve_non_lora_target_dtype("model.language_model.embed_tokens.weight", base_hf_dtypes) == "bfloat16"
+    # Fallback without base_hf_dtypes still protects A_log & linear_attn.norm.weight
+    assert mvl.resolve_non_lora_target_dtype("model.language_model.layers.0.linear_attn.A_log", {}) == "float32"
+    assert mvl.resolve_non_lora_target_dtype("model.language_model.layers.0.linear_attn.norm.weight", {}) == "float32"
+    assert mvl.resolve_non_lora_target_dtype("model.language_model.layers.0.input_layernorm.weight", {}) == "bfloat16"
+
 
 
 

@@ -573,8 +573,10 @@ for STEP in "${STEPS_TO_VERIFY[@]}"; do
     --base-model Qwen/Qwen3.5-9B \
     --val-jsonl "${REPO_DIR}/data_rl/stage3/sft_qwen35_reasoning/validation.jsonl" \
     --output-dir "${MERGED_DIR}" \
+    --max-merge-penalty-ratio "${MAX_MERGE_PENALTY_RATIO:-0.10}" \
     --loss-tol "${LOSS_TOL}" \
     --trainer-loss-tol "${TRAINER_LOSS_TOL}" \
+    --expected-transformers-version "5.22.2" \
     "${TRAINER_LOSS_ARGS[@]}"
 
   echo "[7/7] Serving ${MERGED_DIR} via vLLM==${VLLM_VERSION} and evaluating val (${EVAL_COUNT} x ${EVAL_ROLLOUTS})..."
@@ -649,3 +651,5 @@ echo "=== Phase C (${MODE}) COMPLETE ==="
 echo "SFT log: ${SFT_LOG}"
 echo "Merged dirs under: ${MERGED_ROOT}"
 echo "Eval results under: ${RESULTS_ROOT}"
+echo "Workspace disk usage:"
+df -h /workspace || true

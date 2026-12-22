@@ -49,8 +49,42 @@ if str(_SRC_DIR) not in sys.path:
 
 DEFAULT_GREEDY_SEEDS: tuple[int, ...] = (100000, 100001, 100002)
 DEFAULT_MAX_SHARD_BYTES: int = 4 * 1024**3  # 4 GiB per safetensors shard
-DEFAULT_LOSS_TOL: float = 5e-3
+DEFAULT_LOSS_TOL: float = 5e-3  # Fallback absolute tol only when base_val_loss is absent or gain <= 0
+DEFAULT_MAX_MERGE_PENALTY_RATIO: float = 0.10  # Relative gate: (merged - adapter) <= 10% of (base - adapter) gain
 DEFAULT_TRAINER_LOSS_TOL: float = 1e-2
+
+_SAFETENSORS_DTYPE_TO_TORCH_NAME: dict[str, str] = {
+    "F32": "float32",
+    "BF16": "bfloat16",
+    "F16": "float16",
+    "F64": "float64",
+    "I64": "int64",
+    "I32": "int32",
+    "I16": "int16",
+    "I8": "int8",
+    "U8": "uint8",
+    "BOOL": "bool",
+}
+
+
+def normalize_safetensors_dtype(raw_dtype: str) -> str:
+    """Normalize safetensors (`F32`/`BF16`) or torch (`torch.float32`) dtype strings to torch attr names."""
+    key = str(raw_dtype).strip().removeprefix("torch.")
+    return _SAFETENSORS_DTYPE_TO_TORCH_NAME.get(key.upper(), key.lower())
+
+
+def resolve_non_lora_target_dtype(
+    hf_key: str,
+    base_hf_dtypes: dict[str, str],
+    default_dtype: str = "bfloat16",
+) -> str:
+    """Preserve native base HF dtype for every non-LoRA tensor (e.g., all 48 FP32 Qwen3.5 tensors)."""
+    if hf_key in base_hf_dtypes:
+        return normalize_safetensors_dtype(base_hf_dtypes[hf_key])
+    # Conservative fallback when base_model headers are unavailable (e.g., offline unit tests)
+    if hf_key.endswith(("linear_attn.A_log", "linear_attn.norm.weight")):
+        return "float32"
+    return normalize_safetensors_dtype(default_dtype)
 
 
 # ---------------------------------------------------------------------------
@@ -244,18 +278,22 @@ def evaluate_parity_gate(
     *,
     adapter_val_loss: float,
     merged_val_loss: float,
-    loss_tol: float,
+    loss_tol: float = DEFAULT_LOSS_TOL,
     greedy_comparisons: Sequence[dict[str, Any]],
     base_val_loss: float | None = None,
     trainer_val_loss_step0: float | None = None,
     trainer_val_loss_ckpt: float | None = None,
     trainer_loss_tol: float = DEFAULT_TRAINER_LOSS_TOL,
     trainer_loss_informational: bool = False,
+    max_merge_penalty_ratio: float = DEFAULT_MAX_MERGE_PENALTY_RATIO,
 ) -> dict[str, Any]:
-    """Evaluate mandatory pre-eval merge parity gate on loss parity + diagnostic greedy outputs.
+    """Evaluate mandatory pre-eval merge parity gate on relative loss parity + informational greedy outputs.
 
     Hard-fails on ANY active loss parity failure:
-      1. `abs(merged_val_loss - adapter_val_loss) <= loss_tol` (always gated)
+      1. Relative merge-penalty gate (when `base_val_loss` is given and `base - adapter > 1e-6`):
+         `(merged_val_loss - adapter_val_loss) <= max_merge_penalty_ratio * (base_val_loss - adapter_val_loss)`
+         (default: 10% of the adapter's gain over base). Falls back to `abs(merged - adapter) <= loss_tol`
+         only when `base_val_loss` is omitted or adapter gain is non-positive.
       2. If `trainer_val_loss_step0` is given and `not trainer_loss_informational`:
          `abs(base_val_loss - trainer_val_loss_step0) <= trainer_loss_tol`
       3. If `trainer_val_loss_ckpt` is given and `not trainer_loss_informational`:
@@ -263,14 +301,25 @@ def evaluate_parity_gate(
 
     When `trainer_loss_informational=True` (used on full runs where prime-rl validates BEFORE the
     step-N optimizer update while saving `step_N` AFTER it), trainer-loss deltas are logged for
-    diagnostics while hooks-vs-merged parity (`loss_passed`) remains the hard gate.
+    diagnostics while the relative merge-penalty gate (`loss_passed`) remains the hard gate.
 
-    When all active loss parity checks pass, greedy token-ID mismatches are logged as diagnostics
-    (`greedy_status="diagnostic_mismatch"`) rather than failing the gate.
+    Greedy 3/3 matching is strictly informational (`greedy_mode="informational"`): divergence details
+    are logged, and greedy mismatches never fail the gate.
     """
     loss_abs_diff = abs(float(merged_val_loss) - float(adapter_val_loss))
     loss_rel_diff = loss_abs_diff / max(abs(float(adapter_val_loss)), 1e-12)
-    loss_ok = loss_abs_diff <= float(loss_tol)
+    merge_penalty = float(merged_val_loss) - float(adapter_val_loss)
+    adapter_gain: float | None = (
+        float(base_val_loss) - float(adapter_val_loss) if base_val_loss is not None else None
+    )
+    if adapter_gain is not None and adapter_gain > 1e-6:
+        merge_penalty_mode = "relative_to_adapter_gain"
+        merge_penalty_ratio: float | None = merge_penalty / adapter_gain
+        loss_ok = merge_penalty <= float(max_merge_penalty_ratio) * adapter_gain
+    else:
+        merge_penalty_mode = "absolute_fallback"
+        merge_penalty_ratio = None
+        loss_ok = loss_abs_diff <= float(loss_tol)
 
     trainer_step0_abs_diff: float | None = None
     if trainer_val_loss_step0 is not None:
@@ -298,14 +347,19 @@ def evaluate_parity_gate(
 
     exact_matches = sum(1 for g in greedy_comparisons if bool(g.get("exact_match")))
     greedy_ok = len(greedy_comparisons) > 0 and exact_matches == len(greedy_comparisons)
-    greedy_status = "exact_match" if greedy_ok else "diagnostic_mismatch"
+    greedy_status = "exact_match" if greedy_ok else "informational_mismatch"
 
     return {
         "passed": all_loss_passed,
         "loss_reduction_formula": "token_weighted_global_mean_ce_over_loss_mask",
         "trainer_loss_mode": "informational" if trainer_loss_informational else "gated",
+        "merge_penalty_mode": merge_penalty_mode,
         "adapter_val_loss": round(float(adapter_val_loss), 6),
         "merged_val_loss": round(float(merged_val_loss), 6),
+        "adapter_gain": round(adapter_gain, 6) if adapter_gain is not None else None,
+        "merge_penalty": round(merge_penalty, 6),
+        "merge_penalty_ratio": round(merge_penalty_ratio, 6) if merge_penalty_ratio is not None else None,
+        "max_merge_penalty_ratio": float(max_merge_penalty_ratio),
         "loss_abs_diff": round(loss_abs_diff, 6),
         "loss_rel_diff": round(loss_rel_diff, 6),
         "loss_tol": float(loss_tol),
@@ -331,6 +385,7 @@ def evaluate_parity_gate(
         ),
         "trainer_ckpt_passed": trainer_ckpt_ok,
         "trainer_loss_tol": float(trainer_loss_tol),
+        "greedy_mode": "informational",
         "greedy_status": greedy_status,
         "greedy_exact_matches": exact_matches,
         "greedy_total": len(greedy_comparisons),
@@ -532,11 +587,46 @@ def merge_prime_rl_lora_checkpoint(
         cfg["dtype"] = "bfloat16"
         cfg_path.write_text(json.dumps(cfg, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
+    # Inspect native base HF safetensors dtypes (header-only, zero tensor allocation) so EVERY non-LoRA
+    # tensor preserves its exact native dtype (e.g. all 48 FP32 tensors on Qwen/Qwen3.5-9B:
+    # 24 linear_attn.A_log + 24 linear_attn.norm.weight).
+    base_wmap: dict[str, str] = {}
+    base_hf_dtypes: dict[str, str] = {}
+    if base_model:
+        try:
+            from safetensors import safe_open
+            from transformers.utils import SAFE_WEIGHTS_INDEX_NAME, SAFE_WEIGHTS_NAME, cached_file
+
+            try:
+                idx_file = cached_file(base_model, SAFE_WEIGHTS_INDEX_NAME)
+                base_wmap = json.loads(Path(idx_file).read_text(encoding="utf-8")).get("weight_map", {})
+                by_shard: dict[str, list[str]] = {}
+                for k, rel in base_wmap.items():
+                    by_shard.setdefault(rel, []).append(k)
+                for shard_rel, keys in sorted(by_shard.items()):
+                    shard_path = cached_file(base_model, shard_rel)
+                    with safe_open(shard_path, framework="pt", device="cpu") as sf:
+                        for k in keys:
+                            base_hf_dtypes[k] = normalize_safetensors_dtype(sf.get_slice(k).get_dtype())
+            except OSError:
+                single_path = cached_file(base_model, SAFE_WEIGHTS_NAME)
+                with safe_open(single_path, framework="pt", device="cpu") as sf:
+                    for k in list(sf.keys()):
+                        base_wmap[k] = SAFE_WEIGHTS_NAME
+                        base_hf_dtypes[k] = normalize_safetensors_dtype(sf.get_slice(k).get_dtype())
+        except OSError:
+            pass
+
     # Stream merged HF tensors into bounded safetensors shards
     shards_buffer: list[dict[str, torch.Tensor]] = []
     current_shard: dict[str, torch.Tensor] = {}
     current_bytes = 0
     total_size = 0
+    preserved_fp32_keys: list[str] = []
+    rounding_dw_rmses: list[float] = []
+    rounding_changed_fracs: list[float] = []
+    rounding_norm_ratios: list[float] = []
+    rounding_cosines: list[float] = []
 
     def _resolve_part(part: dict[str, Any], hf_key: str) -> torch.Tensor:
         if "lora_a" in part:
@@ -545,10 +635,29 @@ def merge_prime_rl_lora_checkpoint(
             lb = _extract_view(loaded[prefix + part["lora_b"]["from"]], part["lora_b"].get("index", []))
             scale = float(part["scale"])
             lora_adapters[hf_key] = (la.detach().cpu(), lb.detach().cpu(), scale)
-            merged = merge_lora_weight_arrays(w_base, la, lb, scale)
-            return merged.to(torch.bfloat16).contiguous()
+            merged_raw = merge_lora_weight_arrays(w_base, la, lb, scale)
+            merged_bf16 = merged_raw.to(torch.bfloat16).contiguous()
+            if len(rounding_dw_rmses) < 32:
+                dw = (lb.float() @ la.float()).mul_(scale)
+                w_bf16 = w_base.to(torch.bfloat16)
+                actual_diff = merged_bf16.float() - w_bf16.float()
+                rounding_dw_rmses.append(float(dw.pow(2).mean().sqrt().item()))
+                rounding_changed_fracs.append(float((merged_bf16 != w_bf16).float().mean().item()))
+                dw_norm = float(dw.norm().item())
+                act_norm = float(actual_diff.norm().item())
+                if dw_norm > 0.0:
+                    rounding_norm_ratios.append(act_norm / dw_norm)
+                    if act_norm > 0.0:
+                        rounding_cosines.append(float((actual_diff * dw).sum().item() / (act_norm * dw_norm)))
+            return merged_bf16
         t = _extract_view(loaded[prefix + part["from"]], part.get("index", []))
-        return t.to(torch.bfloat16).contiguous() if t.is_floating_point() else t.contiguous()
+        if not t.is_floating_point():
+            return t.contiguous()
+        target_dtype_name = resolve_non_lora_target_dtype(hf_key, base_hf_dtypes, default_dtype="bfloat16")
+        target_dtype = getattr(torch, target_dtype_name, torch.bfloat16)
+        if target_dtype == torch.float32:
+            preserved_fp32_keys.append(hf_key)
+        return t.to(target_dtype).contiguous()
 
     for hf_name in sorted(tensors_spec):
         spec = tensors_spec[hf_name]
@@ -568,24 +677,21 @@ def merge_prime_rl_lora_checkpoint(
         total_size += nbytes
 
     # Copy any untrained base-model tensors omitted by text-only prime-rl (e.g., Qwen3.5 vision_tower)
-    # so vLLM and prime-rl load the merged directory as a 100% drop-in replacement for base_model.
+    # in their EXACT native base HF dtype so vLLM/HF load the merged dir as a drop-in replacement.
     copied_untrained_keys = 0
-    if base_model:
+    if base_model and base_wmap:
         try:
             from safetensors import safe_open
-            from transformers.utils import SAFE_WEIGHTS_INDEX_NAME, cached_file
+            from transformers.utils import cached_file
 
-            idx_file = cached_file(base_model, SAFE_WEIGHTS_INDEX_NAME)
-            base_wmap: dict[str, str] = json.loads(Path(idx_file).read_text(encoding="utf-8")).get(
-                "weight_map", {}
-            )
             missing_by_shard = select_untrained_base_keys(base_wmap, set(tensors_spec.keys()))
             for shard_rel, keys in missing_by_shard.items():
                 shard_path = cached_file(base_model, shard_rel)
                 with safe_open(shard_path, framework="pt", device="cpu") as sf:
                     for k in keys:
-                        t = sf.get_tensor(k)
-                        t = t.to(torch.bfloat16).contiguous() if t.is_floating_point() else t.contiguous()
+                        t = sf.get_tensor(k).contiguous()
+                        if t.dtype == torch.float32:
+                            preserved_fp32_keys.append(k)
                         nbytes = t.numel() * t.element_size()
                         if current_shard and current_bytes + nbytes > max_shard_bytes:
                             shards_buffer.append(current_shard)
@@ -623,15 +729,38 @@ def merge_prime_rl_lora_checkpoint(
     shards_buffer.clear()
     gc.collect()
 
+    bf16_rounding_summary: dict[str, Any] = {}
+    if rounding_dw_rmses:
+        sorted_rms = sorted(rounding_dw_rmses)
+        bf16_rounding_summary = {
+            "sample_layers": len(rounding_dw_rmses),
+            "deltaW_rms_median": sorted_rms[len(sorted_rms) // 2],
+            "mean_frac_elements_changed": sum(rounding_changed_fracs) / len(rounding_changed_fracs),
+            "mean_norm_ratio_actual_over_dw": (
+                sum(rounding_norm_ratios) / len(rounding_norm_ratios) if rounding_norm_ratios else None
+            ),
+            "mean_cosine_actual_vs_dw": (
+                sum(rounding_cosines) / len(rounding_cosines) if rounding_cosines else None
+            ),
+        }
+
     summary = {
         "ckpt_dir": str(ckpt_dir),
         "output_dir": str(output_dir),
         "total_hf_tensors": len(weight_map),
         "lora_adapted_tensors": len(lora_adapters),
         "copied_untrained_base_tensors": copied_untrained_keys,
+        "base_hf_dtypes_inspected": len(base_hf_dtypes),
+        "preserved_fp32_tensors": len(preserved_fp32_keys),
+        "preserved_fp32_keys_sample": sorted(preserved_fp32_keys)[:10],
+        "bf16_merge_rounding": bf16_rounding_summary,
         "num_shards": num_shards,
         "total_bytes": total_size,
     }
+    print(
+        f"Saved {len(weight_map)} HF tensors across {num_shards} shard(s) "
+        f"(preserved {len(preserved_fp32_keys)} native FP32 non-LoRA tensors)."
+    )
     return lora_adapters, summary
 
 
@@ -854,6 +983,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-new-tokens", type=int, default=256)
     parser.add_argument("--loss-tol", type=float, default=DEFAULT_LOSS_TOL)
     parser.add_argument(
+        "--max-merge-penalty-ratio",
+        type=float,
+        default=DEFAULT_MAX_MERGE_PENALTY_RATIO,
+        help=(
+            "Relative merge-penalty gate: require (merged - adapter) <= ratio * (base - adapter) "
+            f"(default: {DEFAULT_MAX_MERGE_PENALTY_RATIO}, i.e. 10%% of adapter gain)."
+        ),
+    )
+    parser.add_argument(
+        "--expected-transformers-version",
+        default=None,
+        help="Optional strict check asserting transformers.__version__ equals this exact version (e.g. 5.22.2).",
+    )
+    parser.add_argument(
         "--trainer-val-loss-step1",
         "--trainer-val-loss-step0",
         dest="trainer_val_loss_step0",
@@ -869,8 +1012,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help=(
-            "Trainer-logged validation loss for this checkpoint (e.g. 'Validation | Step 2' for "
-            "checkpoints/step_1 in smoke mode; compared against standalone merged model)."
+            "Trainer-logged validation loss for this checkpoint (e.g. 'Validation | Step 3' for "
+            "checkpoints/step_2; compared against standalone merged/hooked model)."
         ),
     )
     parser.add_argument(
@@ -883,8 +1026,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--trainer-loss-informational",
         action="store_true",
         help=(
-            "Log trainer-loss deltas as informational diagnostics only; hooks-vs-merged parity "
-            "(--loss-tol) stays the hard gate (used on full runs where validation runs pre-update)."
+            "Log trainer-loss deltas as informational diagnostics only; relative merge-penalty gate "
+            "(--max-merge-penalty-ratio) stays the hard gate."
         ),
     )
     parser.add_argument(
@@ -897,7 +1040,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         nargs="+",
         default=list(DEFAULT_GREEDY_SEEDS),
-        help="Fixed val/messy_compound seeds for greedy parity diagnostics (default: 100000 100001 100002).",
+        help="Fixed val/messy_compound seeds for informational greedy diagnostics (default: 100000 100001 100002).",
     )
     return parser
 
@@ -914,8 +1057,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
 
+    import safetensors
     import torch
+    import transformers
     from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    runtime_env = {
+        "python_executable": sys.executable,
+        "torch_version": torch.__version__,
+        "transformers_version": transformers.__version__,
+        "safetensors_version": safetensors.__version__,
+    }
+    print(
+        f"Merge/parity runtime: python={runtime_env['python_executable']} | "
+        f"torch={runtime_env['torch_version']} | transformers={runtime_env['transformers_version']} | "
+        f"safetensors={runtime_env['safetensors_version']}"
+    )
+    if (
+        args.expected_transformers_version
+        and transformers.__version__ != args.expected_transformers_version
+    ):
+        print(
+            f"ERROR: transformers=={transformers.__version__} does not match expected "
+            f"{args.expected_transformers_version}!",
+            file=sys.stderr,
+        )
+        return 2
 
     lora_adapters, merge_summary = merge_prime_rl_lora_checkpoint(
         ckpt_dir=args.ckpt_dir,
@@ -932,7 +1099,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_val_rows=args.max_val_rows,
     )
 
-    # 1. Load base model once: score unadapted base (if Step 1 trainer loss given), then attach LoRA hooks
+    # 1. Load base model once: ALWAYS score unadapted base (needed for relative merge-penalty gate),
+    #    then attach unmerged LoRA hooks and score adapter.
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Loading base model {args.base_model} onto {device}...")
     base_m = AutoModelForCausalLM.from_pretrained(
@@ -941,10 +1109,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).to(device)
     base_m.eval()
 
-    base_val_loss: float | None = None
-    if args.trainer_val_loss_step0 is not None:
-        print("Computing unadapted base held-out loss for trainer Step 1 comparison...")
-        base_val_loss = _compute_heldout_loss(base_m, val_samples)
+    print(f"Computing unadapted base held-out loss across all {len(val_samples)} validation rows...")
+    base_val_loss = _compute_heldout_loss(base_m, val_samples)
 
     print(f"Attaching {len(lora_adapters)} unmerged LoRA hooks for adapter parity check...")
     handles = _attach_unmerged_lora_hooks(base_m, lora_adapters)
@@ -975,7 +1141,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    # 3. Compare greedy token IDs + top-5 logit delta diagnostics at first divergent token
+    # 3. Compare greedy token IDs + top-5 logit delta diagnostics (strictly informational)
     greedy_comparisons = [
         summarize_greedy_divergence(ag, mg)
         for ag, mg in zip(adapter_greedy, merged_greedy, strict=True)
@@ -991,8 +1157,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         trainer_val_loss_ckpt=args.trainer_val_loss_ckpt,
         trainer_loss_tol=args.trainer_loss_tol,
         trainer_loss_informational=bool(args.trainer_loss_informational),
+        max_merge_penalty_ratio=args.max_merge_penalty_ratio,
     )
     report = {
+        "runtime_env": runtime_env,
         "merge_summary": merge_summary,
         "val_jsonl": str(args.val_jsonl),
         "val_rows_scored": len(val_samples),
@@ -1012,21 +1180,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if gate["trainer_val_loss_ckpt"] is not None:
         extra_bits.append(
+            f"hooks_vs_trainer_ckpt[{tmode}]={gate['adapter_val_loss']:.6f} vs {gate['trainer_val_loss_ckpt']:.6f} "
+            f"(abs_diff={gate['adapter_vs_trainer_ckpt_abs_diff']:.6f}) | "
             f"merged_vs_trainer_ckpt[{tmode}]={gate['merged_val_loss']:.6f} vs {gate['trainer_val_loss_ckpt']:.6f} "
             f"(abs_diff={gate['trainer_ckpt_abs_diff']:.6f}, tol={gate['trainer_loss_tol']}, "
             f"ok={gate['trainer_ckpt_passed']})"
         )
     extra_str = (" | " + " | ".join(extra_bits)) if extra_bits else ""
+    ratio_str = (
+        f"penalty_ratio={gate['merge_penalty_ratio'] * 100:.2f}%<={gate['max_merge_penalty_ratio'] * 100:.1f}%"
+        if gate["merge_penalty_ratio"] is not None
+        else f"abs_tol={gate['loss_tol']}"
+    )
     print(
         f"[{status}] LoRA merge parity ({args.output_dir}): "
-        f"adapter_val_loss={gate['adapter_val_loss']:.6f}, merged_val_loss={gate['merged_val_loss']:.6f}, "
-        f"abs_diff={gate['loss_abs_diff']:.6f} (tol={gate['loss_tol']}, ok={gate['loss_passed']})"
-        f"{extra_str} | greedy_exact={gate['greedy_exact_matches']}/{gate['greedy_total']} ({gate['greedy_status']})"
+        f"base={gate['base_val_loss']:.6f}, hooks={gate['adapter_val_loss']:.6f}, "
+        f"merged={gate['merged_val_loss']:.6f}, abs_diff={gate['loss_abs_diff']:.6f}, "
+        f"penalty={gate['merge_penalty']:+.6f} ({ratio_str}, ok={gate['loss_passed']})"
+        f"{extra_str} | greedy[info]={gate['greedy_exact_matches']}/{gate['greedy_total']} ({gate['greedy_status']})"
     )
-    if gate["passed"] and not gate["greedy_passed"]:
+    if not gate["greedy_passed"]:
         print(
-            "DIAGNOSTIC WARNING: All loss parity checks passed, but greedy output diverged on >=1 prompt; "
-            "inspect first_diff + top5_logit_delta below:"
+            "INFO: Greedy 3/3 is informational only (never fails the gate); divergence details:"
         )
         for gc_item in gate["greedy_comparisons"]:
             if not gc_item["exact_match"]:

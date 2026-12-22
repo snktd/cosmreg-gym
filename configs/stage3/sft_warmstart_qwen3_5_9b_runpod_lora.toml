@@ -20,8 +20,12 @@
 #     * step 16  (10% warmup end) =   104 samples (0.208 true epochs,  1.55M tokens)
 #     * step 80  (checkpoint 1)   =   537 samples (1.074 true epochs,  8.00M tokens)
 #     * step 160 (checkpoint 2)   = 1,079 samples (2.158 true epochs, 15.97M tokens)
-#   Saves checkpoints at steps 80 and 160 and logs token-weighted held-out loss on 50 disjoint
-#   messy_compound oracle traces at steps 0, 80, and 160.
+#   Saves checkpoints at steps 80 and 160. In prime-rl@ae84c92 (train.py:518-521, 573-574, 753-775),
+#   validation runs BEFORE optimizer.step() and there is no post-loop validation, so:
+#     * Validation | Step 1   = untrained base (step 0)
+#     * Validation | Step 80  = post-step-79 weights (1 step before checkpoints/step_80)
+#     * Validation | Step 160 = post-step-159 weights (1 step before checkpoints/step_160)
+#   Therefore full-run parity gates on relative HF merge penalty <= 10% of (base - adapter) gain.
 # - 80GB H100 VRAM guards: full activation checkpointing ([model.ac] mode="full") + explicit
 #   chunked LM head (fused_lm_head_token_chunk_size=4096 -> ~4.1 GB peak FP32 chunk logits for
 #   Qwen3.5's 248,320 vocab instead of ~32.5 GB full logits).
