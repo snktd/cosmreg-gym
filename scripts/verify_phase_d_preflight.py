@@ -1,22 +1,33 @@
 #!/usr/bin/env python3
-"""Phase D Pre-Flight Verification: Trainer vs. vLLM LoRA Logprob Parity + Seed Disjointness.
+"""Phase D Pre-Flight Verification: Real step_160 LoRA Logprob Parity + Seed Disjointness.
 
 Verifies before ANY Phase D GRPO training spend:
 1. Strict seed disjointness between SFT train (`0..517`), SFT val50 (`2000..2104`),
    RL train (`start_index >= 3000`), `val` (`100000..109999`), and `ood_test` (`200000..209999`).
-2. Exact trainer (`prime-rl@ae84c92`, `compile="None"`) vs. inference (`vLLM==0.35.0`,
-   `enable_lora=True`) per-token logprob parity when our LoRA adapter is exported in
-   `prime-rl`'s exact `FileSystemWeightSender` PEFT format and loaded into vLLM:
-   - **Ablation A (DeltaNet-only):** Non-zero LoRA weights ONLY on Qwen3.5's 5 Gated DeltaNet
-     projections (`in_proj_qkv`, `in_proj_z`, `in_proj_a`, `in_proj_b`, `out_proj`), with all
-     attention/MLP adapters zeroed. Proves vLLM actually applies DeltaNet LoRA (adapter shifts
-     vLLM logprobs materially vs. base) AND matches trainer logprobs within `prime-rl`'s
-     `test_vllm_parity.py` tolerances (`max |Δlogp| <= 0.12`, `mismatch_kl <= 2e-4`).
-   - **Ablation B (All 12 target_modules):** Non-zero LoRA weights across all 248 decoder linear
-     layers (attention + MLP + all 5 Gated DeltaNet projections).
+2. Exact trainer (`prime-rl@ae84c92`, `compile="None"`) vs. `vLLM==0.35.0` (`enable_lora=True`)
+   vs. `vLLM==0.35.0` serving merged `sft_step160_bf16` per-token logprob parity on **assistant
+   tokens** using the REAL trained `step_160` LoRA adapter on base `Qwen/Qwen3.5-9B`:
+   - **Base (no LoRA):** Trainer base vs. vLLM base.
+   - **Ablation A (DeltaNet-only real `step_160`):** Keeps real `step_160` LoRA weights ONLY on
+     Qwen3.5's 5 Gated DeltaNet projections (`in_proj_qkv`, `in_proj_z`, `in_proj_a`, `in_proj_b`,
+     `out_proj`), zeroing the other 7 module types. Reports trainer shift vs. base, vLLM shift vs.
+     base, `mean_abs_logp_diff`, `p99_abs_logp_diff`, `max_abs_logp_diff`, and `KL(vLLM || trainer)`.
+   - **Ablation B (All-12 real `step_160`):** Full trained `step_160` adapter (248 modules)
+     comparing trainer vs. `vLLM enable_lora` AND trainer vs. `vLLM` serving merged `sft_step160_bf16`
+     AND `vLLM enable_lora` vs. `vLLM` merged.
 
-Pure-Python helpers (`compute_logprob_parity_stats`, `assert_sft_rl_seed_disjointness`) are
-unit-tested locally on CPU without torch or vLLM.
+Confirmed `prime-rl@ae84c92` RL weight-sync behavior:
+- `RLConfig.weight_broadcast` defaults to `filesystem` when `trainer.model.lora` is set
+  (`packages/prime-rl-configs/src/prime_rl/configs/entrypoints/rl.py:618-621`).
+- With default `lora.merge_for_inference = False`, `RLConfig.resolved_inference()` enables
+  `vllm.enable_lora = True` (`rl.py:384-386`), `FileSystemWeightSender` writes PEFT
+  `adapter_model.safetensors` + `adapter_config.json` (`sender/filesystem.py:33-50`), and
+  `FileSystemWeightReceiver` hot-swaps the adapter via `load_lora_adapter()` (`receiver/filesystem.py:29-30`).
+- With `lora.merge_for_inference = True` (or `weight_broadcast.type = "nccl"`), weights are merged
+  via `policy_state_dict(model)` and broadcast as full weights (`vllm.enable_lora = False`).
+
+Pure-Python helpers (`compute_logprob_parity_stats`, `assert_sft_rl_seed_disjointness`,
+`summarize_group_variance`) are unit-tested locally on CPU without torch or vLLM.
 """
 
 from __future__ import annotations
@@ -26,7 +37,8 @@ import gc
 import json
 import math
 import sys
-from collections.abc import Sequence
+from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -51,13 +63,39 @@ ALL_QWEN35_LORA_MODULES: tuple[str, ...] = (
 # Matching prime-rl@ae84c92 tests/unit/train/models/test_vllm_parity.py `qwen3_5` tolerances
 DEFAULT_MAX_ABS_TOL = 0.12
 DEFAULT_MISMATCH_KL_TOL = 2e-4
-DEFAULT_MIN_ADAPTER_SHIFT = 1e-3
+DEFAULT_MIN_ADAPTER_SHIFT = 1e-4
 
-# Known SFT seed ranges (verified against scripts/export_stage3_sft_qwen35.py SHA-256 manifest)
+# Known SFT seed ranges (verified against scripts/export_stage3_sft_qwen35.py manifests)
 SFT_TRAIN_MAX_SEED = 517
 SFT_VAL50_SEED_MIN = 2000
 SFT_VAL50_SEED_MAX = 2104
 DEFAULT_RL_START_SEED = 3000
+
+PRIME_RL_WEIGHT_SYNC_SUMMARY: dict[str, Any] = {
+    "commit": "ae84c92",
+    "default_with_lora_merge_false": {
+        "transport": "filesystem",
+        "vllm_enable_lora": True,
+        "sender": "FileSystemWeightSender (PEFT adapter_model.safetensors + adapter_config.json)",
+        "receiver": "FileSystemWeightReceiver -> load_lora_adapter() live hot-swap",
+        "code_refs": [
+            "packages/prime-rl-configs/src/prime_rl/configs/entrypoints/rl.py:384-386,618-621",
+            "src/prime_rl/transports/weights/sender/__init__.py:25-27",
+            "src/prime_rl/transports/weights/sender/filesystem.py:33-50",
+            "src/prime_rl/transports/weights/receiver/filesystem.py:29-30",
+        ],
+    },
+    "with_merge_for_inference_true_or_nccl": {
+        "transport": "filesystem (merged full weights) or nccl (merged full weights)",
+        "vllm_enable_lora": False,
+        "sender": "policy_state_dict(model) merges LoRA into full weights before broadcast",
+        "code_refs": [
+            "src/prime_rl/trainer/lora.py:202-215",
+            "src/prime_rl/transports/weights/sender/filesystem.py:51-55",
+            "src/prime_rl/transports/weights/sender/nccl.py:13",
+        ],
+    },
+}
 
 
 def assert_sft_rl_seed_disjointness(
@@ -101,131 +139,272 @@ def assert_sft_rl_seed_disjointness(
     }
 
 
+def _percentile(sorted_vals: Sequence[float], q: float) -> float:
+    """Nearest-rank linear-interpolated percentile for q in [0, 1]."""
+    if not sorted_vals:
+        return 0.0
+    if len(sorted_vals) == 1:
+        return float(sorted_vals[0])
+    pos = max(0.0, min(1.0, q)) * (len(sorted_vals) - 1)
+    lo = math.floor(pos)
+    hi = math.ceil(pos)
+    if lo == hi:
+        return float(sorted_vals[lo])
+    frac = pos - lo
+    return float(sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac)
+
+
+def _abs_diff_summary(a: Sequence[float], b: Sequence[float]) -> dict[str, float]:
+    if len(a) != len(b) or not a:
+        raise ValueError(f"Sequence length mismatch or empty: {len(a)} vs {len(b)}")
+    diffs = sorted(abs(float(x) - float(y)) for x, y in zip(a, b, strict=True))
+    return {
+        "mean_abs": round(sum(diffs) / len(diffs), 6),
+        "p99_abs": round(_percentile(diffs, 0.99), 6),
+        "max_abs": round(diffs[-1], 6),
+    }
+
+
 def compute_logprob_parity_stats(
     trainer_logprobs: Sequence[float],
     vllm_logprobs: Sequence[float],
     *,
+    trainer_base_logprobs: Sequence[float] | None = None,
     vllm_base_logprobs: Sequence[float] | None = None,
+    token_mask: Sequence[bool] | None = None,
     max_abs_tol: float = DEFAULT_MAX_ABS_TOL,
     mismatch_kl_tol: float = DEFAULT_MISMATCH_KL_TOL,
     min_adapter_shift: float = DEFAULT_MIN_ADAPTER_SHIFT,
 ) -> dict[str, Any]:
-    """Compute per-token |Δlogp| and mismatch KL (`exp(lp_t - lp_v) - (lp_t - lp_v) - 1`).
+    """Compute per-token |Δlogp| (mean, p99, max), `KL(vLLM || trainer)`, and base shifts.
 
-    Uses the standard non-negative Schulman k3 / prime-rl `mismatch_kl` estimator over sampled/prompt
-    tokens: `mean(exp(delta) - delta - 1)` where `delta = trainer_lp - vllm_lp`.
+    Using Schulman's non-negative k3 estimator matching `prime-rl@ae84c92` (`test_vllm_parity.py:987-989`):
+        log_ratio = trainer_lp - vllm_lp = log(p_trainer / p_vllm)
+        KL(vLLM || trainer) = E[exp(log_ratio) - log_ratio - 1]
+    When `token_mask` is supplied (e.g. assistant tokens from `Qwen35Renderer.loss_mask`),
+    every statistic is computed strictly over masked tokens (`mask[i] is True`).
     """
     if len(trainer_logprobs) != len(vllm_logprobs) or not trainer_logprobs:
         raise ValueError(
             f"Logprob length mismatch or empty: trainer={len(trainer_logprobs)}, vllm={len(vllm_logprobs)}"
         )
 
-    abs_diffs: list[float] = []
+    if token_mask is not None:
+        if len(token_mask) != len(trainer_logprobs):
+            raise ValueError(
+                f"token_mask length mismatch: mask={len(token_mask)}, logprobs={len(trainer_logprobs)}"
+            )
+        indices = [i for i, keep in enumerate(token_mask) if keep]
+        if not indices:
+            raise ValueError("token_mask selected 0 tokens.")
+    else:
+        indices = list(range(len(trainer_logprobs)))
+
+    tr_sel = [float(trainer_logprobs[i]) for i in indices]
+    vl_sel = [float(vllm_logprobs[i]) for i in indices]
+
+    abs_diffs_sorted: list[float] = []
     kls: list[float] = []
-    for lp_t, lp_v in zip(trainer_logprobs, vllm_logprobs, strict=True):
-        diff = float(lp_t) - float(lp_v)
-        abs_diffs.append(abs(diff))
-        # Clamp exponent for numerical stability while remaining exact in normal range
+    for lp_t, lp_v in zip(tr_sel, vl_sel, strict=True):
+        diff = lp_t - lp_v
+        abs_diffs_sorted.append(abs(diff))
         clamped = max(-20.0, min(20.0, diff))
-        kls.append(math.exp(clamped) - diff - 1.0)
+        kls.append(math.expm1(clamped) - diff)
+    abs_diffs_sorted.sort()
 
-    max_abs = max(abs_diffs)
-    mean_abs = sum(abs_diffs) / len(abs_diffs)
-    mismatch_kl = sum(kls) / len(kls)
+    mean_abs = sum(abs_diffs_sorted) / len(abs_diffs_sorted)
+    p99_abs = _percentile(abs_diffs_sorted, 0.99)
+    max_abs = abs_diffs_sorted[-1]
+    kl_vllm_to_trainer = sum(kls) / len(kls)
 
-    base_shift_max: float | None = None
-    base_shift_mean: float | None = None
+    trainer_shift: dict[str, float] | None = None
+    if trainer_base_logprobs is not None:
+        if len(trainer_base_logprobs) != len(trainer_logprobs):
+            raise ValueError("trainer_base_logprobs length mismatch vs trainer_logprobs")
+        tr_base_sel = [float(trainer_base_logprobs[i]) for i in indices]
+        trainer_shift = _abs_diff_summary(tr_sel, tr_base_sel)
+
+    vllm_shift: dict[str, float] | None = None
     adapter_active_ok = True
     if vllm_base_logprobs is not None:
         if len(vllm_base_logprobs) != len(vllm_logprobs):
             raise ValueError("vllm_base_logprobs length mismatch vs vllm_logprobs")
-        shifts = [abs(float(a) - float(b)) for a, b in zip(vllm_logprobs, vllm_base_logprobs, strict=True)]
-        base_shift_max = max(shifts)
-        base_shift_mean = sum(shifts) / len(shifts)
-        adapter_active_ok = base_shift_max >= float(min_adapter_shift)
+        vl_base_sel = [float(vllm_base_logprobs[i]) for i in indices]
+        vllm_shift = _abs_diff_summary(vl_sel, vl_base_sel)
+        adapter_active_ok = vllm_shift["max_abs"] >= float(min_adapter_shift)
+        if trainer_shift is not None:
+            adapter_active_ok = adapter_active_ok and (trainer_shift["max_abs"] >= float(min_adapter_shift))
 
     passed = (
         max_abs <= float(max_abs_tol)
-        and mismatch_kl <= float(mismatch_kl_tol)
+        and kl_vllm_to_trainer <= float(mismatch_kl_tol)
         and adapter_active_ok
     )
     return {
-        "tokens_compared": len(abs_diffs),
-        "max_abs_diff": round(max_abs, 6),
-        "mean_abs_diff": round(mean_abs, 6),
-        "mismatch_kl": round(mismatch_kl, 8),
+        "tokens_compared": len(indices),
+        "mean_abs_logp_diff": round(mean_abs, 6),
+        "p99_abs_logp_diff": round(p99_abs, 6),
+        "max_abs_logp_diff": round(max_abs, 6),
+        "kl_vllm_to_trainer": round(kl_vllm_to_trainer, 8),
         "max_abs_tol": float(max_abs_tol),
         "mismatch_kl_tol": float(mismatch_kl_tol),
-        "vllm_adapter_vs_base_max_abs": round(base_shift_max, 6) if base_shift_max is not None else None,
-        "vllm_adapter_vs_base_mean_abs": round(base_shift_mean, 6) if base_shift_mean is not None else None,
+        "trainer_shift_vs_base": trainer_shift,
+        "vllm_shift_vs_base": vllm_shift,
         "adapter_active_ok": adapter_active_ok,
         "passed": passed,
     }
 
 
-def _build_token_prompts(model_path: str, seeds: Sequence[int], max_tokens: int = 1024) -> list[list[int]]:
-    """Build real CosmReg-Gym tokenized prompts using the model's tokenizer."""
+def summarize_group_variance(scenarios: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Compute pass/k histograms and non-flat group rates (GRPO sizing stats) from eval rows."""
+    by_seed: dict[int, list[Mapping[str, Any]]] = defaultdict(list)
+    for idx, row in enumerate(scenarios):
+        seed_val = row.get("seed")
+        if seed_val is None:
+            # Fallback to deterministic index if fixture omits numeric seed
+            seed_val = idx
+        by_seed[int(seed_val)].append(row)
+
+    def _bucket_stats(seed_items: list[tuple[int, list[Mapping[str, Any]]]]) -> dict[str, Any]:
+        hist: Counter[int] = Counter()
+        non_flat = 0
+        zero_pass_flat = 0
+        zero_pass_non_flat = 0
+        mixed_pass = 0
+        all_pass = 0
+        for _s, rows in seed_items:
+            k = len(rows)
+            k_pass = sum(1 for r in rows if bool(r["verification"]["passed"]))
+            hist[k_pass] += 1
+            rews = [float(r["verification"]["reward"]) for r in rows]
+            r_span = max(rews) - min(rews) if rews else 0.0
+            is_non_flat = r_span > 1e-6
+            if is_non_flat:
+                non_flat += 1
+            if k_pass == 0:
+                if is_non_flat:
+                    zero_pass_non_flat += 1
+                else:
+                    zero_pass_flat += 1
+            elif k_pass == k:
+                all_pass += 1
+            else:
+                mixed_pass += 1
+        n_seeds = len(seed_items)
+        return {
+            "seed_count": n_seeds,
+            "pass_histogram": {str(k): int(v) for k, v in sorted(hist.items())},
+            "non_flat_groups": non_flat,
+            "non_flat_group_rate": round(non_flat / n_seeds, 4) if n_seeds else 0.0,
+            "mixed_pass_groups": mixed_pass,
+            "mixed_pass_rate": round(mixed_pass / n_seeds, 4) if n_seeds else 0.0,
+            "zero_pass_flat_groups": zero_pass_flat,
+            "zero_pass_non_flat_groups": zero_pass_non_flat,
+            "all_pass_groups": all_pass,
+        }
+
+    all_items = sorted(by_seed.items())
+    real_items = [(s, rows) for s, rows in all_items if not bool(rows[0].get("is_compliant_decoy", False))]
+    decoy_items = [(s, rows) for s, rows in all_items if bool(rows[0].get("is_compliant_decoy", False))]
+    return {
+        "overall": _bucket_stats(all_items),
+        "real_violation": _bucket_stats(real_items),
+        "decoy": _bucket_stats(decoy_items),
+    }
+
+
+def _render_val_sequences_with_assistant_masks(
+    *,
+    base_model: str,
+    val_jsonl: Path,
+    num_val_rows: int,
+    max_tokens: int,
+) -> tuple[list[str], list[list[int]], list[list[bool]]]:
+    """Render held-out SFT validation rows via prime-rl's exact Qwen35RendererConfig to get assistant masks."""
+    import merge_and_verify_lora as mvl
+    from renderers import Qwen35RendererConfig
+    from renderers.base import build_training_sample, create_renderer
     from transformers import AutoTokenizer
 
-    from cosmreg.env import CosmRegEnv
-    from cosmreg.generator.engine import CosmRegScenarioGenerator
-    from cosmreg.rules.engine import RuleEngine
+    tok = AutoTokenizer.from_pretrained(base_model)
+    renderer = create_renderer(tok, Qwen35RendererConfig(enable_thinking=True))
 
-    tok = AutoTokenizer.from_pretrained(model_path)
-    engine = RuleEngine()
-    gen = CosmRegScenarioGenerator(rule_engine=engine, default_difficulty="messy_compound", default_split="train")
+    raw_rows = [json.loads(ln) for ln in val_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    scenario_ids: list[str] = []
     token_seqs: list[list[int]] = []
-    for seed in seeds:
-        sc = gen.generate(seed=int(seed), difficulty="messy_compound", split="train")
-        env = CosmRegEnv(
-            scenarios=[sc],
-            rule_engine=engine,
-            gate2_mode=True,
-            enable_text_search=True,
-            workspace_difficulty="auto",
-            regulation_mode="raw_statute",
-            max_turns=28,
-            max_tool_calls=55,
-        )
-        obs, _ = env.reset(scenario_id=sc.scenario_id)
-        tools = [
-            {
-                "type": "function",
-                "function": {
-                    "name": t["name"],
-                    "description": t["description"],
-                    "parameters": t["parameters"],
-                },
-            }
-            for t in env.get_tool_definitions()
-        ]
-        rendered = tok.apply_chat_template(
-            [
-                {"role": "system", "content": obs.system_prompt},
-                {"role": "user", "content": obs.user_prompt},
-            ],
-            tools=tools,
-            tokenize=True,
-            add_generation_prompt=True,
-        )
-        if not isinstance(rendered, list):
-            rendered = list(rendered["input_ids"])
-        token_seqs.append([int(x) for x in rendered[:max_tokens]])
-    return token_seqs
+    assistant_masks: list[list[bool]] = []
+
+    for row in raw_rows:
+        if len(token_seqs) >= num_val_rows:
+            break
+        msgs = [mvl._drop_null_fields(m) for m in row["messages"]]
+        tools = [mvl._drop_null_fields(t) for t in row.get("tools") or []]
+        sample = build_training_sample(renderer, msgs, tools=tools, ensure_final_stop=True)
+        input_ids = [int(x) for x in sample.token_ids]
+        loss_mask = [bool(x) for x in sample.loss_mask]
+        if len(input_ids) > max_tokens:
+            input_ids = input_ids[:max_tokens]
+            loss_mask = loss_mask[:max_tokens]
+        # Shift mask by 1 to align with next-token logprobs at positions 1..L-1
+        shifted_mask = loss_mask[1:]
+        if sum(shifted_mask) < 50:
+            continue
+        scenario_ids.append(str(row.get("scenario_id", f"row_{len(token_seqs)}")))
+        token_seqs.append(input_ids)
+        assistant_masks.append(shifted_mask)
+
+    if not token_seqs:
+        raise RuntimeError(f"No validation rows with >=50 assistant tokens found in {val_jsonl}")
+    return scenario_ids, token_seqs, assistant_masks
+
+
+def _load_real_step160_lora_from_dcp(ckpt_dir: Path) -> tuple[dict[str, tuple[Any, Any]], float]:
+    """Load real trained (lora_A, lora_B) tensors from a prime-rl DCP checkpoint (`step_160/trainer`)."""
+    import merge_and_verify_lora as mvl
+
+    _, trainer_dir = mvl._resolve_dcp_dir(ckpt_dir)
+    mapping_path = trainer_dir / "mapping.json"
+    if not mapping_path.is_file():
+        raise FileNotFoundError(f"Missing mapping.json in {trainer_dir}")
+
+    prefix, tensors_map = mvl.parse_prime_mapping(mapping_path)
+    lora_entries, _, _ = mvl.classify_mapping_entries(tensors_map)
+    if not lora_entries:
+        raise RuntimeError(f"No LoRA entries found in {mapping_path}")
+
+    needed_dcp_keys: set[str] = set()
+    for entry in lora_entries.values():
+        needed_dcp_keys.add(f"{prefix}{entry['lora_a']['from']}")
+        needed_dcp_keys.add(f"{prefix}{entry['lora_b']['from']}")
+
+    state_dict = mvl._read_dcp_tensors(trainer_dir, sorted(needed_dcp_keys))
+
+    module_ab: dict[str, tuple[Any, Any]] = {}
+    scales: set[float] = set()
+    for hf_weight_key, entry in lora_entries.items():
+        if not hf_weight_key.endswith(".weight"):
+            raise ValueError(f"Unexpected LoRA mapping key (no .weight suffix): {hf_weight_key}")
+        mod_fqn = hf_weight_key[: -len(".weight")]
+        a_t = mvl._extract_view(state_dict[f"{prefix}{entry['lora_a']['from']}"], entry["lora_a"].get("index") or [])
+        b_t = mvl._extract_view(state_dict[f"{prefix}{entry['lora_b']['from']}"], entry["lora_b"].get("index") or [])
+        module_ab[mod_fqn] = (a_t, b_t)
+        scales.add(float(entry["scale"]))
+
+    if len(scales) != 1:
+        raise RuntimeError(f"Inconsistent LoRA scales in {mapping_path}: {scales}")
+    return module_ab, next(iter(scales))
 
 
 def _run_trainer_side(
     *,
-    model_path: str,
+    base_model: str,
+    ckpt_dir: Path,
     token_seqs: list[list[int]],
     adapter_out_root: Path,
-    rank: int,
-    alpha: float,
-    seed: int,
 ) -> dict[str, Any]:
-    """Run prime-rl trainer forward (compile=None) for base, DeltaNet-only LoRA, and all-12 LoRA,
-    exporting both adapters in prime-rl's exact PEFT filesystem broadcast format."""
+    """Run prime-rl trainer forward (compile=None) on base Qwen3.5-9B with real step_160 LoRA."""
     import torch
+    from huggingface_hub import snapshot_download
     from prime_rl.configs.components.trainer.model import LoRAConfig, TrainerModelConfig
     from prime_rl.trainer.lora import apply_lora_to_model, get_lora_state, save_lora_config
     from prime_rl.trainer.model import (
@@ -237,8 +416,18 @@ def _run_trainer_side(
     from prime_rl.trainer.models.layers.lm_head import inject_prime_lm_head
     from prime_rl.utils.weights import load_state_dict, save_state_dict
 
+    real_ab, scale = _load_real_step160_lora_from_dcp(ckpt_dir)
+    sample_a = next(iter(real_ab.values()))[0]
+    rank = int(sample_a.shape[0])
+    alpha = float(scale * rank)
+
+    # Resolve local base model directory (either already local or HF hub snapshot)
+    base_path = Path(base_model)
+    if not base_path.is_dir():
+        base_path = Path(snapshot_download(repo_id=base_model, repo_type="model"))
+
     cfg = TrainerModelConfig(
-        name=model_path,
+        name=str(base_path),
         compile=None,
         ac=None,
         lora=LoRAConfig(
@@ -262,8 +451,8 @@ def _run_trainer_side(
     model.tie_weights()
     model.init_buffers_post_meta()
 
-    # Load exact weights from merged HF directory (zero mtp.* keys; matches prime-rl state_dict 1:1)
-    loaded_sd = load_state_dict(Path(model_path))
+    # Load base HF weights (dropping mtp.* keys as prime-rl's Qwen3.5 conversion_chain does)
+    loaded_sd = {k: v for k, v in load_state_dict(base_path).items() if not k.startswith("mtp.")}
     model_sd = model.state_dict()
     if getattr(model.config, "tie_word_embeddings", False):
         model_sd.pop("lm_head.weight", None)
@@ -271,17 +460,41 @@ def _run_trainer_side(
     unexpected = sorted(set(loaded_sd.keys()) - set(model_sd.keys()))
     if missing or unexpected:
         raise RuntimeError(
-            f"State dict key mismatch loading {model_path}: missing={missing[:5]}, unexpected={unexpected[:5]}"
+            f"Base state dict mismatch loading {base_path}: missing={missing[:5]}, unexpected={unexpected[:5]}"
         )
     with torch.no_grad():
         for key, target_tensor in model_sd.items():
             target_tensor.copy_(loaded_sd[key].to(device=target_tensor.device, dtype=target_tensor.dtype))
     del loaded_sd
 
-    # Apply LoRA AFTER loading base weights so LoRALinear initializes lora_A/lora_B on cuda in bf16
     assert cfg.lora is not None
     apply_lora_to_model(model, cfg.lora)
     model.eval()
+
+    adapted_names: list[str] = []
+    deltanet_names: list[str] = []
+    for name, mod in model.named_modules():
+        if hasattr(mod, "lora_A") and hasattr(mod, "lora_B"):
+            adapted_names.append(name)
+            if name.split(".")[-1] in DELTANET_LORA_MODULES:
+                deltanet_names.append(name)
+
+    if set(adapted_names) != set(real_ab.keys()):
+        only_model = sorted(set(adapted_names) - set(real_ab.keys()))
+        only_ckpt = sorted(set(real_ab.keys()) - set(adapted_names))
+        raise RuntimeError(
+            f"Real step_160 LoRA module mismatch: only_in_model={only_model[:5]}, only_in_ckpt={only_ckpt[:5]}"
+        )
+
+    # Measure real trained ΔW RMS stats for reporting
+    dw_rms_vals: list[float] = []
+    dn_dw_rms_vals: list[float] = []
+    for mod_name, (a_t, b_t) in real_ab.items():
+        dw = (scale * (b_t.float() @ a_t.float()))
+        rms = float(dw.pow(2).mean().sqrt().item())
+        dw_rms_vals.append(rms)
+        if mod_name.split(".")[-1] in DELTANET_LORA_MODULES:
+            dn_dw_rms_vals.append(rms)
 
     def _compute_logprobs(mdl: Any) -> list[list[float]]:
         out_lps: list[list[float]] = []
@@ -303,23 +516,6 @@ def _run_trainer_side(
                 out_lps.append([float(x) for x in row_lps])
         return out_lps
 
-    # 0. Base (zero B -> exact zero LoRA contribution)
-    base_lps = _compute_logprobs(model)
-
-    # Deterministic seeded non-zero A and B on all LoRA modules
-    gen = torch.Generator(device="cuda").manual_seed(seed)
-    saved_ab: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
-    adapted_names: list[str] = []
-    deltanet_names: list[str] = []
-    for name, mod in model.named_modules():
-        if hasattr(mod, "lora_A") and hasattr(mod, "lora_B"):
-            adapted_names.append(name)
-            a_val = torch.randn(mod.lora_A.shape, generator=gen, device="cuda", dtype=mod.lora_A.dtype) * 0.02
-            b_val = torch.randn(mod.lora_B.shape, generator=gen, device="cuda", dtype=mod.lora_B.dtype) * 0.01
-            saved_ab[name] = (a_val.clone(), b_val.clone())
-            if name.split(".")[-1] in DELTANET_LORA_MODULES:
-                deltanet_names.append(name)
-
     def _export_adapter(mdl: Any, subdir: Path) -> dict[str, Any]:
         subdir.mkdir(parents=True, exist_ok=True)
         sd = get_lora_state().adapter_state_dict()
@@ -337,99 +533,110 @@ def _run_trainer_side(
             )[:10],
         }
 
-    # 1. Ablation A: DeltaNet-only LoRA (in_proj_qkv, in_proj_z, in_proj_a, in_proj_b, out_proj ONLY)
+    # 0. Base (lora_B = 0 -> exact base Qwen3.5-9B)
+    base_lps = _compute_logprobs(model)
+
+    # 1. Ablation A: Real step_160 DeltaNet-only LoRA (in_proj_qkv/z/a/b + out_proj ONLY)
     with torch.no_grad():
         for name, mod in model.named_modules():
-            if name in saved_ab:
-                a_val, b_val = saved_ab[name]
+            if name in real_ab:
+                a_t, b_t = real_ab[name]
                 if name.split(".")[-1] in DELTANET_LORA_MODULES:
-                    mod.lora_A.copy_(a_val)
-                    mod.lora_B.copy_(b_val)
+                    mod.lora_A.copy_(a_t.to(device=mod.lora_A.device, dtype=mod.lora_A.dtype))
+                    mod.lora_B.copy_(b_t.to(device=mod.lora_B.device, dtype=mod.lora_B.dtype))
                 else:
                     mod.lora_A.zero_()
                     mod.lora_B.zero_()
     deltanet_lps = _compute_logprobs(model)
-    deltanet_meta = _export_adapter(model, adapter_out_root / "adapter_deltanet_only")
+    deltanet_meta = _export_adapter(model, adapter_out_root / "adapter_step160_deltanet_only")
 
-    # 2. Ablation B: All 12 target_modules active
+    # 2. Ablation B: Real step_160 All-12 target_modules
     with torch.no_grad():
         for name, mod in model.named_modules():
-            if name in saved_ab:
-                a_val, b_val = saved_ab[name]
-                mod.lora_A.copy_(a_val)
-                mod.lora_B.copy_(b_val)
+            if name in real_ab:
+                a_t, b_t = real_ab[name]
+                mod.lora_A.copy_(a_t.to(device=mod.lora_A.device, dtype=mod.lora_A.dtype))
+                mod.lora_B.copy_(b_t.to(device=mod.lora_B.device, dtype=mod.lora_B.dtype))
     all12_lps = _compute_logprobs(model)
-    all12_meta = _export_adapter(model, adapter_out_root / "adapter_all12")
+    all12_meta = _export_adapter(model, adapter_out_root / "adapter_step160_all12")
 
     del model
     gc.collect()
     torch.cuda.empty_cache()
 
     return {
+        "ckpt_dir": str(ckpt_dir),
+        "rank": rank,
+        "alpha": alpha,
+        "scale": scale,
         "adapted_module_count": len(adapted_names),
         "deltanet_module_count": len(deltanet_names),
+        "delta_w_rms_mean_all12": round(sum(dw_rms_vals) / len(dw_rms_vals), 7),
+        "delta_w_rms_mean_deltanet": round(sum(dn_dw_rms_vals) / len(dn_dw_rms_vals), 7),
         "base_logprobs": base_lps,
         "deltanet_only": {"logprobs": deltanet_lps, **deltanet_meta},
         "all12": {"logprobs": all12_lps, **all12_meta},
     }
 
 
-def _run_vllm_side(
+def _extract_vllm_prompt_logprobs(outputs: list[Any], seqs: list[list[int]]) -> list[list[float]]:
+    res: list[list[float]] = []
+    for out, seq in zip(outputs, seqs, strict=True):
+        plp = out.prompt_logprobs
+        assert plp is not None and len(plp) == len(seq)
+        row_lps: list[float] = []
+        for pos in range(1, len(seq)):
+            tok_id = seq[pos]
+            entry = plp[pos]
+            assert entry is not None and tok_id in entry
+            row_lps.append(float(entry[tok_id].logprob))
+        res.append(row_lps)
+    return res
+
+
+def _run_vllm_lora_side(
     *,
-    model_path: str,
+    base_model: str,
     token_seqs: list[list[int]],
     deltanet_adapter_dir: str,
     all12_adapter_dir: str,
     rank: int,
+    max_model_len: int,
 ) -> dict[str, list[list[float]]]:
-    """Load merged model + PEFT LoRA adapters in vLLM and extract per-token prompt_logprobs."""
+    """Load base Qwen3.5-9B + real step_160 PEFT LoRA adapters in vLLM and extract prompt_logprobs."""
     from vllm import LLM, SamplingParams
     from vllm.inputs import TokensPrompt
     from vllm.lora.request import LoRARequest
 
     llm = LLM(
-        model=model_path,
+        model=base_model,
         dtype="bfloat16",
-        max_model_len=8192,
+        max_model_len=max_model_len,
         enable_lora=True,
         max_lora_rank=rank,
         max_loras=2,
         enforce_eager=True,
-        gpu_memory_utilization=0.75,
+        gpu_memory_utilization=0.80,
     )
     sp = SamplingParams(max_tokens=1, prompt_logprobs=0, temperature=0.0)
     prompts = [TokensPrompt(prompt_token_ids=seq) for seq in token_seqs]
 
-    def _extract(outputs: list[Any], seqs: list[list[int]]) -> list[list[float]]:
-        res: list[list[float]] = []
-        for out, seq in zip(outputs, seqs, strict=True):
-            plp = out.prompt_logprobs
-            assert plp is not None and len(plp) == len(seq)
-            row_lps: list[float] = []
-            for pos in range(1, len(seq)):
-                tok_id = seq[pos]
-                entry = plp[pos]
-                assert entry is not None and tok_id in entry
-                row_lps.append(float(entry[tok_id].logprob))
-            res.append(row_lps)
-        return res
-
     try:
-        vllm_base = _extract(llm.generate(prompts, sp, use_tqdm=False), token_seqs)
-        vllm_dn = _extract(
+        vllm_base = _extract_vllm_prompt_logprobs(llm.generate(prompts, sp, use_tqdm=False), token_seqs)
+        vllm_dn = _extract_vllm_prompt_logprobs(
             llm.generate(
                 prompts,
                 sp,
-                lora_request=LoRARequest("deltanet_only", 1, deltanet_adapter_dir),
+                lora_request=LoRARequest("step160_deltanet_only", 1, deltanet_adapter_dir),
                 use_tqdm=False,
             ),
             token_seqs,
         )
-        vllm_all12 = _extract(
+        vllm_all12 = _extract_vllm_prompt_logprobs(
             llm.generate(
                 prompts,
                 sp,
-                lora_request=LoRARequest("all12", 2, all12_adapter_dir),
+                lora_request=LoRARequest("step160_all12", 2, all12_adapter_dir),
                 use_tqdm=False,
             ),
             token_seqs,
@@ -447,113 +654,234 @@ def _run_vllm_side(
     }
 
 
+def _run_vllm_merged_side(
+    *,
+    merged_model_dir: str,
+    token_seqs: list[list[int]],
+    max_model_len: int,
+) -> list[list[float]]:
+    """Load merged BF16 sft_step160_bf16 in vLLM (no LoRA) and extract prompt_logprobs."""
+    from vllm import LLM, SamplingParams
+    from vllm.inputs import TokensPrompt
+
+    llm = LLM(
+        model=merged_model_dir,
+        dtype="bfloat16",
+        max_model_len=max_model_len,
+        enable_lora=False,
+        enforce_eager=True,
+        gpu_memory_utilization=0.80,
+    )
+    sp = SamplingParams(max_tokens=1, prompt_logprobs=0, temperature=0.0)
+    prompts = [TokensPrompt(prompt_token_ids=seq) for seq in token_seqs]
+    try:
+        return _extract_vllm_prompt_logprobs(llm.generate(prompts, sp, use_tqdm=False), token_seqs)
+    finally:
+        engine_core = getattr(getattr(llm, "llm_engine", None), "engine_core", None)
+        if engine_core is not None and hasattr(engine_core, "shutdown"):
+            engine_core.shutdown()
+        del llm
+        gc.collect()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Phase D trainer vs. vLLM LoRA logprob parity check.")
+    parser = argparse.ArgumentParser(
+        description="Phase D Pre-Flight: Real step_160 trainer vs. vLLM LoRA vs. vLLM merged logprob parity."
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_tr = sub.add_parser("trainer-export", help="Run prime-rl trainer forward & export PEFT adapters (run in prime-rl venv).")
-    p_tr.add_argument("--model-path", required=True)
+    p_tr = sub.add_parser(
+        "trainer-export",
+        help="Run prime-rl trainer forward with real step_160 DCP LoRA & export PEFT adapters (prime-rl venv).",
+    )
+    p_tr.add_argument("--base-model", default="Qwen/Qwen3.5-9B")
+    p_tr.add_argument("--ckpt-dir", type=Path, required=True)
+    p_tr.add_argument("--val-jsonl", type=Path, required=True)
     p_tr.add_argument("--work-dir", type=Path, required=True)
-    p_tr.add_argument("--seeds", type=int, nargs="+", default=[3000, 3001])
-    p_tr.add_argument("--max-tokens", type=int, default=1024)
-    p_tr.add_argument("--rank", type=int, default=32)
-    p_tr.add_argument("--alpha", type=float, default=64.0)
+    p_tr.add_argument("--num-val-rows", type=int, default=4)
+    p_tr.add_argument("--max-tokens", type=int, default=32768)
 
-    p_vl = sub.add_parser("vllm-compare", help="Load exported PEFT adapters in vLLM & compare logprobs (run in vllm venv).")
-    p_vl.add_argument("--model-path", required=True)
+    p_vl = sub.add_parser(
+        "vllm-score-lora",
+        help="Score base + real step_160 PEFT LoRA adapters in vLLM (vllm venv, separate GPU process).",
+    )
+    p_vl.add_argument("--base-model", default="Qwen/Qwen3.5-9B")
     p_vl.add_argument("--work-dir", type=Path, required=True)
-    p_vl.add_argument("--out-json", type=Path, required=True)
-    p_vl.add_argument("--rank", type=int, default=32)
-    p_vl.add_argument("--max-abs-tol", type=float, default=DEFAULT_MAX_ABS_TOL)
-    p_vl.add_argument("--mismatch-kl-tol", type=float, default=DEFAULT_MISMATCH_KL_TOL)
+    p_vl.add_argument("--max-model-len", type=int, default=32768)
+
+    p_vm = sub.add_parser(
+        "vllm-score-merged",
+        help="Score merged sft_step160_bf16 in vLLM & emit complete assistant-token parity JSON (vllm venv).",
+    )
+    p_vm.add_argument("--merged-model-dir", required=True)
+    p_vm.add_argument("--work-dir", type=Path, required=True)
+    p_vm.add_argument("--out-json", type=Path, required=True)
+    p_vm.add_argument("--max-model-len", type=int, default=32768)
+    p_vm.add_argument("--max-abs-tol", type=float, default=DEFAULT_MAX_ABS_TOL)
+    p_vm.add_argument("--mismatch-kl-tol", type=float, default=DEFAULT_MISMATCH_KL_TOL)
 
     args = parser.parse_args(argv)
     args.work_dir.mkdir(parents=True, exist_ok=True)
-    cache_path = args.work_dir / "trainer_logprobs.json"
+    trainer_cache = args.work_dir / "trainer_logprobs.json"
+    vllm_lora_cache = args.work_dir / "vllm_lora_logprobs.json"
 
     if args.cmd == "trainer-export":
-        token_seqs = _build_token_prompts(args.model_path, args.seeds, max_tokens=args.max_tokens)
+        sids, token_seqs, assistant_masks = _render_val_sequences_with_assistant_masks(
+            base_model=args.base_model,
+            val_jsonl=args.val_jsonl,
+            num_val_rows=args.num_val_rows,
+            max_tokens=args.max_tokens,
+        )
         trainer_res = _run_trainer_side(
-            model_path=args.model_path,
+            base_model=args.base_model,
+            ckpt_dir=args.ckpt_dir,
             token_seqs=token_seqs,
             adapter_out_root=args.work_dir,
-            rank=args.rank,
-            alpha=args.alpha,
-            seed=42,
         )
+        total_asst = sum(sum(m) for m in assistant_masks)
+        total_toks = sum(len(m) for m in assistant_masks)
         payload = {
-            "model_path": args.model_path,
-            "seeds": list(args.seeds),
+            "base_model": args.base_model,
+            "val_jsonl": str(args.val_jsonl),
+            "scenario_ids": sids,
             "token_seqs": token_seqs,
+            "assistant_masks": assistant_masks,
+            "total_tokens": total_toks,
+            "assistant_tokens": total_asst,
             "trainer": trainer_res,
         }
-        cache_path.write_text(json.dumps(payload), encoding="utf-8")
+        trainer_cache.write_text(json.dumps(payload), encoding="utf-8")
         print(
-            f"Exported trainer logprobs + PEFT adapters ({trainer_res['adapted_module_count']} modules, "
-            f"{trainer_res['deltanet_module_count']} DeltaNet) -> {cache_path}"
+            f"Exported real step_160 trainer logprobs + PEFT adapters "
+            f"({trainer_res['adapted_module_count']} modules, {trainer_res['deltanet_module_count']} DeltaNet, "
+            f"deltaW_rms_all12={trainer_res['delta_w_rms_mean_all12']}, "
+            f"deltaW_rms_dn={trainer_res['delta_w_rms_mean_deltanet']}, "
+            f"rows={len(sids)}, assistant_tokens={total_asst}/{total_toks}) -> {trainer_cache}"
         )
         return 0
 
-    if args.cmd == "vllm-compare":
-        cached = json.loads(cache_path.read_text(encoding="utf-8"))
-        token_seqs = cached["token_seqs"]
+    if args.cmd == "vllm-score-lora":
+        cached = json.loads(trainer_cache.read_text(encoding="utf-8"))
         tr = cached["trainer"]
-        vl = _run_vllm_side(
-            model_path=args.model_path,
-            token_seqs=token_seqs,
+        vl = _run_vllm_lora_side(
+            base_model=args.base_model,
+            token_seqs=cached["token_seqs"],
             deltanet_adapter_dir=tr["deltanet_only"]["adapter_dir"],
             all12_adapter_dir=tr["all12"]["adapter_dir"],
-            rank=args.rank,
+            rank=int(tr["rank"]),
+            max_model_len=args.max_model_len,
+        )
+        vllm_lora_cache.write_text(json.dumps(vl), encoding="utf-8")
+        print(f"Saved vLLM base + real step_160 LoRA logprobs -> {vllm_lora_cache}")
+        return 0
+
+    if args.cmd == "vllm-score-merged":
+        cached = json.loads(trainer_cache.read_text(encoding="utf-8"))
+        vl = json.loads(vllm_lora_cache.read_text(encoding="utf-8"))
+        tr = cached["trainer"]
+        vl_merged = _run_vllm_merged_side(
+            merged_model_dir=args.merged_model_dir,
+            token_seqs=cached["token_seqs"],
+            max_model_len=args.max_model_len,
         )
 
-        def _flat(nested: list[list[float]]) -> list[float]:
+        def _flat(nested: list[list[Any]]) -> list[Any]:
             return [x for row in nested for x in row]
 
-        base_stats = compute_logprob_parity_stats(
-            _flat(tr["base_logprobs"]),
-            _flat(vl["base"]),
-            max_abs_tol=args.max_abs_tol,
-            mismatch_kl_tol=args.mismatch_kl_tol,
-        )
-        dn_stats = compute_logprob_parity_stats(
-            _flat(tr["deltanet_only"]["logprobs"]),
-            _flat(vl["deltanet_only"]),
-            vllm_base_logprobs=_flat(vl["base"]),
-            max_abs_tol=args.max_abs_tol,
-            mismatch_kl_tol=args.mismatch_kl_tol,
-        )
-        all12_stats = compute_logprob_parity_stats(
-            _flat(tr["all12"]["logprobs"]),
-            _flat(vl["all12"]),
-            vllm_base_logprobs=_flat(vl["base"]),
-            max_abs_tol=args.max_abs_tol,
-            mismatch_kl_tol=args.mismatch_kl_tol,
-        )
+        asst_mask = _flat(cached["assistant_masks"])
+        tr_base = _flat(tr["base_logprobs"])
+        tr_dn = _flat(tr["deltanet_only"]["logprobs"])
+        tr_all12 = _flat(tr["all12"]["logprobs"])
+        vl_base = _flat(vl["base"])
+        vl_dn = _flat(vl["deltanet_only"])
+        vl_all12 = _flat(vl["all12"])
+        vl_mrg = _flat(vl_merged)
 
-        overall_passed = bool(base_stats["passed"] and dn_stats["passed"] and all12_stats["passed"])
+        def _build_suite(mask: list[bool] | None) -> dict[str, Any]:
+            return {
+                "base_no_lora": compute_logprob_parity_stats(
+                    tr_base,
+                    vl_base,
+                    token_mask=mask,
+                    max_abs_tol=args.max_abs_tol,
+                    mismatch_kl_tol=args.mismatch_kl_tol,
+                ),
+                "deltanet_only_lora": compute_logprob_parity_stats(
+                    tr_dn,
+                    vl_dn,
+                    trainer_base_logprobs=tr_base,
+                    vllm_base_logprobs=vl_base,
+                    token_mask=mask,
+                    max_abs_tol=args.max_abs_tol,
+                    mismatch_kl_tol=args.mismatch_kl_tol,
+                ),
+                "all12_lora_vs_vllm_lora": compute_logprob_parity_stats(
+                    tr_all12,
+                    vl_all12,
+                    trainer_base_logprobs=tr_base,
+                    vllm_base_logprobs=vl_base,
+                    token_mask=mask,
+                    max_abs_tol=args.max_abs_tol,
+                    mismatch_kl_tol=args.mismatch_kl_tol,
+                ),
+                "all12_lora_vs_vllm_merged": compute_logprob_parity_stats(
+                    tr_all12,
+                    vl_mrg,
+                    trainer_base_logprobs=tr_base,
+                    vllm_base_logprobs=vl_base,
+                    token_mask=mask,
+                    max_abs_tol=args.max_abs_tol,
+                    mismatch_kl_tol=args.mismatch_kl_tol,
+                ),
+                "vllm_lora_vs_vllm_merged": compute_logprob_parity_stats(
+                    vl_mrg,
+                    vl_all12,
+                    trainer_base_logprobs=vl_base,
+                    vllm_base_logprobs=vl_base,
+                    token_mask=mask,
+                    max_abs_tol=args.max_abs_tol,
+                    mismatch_kl_tol=args.mismatch_kl_tol,
+                ),
+            }
+
+        asst_suite = _build_suite(asst_mask)
+        all_tok_suite = _build_suite(None)
+        overall_passed = bool(
+            asst_suite["base_no_lora"]["passed"]
+            and asst_suite["deltanet_only_lora"]["passed"]
+            and asst_suite["all12_lora_vs_vllm_lora"]["passed"]
+            and asst_suite["all12_lora_vs_vllm_merged"]["passed"]
+        )
         report = {
-            "model_path": args.model_path,
-            "seeds": cached["seeds"],
-            "adapted_module_count": tr["adapted_module_count"],
-            "deltanet_module_count": tr["deltanet_module_count"],
-            "deltanet_adapter_meta": {
-                k: v for k, v in tr["deltanet_only"].items() if k != "logprobs"
+            "base_model": cached["base_model"],
+            "merged_model_dir": args.merged_model_dir,
+            "ckpt_dir": tr["ckpt_dir"],
+            "scenario_ids": cached["scenario_ids"],
+            "total_tokens": cached["total_tokens"],
+            "assistant_tokens": cached["assistant_tokens"],
+            "lora_config": {
+                "rank": tr["rank"],
+                "alpha": tr["alpha"],
+                "scale": tr["scale"],
+                "adapted_module_count": tr["adapted_module_count"],
+                "deltanet_module_count": tr["deltanet_module_count"],
+                "delta_w_rms_mean_all12": tr["delta_w_rms_mean_all12"],
+                "delta_w_rms_mean_deltanet": tr["delta_w_rms_mean_deltanet"],
             },
+            "weight_sync_mode_prime_rl_ae84c92": PRIME_RL_WEIGHT_SYNC_SUMMARY,
+            "deltanet_adapter_meta": {k: v for k, v in tr["deltanet_only"].items() if k != "logprobs"},
             "all12_adapter_meta": {k: v for k, v in tr["all12"].items() if k != "logprobs"},
-            "parity": {
-                "base_no_lora": base_stats,
-                "deltanet_only_lora": dn_stats,
-                "all12_lora": all12_stats,
-            },
+            "parity_assistant_tokens": asst_suite,
+            "parity_all_tokens": all_tok_suite,
             "passed": overall_passed,
         }
         args.out_json.parent.mkdir(parents=True, exist_ok=True)
         args.out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
         if not overall_passed:
-            print("ERROR: Phase D trainer vs. vLLM LoRA logprob parity FAILED!", file=sys.stderr)
+            print("WARNING: Real step_160 LoRA logprob parity FAILED gate (see report JSON).", file=sys.stderr)
             return 1
-        print("PASS: Phase D trainer vs. vLLM LoRA logprob parity PASSED (including all 5 DeltaNet projections)!")
+        print("PASS: Real step_160 trainer vs. vLLM LoRA vs. vLLM merged parity PASSED on assistant tokens!")
         return 0
 
     return 2

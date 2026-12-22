@@ -1612,29 +1612,189 @@ def test_phase_d_seed_disjointness_and_rl_configs_clean() -> None:
 
 
 def test_phase_d_logprob_parity_stats_and_deltanet_active_guard() -> None:
-    """Verify trainer-vs-vLLM logprob parity tolerances and the DeltaNet active-shift check."""
+    """Verify assistant-token masked parity stats (mean/p99/max/KL(vLLM||trainer)/shifts) and GRPO group variance."""
     import verify_phase_d_preflight as pf
 
-    base_lps = [-2.0, -1.5, -0.8, -3.1]
-    # Active adapter shifts logprobs materially (~0.08) and matches trainer within tolerances
-    tr_lps = [-1.92, -1.58, -0.75, -3.02]
-    vl_lps = [-1.925, -1.576, -0.754, -3.018]
-    ok = pf.compute_logprob_parity_stats(tr_lps, vl_lps, vllm_base_logprobs=base_lps)
+    # First token is a prompt token with huge dummy diff (masked out); tokens 1..4 are assistant tokens
+    base_lps = [-9.0, -2.0, -1.5, -0.8, -3.1]
+    tr_lps = [-1.0, -1.92, -1.58, -0.75, -3.02]
+    vl_lps = [-9.0, -1.925, -1.576, -0.754, -3.018]
+    asst_mask = [False, True, True, True, True]
+
+    ok = pf.compute_logprob_parity_stats(
+        tr_lps,
+        vl_lps,
+        trainer_base_logprobs=base_lps,
+        vllm_base_logprobs=base_lps,
+        token_mask=asst_mask,
+    )
+    assert ok["tokens_compared"] == 4
     assert ok["passed"] is True
     assert ok["adapter_active_ok"] is True
-    assert ok["max_abs_diff"] < 0.01
-    assert ok["mismatch_kl"] < 1e-4
-    assert ok["vllm_adapter_vs_base_max_abs"] >= 0.05
+    assert ok["max_abs_logp_diff"] < 0.01
+    assert ok["p99_abs_logp_diff"] <= ok["max_abs_logp_diff"]
+    assert ok["mean_abs_logp_diff"] <= ok["p99_abs_logp_diff"]
+    assert ok["kl_vllm_to_trainer"] < 1e-4
+    assert ok["trainer_shift_vs_base"]["max_abs"] >= 0.05
+    assert ok["vllm_shift_vs_base"]["max_abs"] >= 0.05
 
     # Silently-ignored adapter in vLLM (identical to base -> 0 shift) MUST fail adapter_active_ok
-    silent_drop = pf.compute_logprob_parity_stats(base_lps, base_lps, vllm_base_logprobs=base_lps)
+    silent_drop = pf.compute_logprob_parity_stats(
+        tr_lps,
+        base_lps,
+        trainer_base_logprobs=base_lps,
+        vllm_base_logprobs=base_lps,
+        token_mask=asst_mask,
+    )
     assert silent_drop["adapter_active_ok"] is False
     assert silent_drop["passed"] is False
 
     # Divergence exceeding max_abs_tol (0.12) or mismatch_kl_tol (2e-4) MUST fail
-    bad_lps = [-1.70, -1.58, -0.75, -3.02]
-    fail = pf.compute_logprob_parity_stats(tr_lps, bad_lps, vllm_base_logprobs=base_lps)
+    bad_lps = [-9.0, -1.70, -1.58, -0.75, -3.02]
+    fail = pf.compute_logprob_parity_stats(
+        tr_lps,
+        bad_lps,
+        trainer_base_logprobs=base_lps,
+        vllm_base_logprobs=base_lps,
+        token_mask=asst_mask,
+    )
     assert fail["passed"] is False
-    assert fail["max_abs_diff"] > pf.DEFAULT_MAX_ABS_TOL
+    assert fail["max_abs_logp_diff"] > pf.DEFAULT_MAX_ABS_TOL
+
+    # GRPO group-variance summary (pass/4 histogram + non-flat group rate)
+    rows = [
+        # Seed 3000 (real, mixed 2/4 -> non-flat)
+        {**_make_row(scenario_id="S3000", is_decoy=False, passed=True, reward=1.0), "seed": 3000},
+        {**_make_row(scenario_id="S3000", is_decoy=False, passed=True, reward=1.0), "seed": 3000},
+        {**_make_row(scenario_id="S3000", is_decoy=False, passed=False, reward=0.2), "seed": 3000},
+        {**_make_row(scenario_id="S3000", is_decoy=False, passed=False, reward=-0.5), "seed": 3000},
+        # Seed 3001 (real, 0/4 flat all -1.0 -> flat)
+        {**_make_row(scenario_id="S3001", is_decoy=False, passed=False, reward=-1.0), "seed": 3001},
+        {**_make_row(scenario_id="S3001", is_decoy=False, passed=False, reward=-1.0), "seed": 3001},
+        {**_make_row(scenario_id="S3001", is_decoy=False, passed=False, reward=-1.0), "seed": 3001},
+        {**_make_row(scenario_id="S3001", is_decoy=False, passed=False, reward=-1.0), "seed": 3001},
+        # Seed 3002 (decoy, 4/4 all +1.0 -> flat)
+        {**_make_row(scenario_id="S3002", is_decoy=True, passed=True, reward=1.0), "seed": 3002},
+        {**_make_row(scenario_id="S3002", is_decoy=True, passed=True, reward=1.0), "seed": 3002},
+        {**_make_row(scenario_id="S3002", is_decoy=True, passed=True, reward=1.0), "seed": 3002},
+        {**_make_row(scenario_id="S3002", is_decoy=True, passed=True, reward=1.0), "seed": 3002},
+    ]
+    gv = pf.summarize_group_variance(rows)
+    assert gv["overall"]["seed_count"] == 3
+    assert gv["overall"]["non_flat_groups"] == 1
+    assert gv["real_violation"]["pass_histogram"] == {"0": 1, "2": 1}
+    assert gv["real_violation"]["non_flat_group_rate"] == 0.5
+    assert gv["real_violation"]["mixed_pass_groups"] == 1
+    assert gv["real_violation"]["zero_pass_flat_groups"] == 1
+    assert gv["decoy"]["all_pass_groups"] == 1
+
+
+def test_sft_v2_cap_comparisons_and_verdict_invariant_benzoates(tmp_path: Path) -> None:
+    """Verify SFT v2 cap comparisons recompute accurately and benzoates/Sections 2-3 are verdict-invariant."""
+    import re
+    from decimal import Decimal
+
+    import export_stage3_sft_qwen35 as exp_mod
+
+    # Export a focused v2 subset covering violating cap (315), compliant benzoate (309, 349),
+    # violating benzoate (321), and missing-doc/allergen IE (307)
+    manifest = exp_mod.export_qwen35_sft_dataset(
+        tmp_path,
+        train_spec=[
+            ("messy_compound", 307, 1),  # missing-doc / allergen IE
+            ("messy_compound", 309, 1),  # compliant benzoate (EU) + drug claim (US)
+            ("messy_compound", 315, 1),  # violating ALPHA-ARBUTIN cap + compliant HYDROQUINONE impurity
+            ("messy_compound", 321, 1),  # violating benzoate cap
+            ("messy_compound", 349, 1),  # fully COMPLIANT benzoate decoy
+        ],
+        val_count=2,
+        val_start_index=2000,
+        rl_train_spec=[("small_rl", 0, 2)],
+        eval_split_count=5,
+        dataset_version="v2",
+    )
+    assert manifest["dataset_version"] == "v2"
+    assert manifest["explicit_cap_comparisons_and_verdict_invariant_fields"] is True
+    assert len(exp_mod.EXPECTED_V2_TRAIN_SHA256) == 64
+    assert len(exp_mod.EXPECTED_V2_VAL_SHA256) == 64
+
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "train.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len(rows) == 5
+
+    cap_pct_re = re.compile(
+        r"^\s*-\s*Cap check:\s+([A-Z0-9\-\s\+]+?)\s+([0-9]+(?:\.[0-9]+)?)%\s+vs\s+"
+        r"([A-Z0-9_]+)\s+cap\s+([0-9]+(?:\.[0-9]+)?)%\s+\(([^)]+)\)\s+->\s+(EXCEEDS|within limit|exempt .+)\.$"
+    )
+    cap_ppm_re = re.compile(
+        r"^\s*-\s*Cap check:\s+Impurity\s+([A-Z0-9\-\s]+?)\s+([0-9]+(?:\.[0-9]+)?)\s+ppm\s+vs\s+"
+        r"([A-Z0-9_]+)\s+cap\s+([0-9]+(?:\.[0-9]+)?)\s+ppm\s+->\s+(EXCEEDS|within limit)\.$"
+    )
+
+    seen_exceeds = 0
+    seen_within = 0
+    seen_exempt = 0
+    seen_benz_compliant = 0
+    seen_benz_violating = 0
+
+    for row in rows:
+        sub = json.loads(row["messages"][-2]["tool_calls"][0]["function"]["arguments"])
+        rc = row["messages"][-2]["reasoning_content"]
+        rcp = sub.get("resolved_concentrations_pct") or {}
+        vrules = {v["rule_id"] for v in sub["violations"]}
+
+        # 1. Verdict-invariant Section 3 fields across ALL verdicts (COMPLIANT, NON_COMPLIANT, IE)
+        assert "market_verdicts =" in rc
+        assert ("Blocking evidence check:" in rc) or ("BLOCKING MISSING EVIDENCE" in rc)
+        assert ("VIOLATION [" in rc) or ("Violations summary: none." in rc)
+
+        # 2. Verdict-invariant benzoate key in BOTH submit_audit and reasoning
+        if any("BENZO" in k.upper() and "PEROXIDE" not in k.upper() for k in rcp):
+            assert "BENZOIC ACID EQUIVALENTS" in rcp
+            assert "BENZOIC ACID EQUIVALENTS =" in rc
+            assert "vs EU_ANNEX_V_1 cap" in rc
+            if "EU_ANNEX_V_1" in vrules:
+                seen_benz_violating += 1
+                assert "vs EU_ANNEX_V_1 cap 0.5% (leave_on_face) -> EXCEEDS." in rc
+            else:
+                seen_benz_compliant += 1
+                assert "vs EU_ANNEX_V_1 cap 0.5% (leave_on_face) -> within limit." in rc
+
+        # 3. Parse and numerically verify EVERY Cap check line
+        for ln in rc.splitlines():
+            if not ln.strip().startswith("- Cap check:"):
+                continue
+            m_pct = cap_pct_re.match(ln)
+            m_ppm = cap_ppm_re.match(ln)
+            assert m_pct or m_ppm, f"Unparseable v2 Cap check line: {ln}"
+            if m_pct:
+                meas, cap, verdict = Decimal(m_pct.group(2)), Decimal(m_pct.group(4)), m_pct.group(6)
+                if verdict == "EXCEEDS":
+                    assert meas > cap
+                    seen_exceeds += 1
+                elif verdict == "within limit":
+                    assert meas <= cap
+                    seen_within += 1
+                else:
+                    assert verdict.startswith("exempt")
+                    seen_exempt += 1
+            elif m_ppm:
+                meas, cap, verdict = Decimal(m_ppm.group(2)), Decimal(m_ppm.group(4)), m_ppm.group(5)
+                if verdict == "EXCEEDS":
+                    assert meas > cap
+                    seen_exceeds += 1
+                else:
+                    assert meas <= cap
+                    seen_within += 1
+
+    assert seen_exceeds >= 2
+    assert seen_within >= 4
+    assert seen_exempt >= 1
+    assert seen_benz_compliant == 2
+    assert seen_benz_violating == 1
+
 
 

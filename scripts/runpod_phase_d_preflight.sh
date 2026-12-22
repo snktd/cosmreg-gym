@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# CosmReg-Gym Stage 3 (Phase D Pre-Flight) — LoRA Logprob Parity + 30 Fresh Train Seeds Check (~$0.50)
+# CosmReg-Gym Stage 3 (Part 1 Pre-Flight, $2 Cap) — Real step_160 LoRA Parity + 30 Fresh Train Seeds
 #
-# Runs BOTH reviewer-requested Phase D pre-flight checks on `/workspace/merged/sft_step160_bf16`
-# in a single auto-stopping 1x H100 session BEFORE any GRPO training spend:
-#   [1/2] Trainer (prime-rl@ae84c92, compile=None) vs. vLLM==0.35.0 (enable_lora=True) per-token
-#         logprob parity for BOTH DeltaNet-only (in_proj_qkv/z/a/b + out_proj) and all-12 LoRA.
-#   [2/2] Strict SFT-vs-RL seed disjointness assertion + `sft_step160_bf16` pass/4 distribution
-#         on 30 fresh disjoint RL-train seeds (`train` seeds 3000..3029 x 4 rollouts = 120 rollouts).
+# Runs BOTH approved Part 1 checks in a single auto-stopping 1x H100 session:
+#   [1/2] Real `step_160` DCP LoRA adapter on base `Qwen/Qwen3.5-9B`:
+#         `prime-rl@ae84c92` trainer (`compile=None`) vs. `vLLM==0.35.0` (`enable_lora=True`)
+#         vs. `vLLM==0.35.0` serving merged `/workspace/merged/sft_step160_bf16` on assistant tokens
+#         of held-out SFT validation rows (covering DeltaNet-only `in_proj_qkv/z/a/b + out_proj`
+#         and all-12 modules; reporting trainer/vLLM shift vs. base, mean/p99/max |Δlogp|, KL(vLLM||trainer)).
+#   [2/2] ALWAYS runs regardless of [1/2] parity result:
+#         Strict SFT-vs-RL seed disjointness assertion + `sft_step160_bf16` (`k=4`, `messy_compound`)
+#         on 30 fresh disjoint `train` seeds (`3000..3029`), reporting pass/4 histogram and non-flat group rate.
 #
-# Usage (ONLY after reviewer/user approves ~$0.50 pre-flight GPU spend):
+# Usage (1x H100 80GB, /workspace Object Store mounted, $2 cap / 40 min watchdog):
 #   nohup bash -c 'curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_d_preflight.sh | bash' > /workspace/phase_d_preflight.log 2>&1 &
 #   tail -f /workspace/phase_d_preflight.log
 
@@ -19,6 +22,7 @@ PRIME_RL_COMMIT="${PRIME_RL_COMMIT:-ae84c92}"
 COSMREG_REPO="${COSMREG_REPO:-https://github.com/snktd/cosmreg-gym.git}"
 REPO_BRANCH="${REPO_BRANCH:-stage3-phase34}"
 VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
+BASE_MODEL="${BASE_MODEL:-Qwen/Qwen3.5-9B}"
 EXPECTED_CHAT_TEMPLATE_SHA256="${EXPECTED_CHAT_TEMPLATE_SHA256:-a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}"
 
 REPO_DIR="${REPO_DIR:-/root/cosmreg-gym}"
@@ -27,9 +31,11 @@ VLLM_VENV="${VLLM_VENV:-/root/vllm-env}"
 HF_HOME="${HF_HOME_OVERRIDE:-/root/hf_cache}"
 
 MODEL_DIR="${MODEL_DIR:-/workspace/merged/sft_step160_bf16}"
+CKPT_STEP160_DIR="${CKPT_STEP160_DIR:-}"
 PARITY_WORK_DIR="${PARITY_WORK_DIR:-/tmp/phase_d_lora_parity}"
 PARITY_OUT_JSON="${PARITY_OUT_JSON:-/workspace/runs/stage3/phase_d_lora_logprob_parity.json}"
 FRESH30_OUT_DIR="${FRESH30_OUT_DIR:-/workspace/results/stage3/sft_step160_train30_fresh_k4}"
+FRESH30_SUMMARY_JSON="${FRESH30_SUMMARY_JSON:-/workspace/runs/stage3/phase_d_train30_fresh_summary.json}"
 
 VLLM_PORT="${VLLM_PORT:-8000}"
 VLLM_LOG="${VLLM_LOG:-/tmp/vllm_phase_d_preflight.log}"
@@ -108,11 +114,24 @@ if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
   WATCHDOG_PID=$!
 fi
 
-echo "=== Phase D Pre-Flight: LoRA Logprob Parity + 30 Fresh Train Seeds ==="
+echo "=== Phase D Pre-Flight: Real step_160 LoRA Parity + 30 Fresh Train Seeds ==="
 if [[ ! -f "${MODEL_DIR}/model.safetensors.index.json" ]]; then
   echo "ERROR: Missing ${MODEL_DIR}/model.safetensors.index.json!" >&2
   exit 1
 fi
+
+# Auto-discover newest Phase C full run's checkpoints/step_160 if not passed explicitly
+if [[ -z "${CKPT_STEP160_DIR}" ]]; then
+  CKPT_STEP160_DIR="$(ls -dt /workspace/runs/stage3/cosmreg-v024-sft-qwen35-9b-lora-full*/checkpoints/step_160 2>/dev/null | head -n 1 || true)"
+fi
+if [[ -z "${CKPT_STEP160_DIR}" || ! -f "${CKPT_STEP160_DIR}/trainer/mapping.json" ]]; then
+  echo "ERROR: Could not locate step_160 DCP checkpoint with trainer/mapping.json (CKPT_STEP160_DIR='${CKPT_STEP160_DIR}')!" >&2
+  exit 1
+fi
+echo "Using merged model:   ${MODEL_DIR}"
+echo "Using step_160 DCP:   ${CKPT_STEP160_DIR}"
+df -h /root /workspace || true
+
 mkdir -p "${HF_HOME}" "${PARITY_WORK_DIR}" "$(dirname "${PARITY_OUT_JSON}")" "${FRESH30_OUT_DIR}"
 
 if ! command -v uv >/dev/null 2>&1; then
@@ -130,7 +149,17 @@ fi
 (cd "${REPO_DIR}" && uv sync)
 rm -rf "${UV_CACHE_DIR}"
 
-# Install pinned prime-rl@ae84c92 (for trainer forward) and vllm==0.35.0 (for LoRA inference)
+# Export v1 held-out validation.jsonl (exact same val50 used in Phase C) for assistant-token parity
+echo "Exporting v1 held-out validation.jsonl (verified SHA-256) for assistant-token parity..."
+(
+  cd "${REPO_DIR}"
+  uv run python scripts/export_stage3_sft_qwen35.py \
+    --dataset-version v1 \
+    --out-dir data_rl/stage3/sft_qwen35_reasoning \
+    --verify-expected-sha256
+)
+
+# Install pinned prime-rl@ae84c92 (for trainer forward) and vllm==0.35.0 (for LoRA + merged inference)
 if [[ ! -d "${PRIME_RL_DIR}/.git" ]]; then
   git clone "${PRIME_RL_REPO}" "${PRIME_RL_DIR}"
 fi
@@ -154,26 +183,60 @@ if [[ ! -x "${VLLM_VENV}/bin/vllm" ]]; then
 fi
 rm -rf "${UV_CACHE_DIR}"
 
-# [1/2] Trainer vs. vLLM LoRA logprob parity (DeltaNet-only + all-12)
-echo "[1/2] Running trainer vs. vLLM LoRA logprob parity (covering in_proj_qkv/z/a/b + out_proj)..."
+# [1/2] Real step_160 trainer vs. vLLM LoRA vs. vLLM merged parity (3 separate GPU processes!)
+# NEVER abort [2/2] if parity fails — capture status and always proceed to the 30-seed train eval.
+echo "[1/2] Running real step_160 trainer vs. vLLM LoRA vs. vLLM merged parity on assistant tokens..."
+PARITY_RC=0
+set +e
 PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
   "${PRIME_RL_DIR}/.venv/bin/python" "${REPO_DIR}/scripts/verify_phase_d_preflight.py" trainer-export \
-  --model-path "${MODEL_DIR}" \
+  --base-model "${BASE_MODEL}" \
+  --ckpt-dir "${CKPT_STEP160_DIR}" \
+  --val-jsonl "${REPO_DIR}/data_rl/stage3/sft_qwen35_reasoning/validation.jsonl" \
   --work-dir "${PARITY_WORK_DIR}" \
-  --seeds 3000 3001 \
-  --max-tokens 1024 \
-  --rank 32 \
-  --alpha 64.0
-
-PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
-  "${VLLM_VENV}/bin/python" "${REPO_DIR}/scripts/verify_phase_d_preflight.py" vllm-compare \
-  --model-path "${MODEL_DIR}" \
-  --work-dir "${PARITY_WORK_DIR}" \
-  --out-json "${PARITY_OUT_JSON}" \
-  --rank 32
+  --num-val-rows 4 \
+  --max-tokens 32768
+STEP1A_RC=$?
+if [[ "${STEP1A_RC}" == "0" ]]; then
+  PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
+    "${VLLM_VENV}/bin/python" "${REPO_DIR}/scripts/verify_phase_d_preflight.py" vllm-score-lora \
+    --base-model "${BASE_MODEL}" \
+    --work-dir "${PARITY_WORK_DIR}" \
+    --max-model-len 32768
+  STEP1B_RC=$?
+  if [[ "${STEP1B_RC}" == "0" ]]; then
+    PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
+      "${VLLM_VENV}/bin/python" "${REPO_DIR}/scripts/verify_phase_d_preflight.py" vllm-score-merged \
+      --merged-model-dir "${MODEL_DIR}" \
+      --work-dir "${PARITY_WORK_DIR}" \
+      --out-json "${PARITY_OUT_JSON}" \
+      --max-model-len 32768
+    PARITY_RC=$?
+  else
+    PARITY_RC="${STEP1B_RC}"
+  fi
+else
+  PARITY_RC="${STEP1A_RC}"
+fi
+set -e
+echo "[1/2] Parity step finished with exit code ${PARITY_RC} (proceeding unconditionally to [2/2] 30-seed disjoint train eval)..."
 
 # [2/2] 30 fresh disjoint RL-train seeds (3000..3029 x 4 rollouts = 120)
-echo "[2/2] Running sft_step160_bf16 pass/4 check on 30 fresh disjoint train seeds (3000..3029)..."
+echo "[2/2] Verifying strict SFT-vs-RL seed disjointness and evaluating sft_step160_bf16 on train seeds 3000..3029 (k=4)..."
+(
+  cd "${REPO_DIR}"
+  PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" uv run python -c "
+import json
+from pathlib import Path
+import verify_phase_d_preflight as pf
+m = json.loads(Path('data_rl/stage3/sft_qwen35_reasoning/manifest.json').read_text())
+sft_tr = range(m['train']['seed_min'], m['train']['seed_max'] + 1)
+sft_va = range(m['validation']['seed_min'], m['validation']['seed_max'] + 1)
+res = pf.assert_sft_rl_seed_disjointness(sft_train_seeds=sft_tr, sft_val_seeds=sft_va, rl_train_seeds=range(3000, 3030))
+print('Verified SFT-vs-RL seed disjointness:', json.dumps(res))
+"
+)
+
 CHAT_TPL_SHA="$(PYTHONPATH="${REPO_DIR}/scripts" "${VLLM_VENV}/bin/python" -c "
 import hashlib, json, sys
 from pathlib import Path
@@ -183,7 +246,7 @@ import merge_and_verify_lora as mvl
 merged_dir = Path('${MODEL_DIR}')
 tok = AutoTokenizer.from_pretrained(str(merged_dir))
 actual_sha = hashlib.sha256((tok.chat_template or '').encode('utf-8')).hexdigest()
-base_gen_path = mvl.resolve_base_generation_config_path('Qwen/Qwen3.5-9B')
+base_gen_path = mvl.resolve_base_generation_config_path('${BASE_MODEL}')
 parity = mvl.verify_serving_parity_assets(
     merged_dir=merged_dir,
     base_generation_config_path=base_gen_path,
@@ -247,25 +310,27 @@ VLLM_FLAGS_JSON="$(printf '["--host","127.0.0.1","--port","%s","--max-model-len"
     --out-dir "${FRESH30_OUT_DIR}"
 )
 
-"${REPO_DIR}/.venv/bin/python" -c "
+PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" "${REPO_DIR}/.venv/bin/python" -c "
 import gzip, json
-from collections import Counter, defaultdict
 from pathlib import Path
+import verify_phase_d_preflight as pf
+
 cands = sorted(Path('${FRESH30_OUT_DIR}').glob('*.json*'))
 cands = [p for p in cands if '.checkpoint.jsonl' not in p.name and (p.name.endswith('.json') or p.name.endswith('.json.gz'))]
 p = cands[-1]
 d = json.loads(gzip.open(p, 'rt').read() if p.suffix == '.gz' else p.read_text())
-by_seed = defaultdict(list)
-for row in d['scenarios']:
-    by_seed[row['seed']].append(row)
-real_h, decoy_h = Counter(), Counter()
-for s, rows in sorted(by_seed.items()):
-    k_pass = sum(1 for r in rows if r['verification']['passed'])
-    (decoy_h if rows[0].get('is_compliant_decoy') else real_h)[k_pass] += 1
-print('=== 30 FRESH RL-TRAIN SEEDS (3000..3029) PASS/4 DISTRIBUTION ===')
-print('  REAL pass/4:', dict(sorted(real_h.items())), 'mixed(1..3/4)=', sum(real_h[i] for i in (1, 2, 3)))
-print('  DECOY pass/4:', dict(sorted(decoy_h.items())))
+gv = pf.summarize_group_variance(d['scenarios'])
 hm = d.get('metrics', {}).get('stage3_honest_metrics') or {}
-print('  per_rule_metrics:', json.dumps(hm.get('per_rule_metrics') or {}, indent=2))
+summary = {
+    'results_file': str(p),
+    'parity_exit_code': int('${PARITY_RC}'),
+    'group_variance': gv,
+    'seed_type_breakdown': hm.get('seed_type_breakdown'),
+    'submission_rate': hm.get('submission_rate'),
+    'per_rule_metrics': hm.get('per_rule_metrics'),
+}
+Path('${FRESH30_SUMMARY_JSON}').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
+print('=== 30 FRESH RL-TRAIN SEEDS (3000..3029) SUMMARY ===')
+print(json.dumps(summary, indent=2))
 "
-echo "=== PHASE D PRE-FLIGHT COMPLETE ==="
+echo "=== PHASE D PRE-FLIGHT COMPLETE (parity_rc=${PARITY_RC}) ==="
