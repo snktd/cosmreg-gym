@@ -1300,6 +1300,55 @@ def test_merge_preserves_native_base_hf_dtypes() -> None:
         mvl.verify_merged_keys_and_dtypes(base_with_mtp, merged_bad_dtype)
 
 
+def test_copy_missing_base_assets_and_multimodal_check(tmp_path: Path) -> None:
+    """Assert missing multimodal processor files are synced from base without overwriting step_dir or copying shard indexes."""
+    import merge_and_verify_lora as mvl
 
+    step_dir = tmp_path / "step_2"
+    base_dir = tmp_path / "base_qwen35"
+    out_dir = tmp_path / "merged"
+    step_dir.mkdir()
+    base_dir.mkdir()
 
+    # Step dir has config.json + tokenizer.json (no preprocessor_config.json)
+    (step_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "architectures": ["Qwen3_5ForConditionalGeneration"],
+                "vision_config": {"depth": 27},
+                "source": "step_dir",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (step_dir / "tokenizer.json").write_text('{"from": "step_dir"}', encoding="utf-8")
 
+    # Base dir has preprocessor_config.json, video_preprocessor_config.json, chat_template.jinja,
+    # PLUS files that must NEVER overwrite step_dir or be copied (index/weights)
+    (base_dir / "config.json").write_text('{"source": "base_dir"}', encoding="utf-8")
+    (base_dir / "preprocessor_config.json").write_text('{"image_processor_type": "Qwen2VLImageProcessor"}', encoding="utf-8")
+    (base_dir / "video_preprocessor_config.json").write_text('{"video_processor_type": "Qwen2VLVideoProcessor"}', encoding="utf-8")
+    (base_dir / "chat_template.jinja").write_text("{{ messages }}", encoding="utf-8")
+    (base_dir / "model.safetensors.index.json").write_text('{"weight_map": {"mtp.fc.weight": "s1"}}', encoding="utf-8")
+    (base_dir / "model-00001-of-00004.safetensors").write_bytes(b"fake")
+
+    copied_step = mvl.copy_missing_assets_from_dir(step_dir, out_dir)
+    assert copied_step == ["config.json", "tokenizer.json"]
+
+    # Before syncing base assets, multimodal verification MUST fail loudly on missing preprocessor_config.json
+    with pytest.raises(FileNotFoundError, match="preprocessor_config.json"):
+        mvl.verify_required_model_assets(out_dir)
+
+    # Syncing from local base_dir fills only missing non-weight assets and passes verification
+    copied_base = mvl.sync_missing_base_assets(str(base_dir), out_dir)
+    assert copied_base == [
+        "chat_template.jinja",
+        "preprocessor_config.json",
+        "video_preprocessor_config.json",
+    ]
+    # step_dir's config.json must NOT be overwritten
+    assert json.loads((out_dir / "config.json").read_text(encoding="utf-8"))["source"] == "step_dir"
+    # Index & weight files must NEVER be copied
+    assert not (out_dir / "model.safetensors.index.json").exists()
+    assert not (out_dir / "model-00001-of-00004.safetensors").exists()
+    mvl.verify_required_model_assets(out_dir)

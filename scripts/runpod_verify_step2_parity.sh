@@ -45,11 +45,15 @@ VLLM_PORT="${VLLM_PORT:-8000}"
 VLLM_LOG="${VLLM_LOG:-/tmp/vllm_step2_verify.log}"
 CONCURRENCY="${CONCURRENCY:-12}"
 AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
+SKIP_PARITY="${SKIP_PARITY:-0}"
 MAX_MERGE_PENALTY_RATIO="${MAX_MERGE_PENALTY_RATIO:-0.10}"
 TRAINER_BASE_LOSS="${TRAINER_BASE_LOSS:-0.5601}"
-# Default cap: 3600s (~$3) on a fresh pod; 2400s (~$2) if /root already has prime-rl and Qwen3.5-9B cached.
+# Default cap: 1200s (~$1) for Step-4-only vLLM smoke (SKIP_PARITY=1);
+# 3600s (~$3) on a fresh full run; 2400s (~$2) if /root already has prime-rl and Qwen3.5-9B cached.
 if [[ -z "${MAX_RUNTIME_SECONDS:-}" ]]; then
-  if [[ -x "${PRIME_RL_DIR}/.venv/bin/sft" && -d "${HF_HOME}/hub/models--Qwen--Qwen3.5-9B" ]]; then
+  if [[ "${SKIP_PARITY}" == "1" ]]; then
+    MAX_RUNTIME_SECONDS=1200
+  elif [[ -x "${PRIME_RL_DIR}/.venv/bin/sft" && -d "${HF_HOME}/hub/models--Qwen--Qwen3.5-9B" ]]; then
     MAX_RUNTIME_SECONDS=2400
   else
     MAX_RUNTIME_SECONDS=3600
@@ -147,7 +151,7 @@ if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
   WATCHDOG_PID=$!
 fi
 
-echo "=== CosmReg-Gym Step-2 Parity & vLLM Smoke Verification ==="
+echo "=== CosmReg-Gym Step-2 Parity & vLLM Smoke Verification (SKIP_PARITY=${SKIP_PARITY}) ==="
 echo "RUN_DIR=${RUN_DIR}"
 echo "MERGED_DIR=${MERGED_DIR} | OUT_DIR=${OUT_DIR}"
 echo "PRIME_RL=${PRIME_RL_COMMIT} (expected transformers==${EXPECTED_TRANSFORMERS_VERSION}) | vLLM=${VLLM_VERSION}"
@@ -169,24 +173,35 @@ else
   nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader || true
 fi
 
-if [[ ! -f "${RUN_DIR}/checkpoints/step_2/trainer/mapping.json" ]]; then
-  echo "PREFLIGHT FAIL: Missing ${RUN_DIR}/checkpoints/step_2/trainer/mapping.json! Is /workspace mounted?" >&2
-  PREFLIGHT_FAIL=1
-fi
+if [[ "${SKIP_PARITY}" == "1" ]]; then
+  if [[ ! -f "${MERGED_DIR}/model.safetensors.index.json" ]]; then
+    echo "PREFLIGHT FAIL: SKIP_PARITY=1 requires existing ${MERGED_DIR}/model.safetensors.index.json!" >&2
+    PREFLIGHT_FAIL=1
+  fi
+  if [[ ! -f "${SUMMARY_JSON}" ]]; then
+    echo "PREFLIGHT FAIL: SKIP_PARITY=1 requires existing ${SUMMARY_JSON}!" >&2
+    PREFLIGHT_FAIL=1
+  fi
+else
+  if [[ ! -f "${RUN_DIR}/checkpoints/step_2/trainer/mapping.json" ]]; then
+    echo "PREFLIGHT FAIL: Missing ${RUN_DIR}/checkpoints/step_2/trainer/mapping.json! Is /workspace mounted?" >&2
+    PREFLIGHT_FAIL=1
+  fi
 
-if [[ ! -x "${PRIME_RL_DIR}/.venv/bin/sft" ]]; then
-  if ! command -v nvcc >/dev/null 2>&1; then
-    echo "PREFLIGHT FAIL: nvcc not found (required for fresh prime-rl install)." >&2
-    PREFLIGHT_FAIL=1
-  fi
-  if ! command -v gcc >/dev/null 2>&1 || ! command -v g++ >/dev/null 2>&1; then
-    echo "PREFLIGHT FAIL: gcc/g++ not found (required for fresh prime-rl install)." >&2
-    PREFLIGHT_FAIL=1
-  fi
-  ROOT_FREE_GB="$(df -BG --output=avail /root | tail -n 1 | tr -dc '0-9')"
-  if (( ROOT_FREE_GB < 50 )); then
-    echo "PREFLIGHT FAIL: /root free space is ${ROOT_FREE_GB} GiB (< 50 GiB required for fresh install)." >&2
-    PREFLIGHT_FAIL=1
+  if [[ ! -x "${PRIME_RL_DIR}/.venv/bin/sft" ]]; then
+    if ! command -v nvcc >/dev/null 2>&1; then
+      echo "PREFLIGHT FAIL: nvcc not found (required for fresh prime-rl install)." >&2
+      PREFLIGHT_FAIL=1
+    fi
+    if ! command -v gcc >/dev/null 2>&1 || ! command -v g++ >/dev/null 2>&1; then
+      echo "PREFLIGHT FAIL: gcc/g++ not found (required for fresh prime-rl install)." >&2
+      PREFLIGHT_FAIL=1
+    fi
+    ROOT_FREE_GB="$(df -BG --output=avail /root | tail -n 1 | tr -dc '0-9')"
+    if (( ROOT_FREE_GB < 50 )); then
+      echo "PREFLIGHT FAIL: /root free space is ${ROOT_FREE_GB} GiB (< 50 GiB required for fresh install)." >&2
+      PREFLIGHT_FAIL=1
+    fi
   fi
 fi
 
@@ -199,7 +214,7 @@ echo "Preflight PASSED."
 mkdir -p "${HF_HOME}" "${RUN_ROOT}" "$(dirname "${MERGED_DIR}")" "${OUT_DIR}"
 
 # ---------------------------------------------------------------------------
-# Setup CosmReg-Gym + SHA-256 verified validation.jsonl + pinned prime-rl@ae84c92
+# Setup CosmReg-Gym (+ pinned prime-rl@ae84c92 when SKIP_PARITY=0)
 # ---------------------------------------------------------------------------
 if ! command -v uv >/dev/null 2>&1; then
   curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -216,12 +231,15 @@ fi
 (
   cd "${REPO_DIR}"
   uv sync
-  uv run python scripts/export_stage3_sft_qwen35.py \
-    --out-dir data_rl/stage3/sft_qwen35_reasoning \
-    --verify-expected-sha256
+  if [[ "${SKIP_PARITY}" != "1" ]]; then
+    uv run python scripts/export_stage3_sft_qwen35.py \
+      --out-dir data_rl/stage3/sft_qwen35_reasoning \
+      --verify-expected-sha256
+  fi
 )
 rm -rf "${UV_CACHE_DIR}"
 
+if [[ "${SKIP_PARITY}" != "1" ]]; then
 if [[ ! -d "${PRIME_RL_DIR}/.git" ]]; then
   git clone "${PRIME_RL_REPO}" "${PRIME_RL_DIR}"
 fi
@@ -534,6 +552,18 @@ if [[ "${DECISION}" != "PROCEED" ]]; then
 fi
 
 echo "=== Step 3 CLEARED! Proceeding to [4/4] vLLM==${VLLM_VERSION} 5x4 val smoke ==="
+else
+  echo "=== SKIP_PARITY=1: verifying existing ${SUMMARY_JSON} cleared Step 3 ==="
+  "${REPO_DIR}/.venv/bin/python" -c "
+import json, sys
+from pathlib import Path
+s = json.loads(Path('${SUMMARY_JSON}').read_text(encoding='utf-8'))
+if not (s.get('gates') or {}).get('proceed_to_vllm'):
+    print('ERROR: existing summary JSON did not clear Step 3!', file=sys.stderr)
+    sys.exit(1)
+print('Verified existing Step 3 gate PASSED:', s['gates'])
+"
+fi
 
 # ---------------------------------------------------------------------------
 # [4/4] Serve merged step_2 via vLLM==0.35.0 and run 5 val seeds x 4 rollouts
@@ -548,6 +578,14 @@ else
   fi
 fi
 rm -rf "${UV_CACHE_DIR}"
+
+# Ensure merged dir has all required multimodal processor/config assets (e.g. preprocessor_config.json)
+PYTHONPATH="${REPO_DIR}/scripts" "${VLLM_VENV}/bin/python" -c "
+from pathlib import Path
+import merge_and_verify_lora as mvl
+copied = mvl.sync_missing_base_assets('Qwen/Qwen3.5-9B', Path('${MERGED_DIR}'))
+print('Synced missing base-model assets into ${MERGED_DIR}:', copied)
+"
 
 echo "Launching vLLM==${VLLM_VERSION} for ${MERGED_DIR}..."
 "${VLLM_VENV}/bin/vllm" serve "${MERGED_DIR}" \
@@ -583,7 +621,7 @@ if [[ "${READY}" != "1" ]]; then
   exit 1
 fi
 
-CHAT_TPL_SHA="$("${PRIME_RL_DIR}/.venv/bin/python" -c "
+CHAT_TPL_SHA="$("${VLLM_VENV}/bin/python" -c "
 import hashlib
 from transformers import AutoTokenizer
 t = AutoTokenizer.from_pretrained('${MERGED_DIR}')

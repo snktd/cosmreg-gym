@@ -115,6 +115,78 @@ def verify_merged_keys_and_dtypes(
         )
 
 
+_ASSET_EXTENSIONS: frozenset[str] = frozenset({".json", ".jinja", ".txt", ".model", ".tiktoken"})
+_EXCLUDED_ASSET_NAMES: frozenset[str] = frozenset(
+    {
+        "model.safetensors.index.json",
+        "pytorch_model.bin.index.json",
+        "merge_parity_report.json",
+        "mapping.json",
+    }
+)
+
+
+def copy_missing_assets_from_dir(src_dir: Path, output_dir: Path) -> list[str]:
+    """Copy non-weight config/tokenizer/processor assets missing from `output_dir` using `shutil.copyfile`.
+
+    Never overwrites files already present in `output_dir` and never copies safetensors shard indexes
+    or weight files (which are generated fresh during merge).
+    """
+    copied: list[str] = []
+    if not src_dir.is_dir():
+        return copied
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for src in sorted(src_dir.iterdir(), key=lambda p: p.name):
+        if not src.is_file():
+            continue
+        if src.name in _EXCLUDED_ASSET_NAMES or src.suffix.lower() not in _ASSET_EXTENSIONS:
+            continue
+        dst = output_dir / src.name
+        if dst.exists():
+            continue
+        shutil.copyfile(src, dst)
+        copied.append(src.name)
+    return copied
+
+
+def verify_required_model_assets(output_dir: Path) -> None:
+    """Assert required config and multimodal processor assets exist so vLLM can load `output_dir`."""
+    cfg_path = output_dir / "config.json"
+    if not cfg_path.is_file():
+        raise FileNotFoundError(f"Merged model directory {output_dir} is missing config.json.")
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    architectures = [str(a) for a in (cfg.get("architectures") or [])]
+    is_multimodal = bool(cfg.get("vision_config")) or any(
+        ("Qwen3_5" in a or "VL" in a) and "ConditionalGeneration" in a for a in architectures
+    )
+    if is_multimodal and not (output_dir / "preprocessor_config.json").is_file():
+        raise FileNotFoundError(
+            f"Merged multimodal model directory {output_dir} (architectures={architectures}) "
+            "is missing preprocessor_config.json required by vLLM/AutoProcessor."
+        )
+
+
+def sync_missing_base_assets(base_model: str, output_dir: Path) -> list[str]:
+    """Copy any missing non-weight config/tokenizer/processor assets from `base_model` into `output_dir`."""
+    base_path = Path(base_model)
+    if base_path.is_dir():
+        src_dir = base_path
+    else:
+        from huggingface_hub import snapshot_download
+
+        src_dir = Path(
+            snapshot_download(
+                repo_id=base_model,
+                repo_type="model",
+                allow_patterns=["*.json", "*.jinja", "*.txt", "*.model", "*.tiktoken"],
+                ignore_patterns=["model.safetensors.index.json", "pytorch_model.bin.index.json"],
+            )
+        )
+    copied = copy_missing_assets_from_dir(src_dir, output_dir)
+    verify_required_model_assets(output_dir)
+    return copied
+
+
 # ---------------------------------------------------------------------------
 # Pure-Python / Torch-free helpers (unit-tested locally on CPU)
 # ---------------------------------------------------------------------------
@@ -581,31 +653,17 @@ def merge_prime_rl_lora_checkpoint(
     lora_adapters: dict[str, tuple[torch.Tensor, torch.Tensor, float]] = {}
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Copy config, generation_config, tokenizer, and processor files from step_dir (or base_model)
-    asset_files = [
-        "config.json",
-        "generation_config.json",
-        "tokenizer.json",
-        "tokenizer_config.json",
-        "special_tokens_map.json",
-        "vocab.json",
-        "merges.txt",
-        "chat_template.jinja",
-        "added_tokens.json",
-        "preprocessor_config.json",
-        "video_preprocessor_config.json",
-    ]
-    copied_assets: list[str] = []
-    for fname in asset_files:
-        src = step_dir / fname
-        if src.is_file():
-            shutil.copyfile(src, output_dir / fname)
-            copied_assets.append(fname)
-    if "config.json" not in copied_assets and base_model:
-        from transformers import AutoConfig, AutoTokenizer
-
-        AutoConfig.from_pretrained(base_model).save_pretrained(output_dir)
-        AutoTokenizer.from_pretrained(base_model).save_pretrained(output_dir)
+    # Copy config, generation_config, tokenizer, and processor files from step_dir, then fill any
+    # missing non-weight assets (e.g., preprocessor_config.json / video_preprocessor_config.json
+    # omitted by text-only prime-rl checkpoints on Qwen3.5) from base_model.
+    copied_step_assets = copy_missing_assets_from_dir(step_dir, output_dir)
+    copied_base_assets: list[str] = []
+    if base_model:
+        copied_base_assets = sync_missing_base_assets(base_model, output_dir)
+        if copied_base_assets:
+            print(f"Copied missing base-model assets into {output_dir}: {copied_base_assets}")
+    else:
+        verify_required_model_assets(output_dir)
 
     # Ensure config.json declares bfloat16 dtype cleanly
     cfg_path = output_dir / "config.json"
@@ -800,6 +858,8 @@ def merge_prime_rl_lora_checkpoint(
         "copied_untrained_base_tensors": copied_untrained_keys,
         "base_hf_dtypes_inspected": len(base_hf_dtypes),
         "dtype_and_keyset_verified": bool(base_model),
+        "copied_assets_from_step_dir": copied_step_assets,
+        "copied_assets_from_base_model": copied_base_assets,
         "preserved_fp32_tensors": len(preserved_fp32_keys),
         "preserved_fp32_keys_sample": sorted(preserved_fp32_keys)[:10],
         "bf16_merge_rounding": bf16_rounding_summary,
