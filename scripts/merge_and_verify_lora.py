@@ -190,10 +190,29 @@ def sync_missing_base_assets(base_model: str, output_dir: Path) -> list[str]:
 PHASE_B_CHAT_TEMPLATE_SHA256 = "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715"
 
 
+def resolve_base_generation_config_path(base_model: str) -> Path | None:
+    """Return path to base model's `generation_config.json`, or `None` if the base repo has none."""
+    base_path = Path(base_model)
+    if base_path.is_dir():
+        cand = base_path / "generation_config.json"
+        return cand if cand.is_file() else None
+    from huggingface_hub import snapshot_download
+
+    snap_dir = Path(
+        snapshot_download(
+            repo_id=base_model,
+            repo_type="model",
+            allow_patterns=["generation_config.json"],
+        )
+    )
+    cand = snap_dir / "generation_config.json"
+    return cand if cand.is_file() else None
+
+
 def verify_serving_parity_assets(
     *,
     merged_dir: Path,
-    base_generation_config_path: Path,
+    base_generation_config_path: Path | None,
     actual_chat_template_sha: str,
     expected_chat_template_sha: str = PHASE_B_CHAT_TEMPLATE_SHA256,
 ) -> dict[str, Any]:
@@ -205,6 +224,19 @@ def verify_serving_parity_assets(
         )
 
     merged_gen_path = merged_dir / "generation_config.json"
+    if base_generation_config_path is None:
+        if merged_gen_path.exists():
+            raise ValueError(
+                f"Base model has no generation_config.json, but unexpected {merged_gen_path} exists "
+                "(could alter vLLM default sampling parameters relative to base)."
+            )
+        return {
+            "chat_template_sha256": actual_chat_template_sha,
+            "generation_config_matched_base": True,
+            "generation_config_status": "absent_in_both_base_and_merged",
+            "generation_config_keys": [],
+        }
+
     if not merged_gen_path.is_file():
         raise FileNotFoundError(f"Merged model directory {merged_dir} is missing generation_config.json.")
     if not base_generation_config_path.is_file():
@@ -226,6 +258,7 @@ def verify_serving_parity_assets(
     return {
         "chat_template_sha256": actual_chat_template_sha,
         "generation_config_matched_base": True,
+        "generation_config_status": "exact_json_match",
         "generation_config_keys": sorted(merged_gen.keys()),
     }
 

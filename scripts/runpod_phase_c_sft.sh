@@ -649,13 +649,12 @@ for STEP in "${STEPS_TO_VERIFY[@]}"; do
 import hashlib, json, sys
 from pathlib import Path
 from transformers import AutoTokenizer
-from transformers.utils import cached_file
 import merge_and_verify_lora as mvl
 
 merged_dir = Path('${MERGED_DIR}')
 tok = AutoTokenizer.from_pretrained(str(merged_dir))
 actual_sha = hashlib.sha256((tok.chat_template or '').encode('utf-8')).hexdigest()
-base_gen_path = Path(cached_file('Qwen/Qwen3.5-9B', 'generation_config.json'))
+base_gen_path = mvl.resolve_base_generation_config_path('Qwen/Qwen3.5-9B')
 parity = mvl.verify_serving_parity_assets(
     merged_dir=merged_dir,
     base_generation_config_path=base_gen_path,
@@ -699,13 +698,13 @@ print(actual_sha)
 import gzip, json, sys
 from pathlib import Path
 cands = sorted(Path('${OUT_DIR}').glob('*.json*'))
-cands = [p for p in cands if not p.name.endswith('.checkpoint.jsonl')]
+cands = [p for p in cands if '.checkpoint.jsonl' not in p.name and (p.name.endswith('.json') or p.name.endswith('.json.gz'))]
 assert cands, f'No output JSON found in ${OUT_DIR}'
 p = cands[-1]
 data = json.loads(gzip.open(p, 'rt', encoding='utf-8').read() if p.suffix == '.gz' else p.read_text(encoding='utf-8'))
 recorded_sha = (data.get('server_metadata') or {}).get('chat_template_sha256')
 if recorded_sha != '${EXPECTED_CHAT_TEMPLATE_SHA256}':
-    print(f'ERROR: output JSON chat_template_sha256={recorded_sha!r} != expected ${EXPECTED_CHAT_TEMPLATE_SHA256!r}!', file=sys.stderr)
+    print(f'ERROR: output JSON chat_template_sha256={recorded_sha!r} != expected=${EXPECTED_CHAT_TEMPLATE_SHA256}!', file=sys.stderr)
     sys.exit(1)
 sc = data['scenarios']
 turns_total = 0

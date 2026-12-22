@@ -1396,12 +1396,32 @@ def test_verify_serving_parity_assets_and_compile_none_configs(tmp_path: Path) -
             actual_chat_template_sha=mvl.PHASE_B_CHAT_TEMPLATE_SHA256,
         )
 
-    # Missing generation_config.json must fail hard
+    # Missing generation_config.json when base HAS one must fail hard
     (merged_dir / "generation_config.json").unlink()
     with pytest.raises(FileNotFoundError, match="generation_config.json"):
         mvl.verify_serving_parity_assets(
             merged_dir=merged_dir,
             base_generation_config_path=base_dir / "generation_config.json",
+            actual_chat_template_sha=mvl.PHASE_B_CHAT_TEMPLATE_SHA256,
+        )
+
+    # Absent in BOTH base and merged (exact Qwen/Qwen3.5-9B case!) must pass
+    (base_dir / "generation_config.json").unlink()
+    assert mvl.resolve_base_generation_config_path(str(base_dir)) is None
+    res_absent = mvl.verify_serving_parity_assets(
+        merged_dir=merged_dir,
+        base_generation_config_path=None,
+        actual_chat_template_sha=mvl.PHASE_B_CHAT_TEMPLATE_SHA256,
+    )
+    assert res_absent["generation_config_matched_base"] is True
+    assert res_absent["generation_config_status"] == "absent_in_both_base_and_merged"
+
+    # Unexpected generation_config.json in merged when base has NONE must fail hard
+    (merged_dir / "generation_config.json").write_text(json.dumps(gen_cfg), encoding="utf-8")
+    with pytest.raises(ValueError, match="Base model has no generation_config.json"):
+        mvl.verify_serving_parity_assets(
+            merged_dir=merged_dir,
+            base_generation_config_path=None,
             actual_chat_template_sha=mvl.PHASE_B_CHAT_TEMPLATE_SHA256,
         )
 
