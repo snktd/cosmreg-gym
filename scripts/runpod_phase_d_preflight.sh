@@ -120,12 +120,23 @@ if [[ ! -f "${MODEL_DIR}/model.safetensors.index.json" ]]; then
   exit 1
 fi
 
-# Auto-discover newest Phase C full run's checkpoints/step_160 if not passed explicitly
+# Auto-discover Phase C full run's checkpoints/step_160 if not passed explicitly
 if [[ -z "${CKPT_STEP160_DIR}" ]]; then
-  CKPT_STEP160_DIR="$(ls -dt /workspace/runs/stage3/cosmreg-v024-sft-qwen35-9b-lora-full*/checkpoints/step_160 2>/dev/null | head -n 1 || true)"
+  if [[ -f "/workspace/runs/stage3/cosmreg-v024-sft-qwen35-9b-lora/checkpoints/step_160/trainer/mapping.json" ]]; then
+    CKPT_STEP160_DIR="/workspace/runs/stage3/cosmreg-v024-sft-qwen35-9b-lora/checkpoints/step_160"
+  else
+    for _cand in $(ls -dt /workspace/runs/stage3/*/checkpoints/step_160 2>/dev/null || true); do
+      if [[ -f "${_cand}/trainer/mapping.json" ]]; then
+        CKPT_STEP160_DIR="${_cand}"
+        break
+      fi
+    done
+  fi
 fi
 if [[ -z "${CKPT_STEP160_DIR}" || ! -f "${CKPT_STEP160_DIR}/trainer/mapping.json" ]]; then
   echo "ERROR: Could not locate step_160 DCP checkpoint with trainer/mapping.json (CKPT_STEP160_DIR='${CKPT_STEP160_DIR}')!" >&2
+  echo "Contents of /workspace/runs/stage3/:" >&2
+  ls -la /workspace/runs/stage3/ >&2 || true
   exit 1
 fi
 echo "Using merged model:   ${MODEL_DIR}"
