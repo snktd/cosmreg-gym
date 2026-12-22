@@ -115,9 +115,32 @@ if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
 fi
 
 echo "=== Phase D Pre-Flight: Real step_160 LoRA Parity + 30 Fresh Train Seeds ==="
+PREFLIGHT_FAIL=0
+if ! command -v nvidia-smi >/dev/null 2>&1; then
+  echo "PREFLIGHT FAIL: nvidia-smi not found." >&2
+  PREFLIGHT_FAIL=1
+else
+  GPU_INFO="$(nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader | head -n 1 || true)"
+  echo "  GPU: ${GPU_INFO}"
+  DRIVER_MAJOR="$(echo "${GPU_INFO}" | awk -F',' '{print $2}' | tr -d ' ' | cut -d'.' -f1)"
+  if [[ -z "${DRIVER_MAJOR}" || "${DRIVER_MAJOR}" -lt 580 ]]; then
+    echo "PREFLIGHT FAIL: NVIDIA driver '${DRIVER_MAJOR:-unknown}' < 580 (required for torch 2.14.0+cu130)." >&2
+    PREFLIGHT_FAIL=1
+  fi
+fi
+if ! command -v nvcc >/dev/null 2>&1 || ! command -v gcc >/dev/null 2>&1 || ! command -v g++ >/dev/null 2>&1; then
+  echo "PREFLIGHT FAIL: nvcc/gcc/g++ required to build mamba-ssm. Use PyTorch CUDA 13.2 template." >&2
+  PREFLIGHT_FAIL=1
+fi
+ROOT_FREE_GB="$(df -BG --output=avail /root | tail -n 1 | tr -dc '0-9')"
+echo "  Disk free: /root=${ROOT_FREE_GB:-0} GiB (min 45 GiB)"
+if [[ -z "${ROOT_FREE_GB}" || "${ROOT_FREE_GB}" -lt 45 ]]; then
+  echo "PREFLIGHT FAIL: /root has ${ROOT_FREE_GB:-0} GiB free (< 45 GiB; set Container Disk >= 80 GB)." >&2
+  PREFLIGHT_FAIL=1
+fi
 if [[ ! -f "${MODEL_DIR}/model.safetensors.index.json" ]]; then
-  echo "ERROR: Missing ${MODEL_DIR}/model.safetensors.index.json!" >&2
-  exit 1
+  echo "PREFLIGHT FAIL: Missing ${MODEL_DIR}/model.safetensors.index.json!" >&2
+  PREFLIGHT_FAIL=1
 fi
 
 # Auto-discover Phase C full run's checkpoints/step_160 if not passed explicitly
@@ -134,11 +157,16 @@ if [[ -z "${CKPT_STEP160_DIR}" ]]; then
   fi
 fi
 if [[ -z "${CKPT_STEP160_DIR}" || ! -f "${CKPT_STEP160_DIR}/trainer/mapping.json" ]]; then
-  echo "ERROR: Could not locate step_160 DCP checkpoint with trainer/mapping.json (CKPT_STEP160_DIR='${CKPT_STEP160_DIR}')!" >&2
+  echo "PREFLIGHT FAIL: Could not locate step_160 DCP checkpoint with trainer/mapping.json (CKPT_STEP160_DIR='${CKPT_STEP160_DIR}')!" >&2
   echo "Contents of /workspace/runs/stage3/:" >&2
   ls -la /workspace/runs/stage3/ >&2 || true
+  PREFLIGHT_FAIL=1
+fi
+if [[ "${PREFLIGHT_FAIL}" != "0" ]]; then
+  echo "ERROR: Preflight failed before installing any packages. Aborting cleanly." >&2
   exit 1
 fi
+echo "Preflight PASSED."
 echo "Using merged model:   ${MODEL_DIR}"
 echo "Using step_160 DCP:   ${CKPT_STEP160_DIR}"
 df -h /root /workspace || true
@@ -215,16 +243,18 @@ if [[ "${STEP1A_RC}" == "0" ]]; then
     --work-dir "${PARITY_WORK_DIR}" \
     --max-model-len 32768
   STEP1B_RC=$?
-  if [[ "${STEP1B_RC}" == "0" ]]; then
-    PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
-      "${VLLM_VENV}/bin/python" "${REPO_DIR}/scripts/verify_phase_d_preflight.py" vllm-score-merged \
-      --merged-model-dir "${MODEL_DIR}" \
-      --work-dir "${PARITY_WORK_DIR}" \
-      --out-json "${PARITY_OUT_JSON}" \
-      --max-model-len 32768
-    PARITY_RC=$?
-  else
+  echo "  vllm-score-lora exit code: ${STEP1B_RC}"
+  PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
+    "${VLLM_VENV}/bin/python" "${REPO_DIR}/scripts/verify_phase_d_preflight.py" vllm-score-merged \
+    --merged-model-dir "${MODEL_DIR}" \
+    --work-dir "${PARITY_WORK_DIR}" \
+    --out-json "${PARITY_OUT_JSON}" \
+    --max-model-len 32768
+  STEP1C_RC=$?
+  if [[ "${STEP1B_RC}" != "0" ]]; then
     PARITY_RC="${STEP1B_RC}"
+  else
+    PARITY_RC="${STEP1C_RC}"
   fi
 else
   PARITY_RC="${STEP1A_RC}"

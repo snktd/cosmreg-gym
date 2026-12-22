@@ -618,29 +618,24 @@ def _run_vllm_lora_side(
         enforce_eager=True,
         gpu_memory_utilization=0.80,
     )
-    sp = SamplingParams(max_tokens=1, prompt_logprobs=0, temperature=0.0)
-    prompts = [TokensPrompt(prompt_token_ids=seq) for seq in token_seqs]
+    sp = SamplingParams(max_tokens=1, prompt_logprobs=0, temperature=0.0, detokenize=False)
+
+    def _score_all(engine: Any, lora_req: Any = None) -> list[list[float]]:
+        out_rows: list[list[float]] = []
+        for seq in token_seqs:
+            outs = engine.generate(
+                [TokensPrompt(prompt_token_ids=seq)],
+                sp,
+                lora_request=lora_req,
+                use_tqdm=False,
+            )
+            out_rows.extend(_extract_vllm_prompt_logprobs(outs, [seq]))
+        return out_rows
 
     try:
-        vllm_base = _extract_vllm_prompt_logprobs(llm.generate(prompts, sp, use_tqdm=False), token_seqs)
-        vllm_dn = _extract_vllm_prompt_logprobs(
-            llm.generate(
-                prompts,
-                sp,
-                lora_request=LoRARequest("step160_deltanet_only", 1, deltanet_adapter_dir),
-                use_tqdm=False,
-            ),
-            token_seqs,
-        )
-        vllm_all12 = _extract_vllm_prompt_logprobs(
-            llm.generate(
-                prompts,
-                sp,
-                lora_request=LoRARequest("step160_all12", 2, all12_adapter_dir),
-                use_tqdm=False,
-            ),
-            token_seqs,
-        )
+        vllm_base = _score_all(llm, None)
+        vllm_dn = _score_all(llm, LoRARequest("step160_deltanet_only", 1, deltanet_adapter_dir))
+        vllm_all12 = _score_all(llm, LoRARequest("step160_all12", 2, all12_adapter_dir))
     finally:
         engine_core = getattr(getattr(llm, "llm_engine", None), "engine_core", None)
         if engine_core is not None and hasattr(engine_core, "shutdown"):
@@ -672,10 +667,13 @@ def _run_vllm_merged_side(
         enforce_eager=True,
         gpu_memory_utilization=0.80,
     )
-    sp = SamplingParams(max_tokens=1, prompt_logprobs=0, temperature=0.0)
-    prompts = [TokensPrompt(prompt_token_ids=seq) for seq in token_seqs]
+    sp = SamplingParams(max_tokens=1, prompt_logprobs=0, temperature=0.0, detokenize=False)
     try:
-        return _extract_vllm_prompt_logprobs(llm.generate(prompts, sp, use_tqdm=False), token_seqs)
+        out_rows: list[list[float]] = []
+        for seq in token_seqs:
+            outs = llm.generate([TokensPrompt(prompt_token_ids=seq)], sp, use_tqdm=False)
+            out_rows.extend(_extract_vllm_prompt_logprobs(outs, [seq]))
+        return out_rows
     finally:
         engine_core = getattr(getattr(llm, "llm_engine", None), "engine_core", None)
         if engine_core is not None and hasattr(engine_core, "shutdown"):
@@ -777,7 +775,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.cmd == "vllm-score-merged":
         cached = json.loads(trainer_cache.read_text(encoding="utf-8"))
-        vl = json.loads(vllm_lora_cache.read_text(encoding="utf-8"))
+        vl = json.loads(vllm_lora_cache.read_text(encoding="utf-8")) if vllm_lora_cache.is_file() else None
         tr = cached["trainer"]
         vl_merged = _run_vllm_merged_side(
             merged_model_dir=args.merged_model_dir,
@@ -792,38 +790,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         tr_base = _flat(tr["base_logprobs"])
         tr_dn = _flat(tr["deltanet_only"]["logprobs"])
         tr_all12 = _flat(tr["all12"]["logprobs"])
-        vl_base = _flat(vl["base"])
-        vl_dn = _flat(vl["deltanet_only"])
-        vl_all12 = _flat(vl["all12"])
         vl_mrg = _flat(vl_merged)
+        vl_base = _flat(vl["base"]) if vl is not None else None
+        vl_dn = _flat(vl["deltanet_only"]) if vl is not None else None
+        vl_all12 = _flat(vl["all12"]) if vl is not None else None
 
         def _build_suite(mask: list[bool] | None) -> dict[str, Any]:
-            return {
-                "base_no_lora": compute_logprob_parity_stats(
-                    tr_base,
-                    vl_base,
-                    token_mask=mask,
-                    max_abs_tol=args.max_abs_tol,
-                    mismatch_kl_tol=args.mismatch_kl_tol,
-                ),
-                "deltanet_only_lora": compute_logprob_parity_stats(
-                    tr_dn,
-                    vl_dn,
-                    trainer_base_logprobs=tr_base,
-                    vllm_base_logprobs=vl_base,
-                    token_mask=mask,
-                    max_abs_tol=args.max_abs_tol,
-                    mismatch_kl_tol=args.mismatch_kl_tol,
-                ),
-                "all12_lora_vs_vllm_lora": compute_logprob_parity_stats(
-                    tr_all12,
-                    vl_all12,
-                    trainer_base_logprobs=tr_base,
-                    vllm_base_logprobs=vl_base,
-                    token_mask=mask,
-                    max_abs_tol=args.max_abs_tol,
-                    mismatch_kl_tol=args.mismatch_kl_tol,
-                ),
+            suite: dict[str, Any] = {
                 "all12_lora_vs_vllm_merged": compute_logprob_parity_stats(
                     tr_all12,
                     vl_mrg,
@@ -833,7 +806,34 @@ def main(argv: Sequence[str] | None = None) -> int:
                     max_abs_tol=args.max_abs_tol,
                     mismatch_kl_tol=args.mismatch_kl_tol,
                 ),
-                "vllm_lora_vs_vllm_merged": compute_logprob_parity_stats(
+            }
+            if vl_base is not None and vl_dn is not None and vl_all12 is not None:
+                suite["base_no_lora"] = compute_logprob_parity_stats(
+                    tr_base,
+                    vl_base,
+                    token_mask=mask,
+                    max_abs_tol=args.max_abs_tol,
+                    mismatch_kl_tol=args.mismatch_kl_tol,
+                )
+                suite["deltanet_only_lora"] = compute_logprob_parity_stats(
+                    tr_dn,
+                    vl_dn,
+                    trainer_base_logprobs=tr_base,
+                    vllm_base_logprobs=vl_base,
+                    token_mask=mask,
+                    max_abs_tol=args.max_abs_tol,
+                    mismatch_kl_tol=args.mismatch_kl_tol,
+                )
+                suite["all12_lora_vs_vllm_lora"] = compute_logprob_parity_stats(
+                    tr_all12,
+                    vl_all12,
+                    trainer_base_logprobs=tr_base,
+                    vllm_base_logprobs=vl_base,
+                    token_mask=mask,
+                    max_abs_tol=args.max_abs_tol,
+                    mismatch_kl_tol=args.mismatch_kl_tol,
+                )
+                suite["vllm_lora_vs_vllm_merged"] = compute_logprob_parity_stats(
                     vl_mrg,
                     vl_all12,
                     trainer_base_logprobs=vl_base,
@@ -841,13 +841,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     token_mask=mask,
                     max_abs_tol=args.max_abs_tol,
                     mismatch_kl_tol=args.mismatch_kl_tol,
-                ),
-            }
+                )
+            return suite
 
         asst_suite = _build_suite(asst_mask)
         all_tok_suite = _build_suite(None)
         overall_passed = bool(
-            asst_suite["base_no_lora"]["passed"]
+            vl is not None
+            and asst_suite["base_no_lora"]["passed"]
             and asst_suite["deltanet_only_lora"]["passed"]
             and asst_suite["all12_lora_vs_vllm_lora"]["passed"]
             and asst_suite["all12_lora_vs_vllm_merged"]["passed"]
