@@ -1352,3 +1352,65 @@ def test_copy_missing_base_assets_and_multimodal_check(tmp_path: Path) -> None:
     assert not (out_dir / "model.safetensors.index.json").exists()
     assert not (out_dir / "model-00001-of-00004.safetensors").exists()
     mvl.verify_required_model_assets(out_dir)
+
+
+def test_verify_serving_parity_assets_and_compile_none_configs(tmp_path: Path) -> None:
+    """Assert chat_template SHA-256 + generation_config.json parity gate and compile = 'None' in SFT TOMLs."""
+    import tomllib
+
+    import merge_and_verify_lora as mvl
+
+    merged_dir = tmp_path / "merged"
+    base_dir = tmp_path / "base"
+    merged_dir.mkdir()
+    base_dir.mkdir()
+
+    gen_cfg = {"bos_token_id": 248044, "eos_token_id": [248044, 248046], "do_sample": True, "temperature": 0.6}
+    (base_dir / "generation_config.json").write_text(json.dumps(gen_cfg), encoding="utf-8")
+    (merged_dir / "generation_config.json").write_text(json.dumps(gen_cfg), encoding="utf-8")
+
+    # Exact match passes
+    res = mvl.verify_serving_parity_assets(
+        merged_dir=merged_dir,
+        base_generation_config_path=base_dir / "generation_config.json",
+        actual_chat_template_sha=mvl.PHASE_B_CHAT_TEMPLATE_SHA256,
+    )
+    assert res["generation_config_matched_base"] is True
+    assert res["chat_template_sha256"] == mvl.PHASE_B_CHAT_TEMPLATE_SHA256
+
+    # Chat template SHA mismatch must fail hard
+    with pytest.raises(ValueError, match="Chat template SHA-256 mismatch"):
+        mvl.verify_serving_parity_assets(
+            merged_dir=merged_dir,
+            base_generation_config_path=base_dir / "generation_config.json",
+            actual_chat_template_sha="0" * 64,
+        )
+
+    # generation_config.json value drift must fail hard
+    drifted = {**gen_cfg, "temperature": 1.0}
+    (merged_dir / "generation_config.json").write_text(json.dumps(drifted), encoding="utf-8")
+    with pytest.raises(ValueError, match="generation_config.json mismatch"):
+        mvl.verify_serving_parity_assets(
+            merged_dir=merged_dir,
+            base_generation_config_path=base_dir / "generation_config.json",
+            actual_chat_template_sha=mvl.PHASE_B_CHAT_TEMPLATE_SHA256,
+        )
+
+    # Missing generation_config.json must fail hard
+    (merged_dir / "generation_config.json").unlink()
+    with pytest.raises(FileNotFoundError, match="generation_config.json"):
+        mvl.verify_serving_parity_assets(
+            merged_dir=merged_dir,
+            base_generation_config_path=base_dir / "generation_config.json",
+            actual_chat_template_sha=mvl.PHASE_B_CHAT_TEMPLATE_SHA256,
+        )
+
+    # Confirm compile = "None" is explicitly set under [model] in both RunPod LoRA SFT TOMLs
+    repo_root = Path(__file__).resolve().parents[1]
+    for cfg_name in (
+        "sft_warmstart_qwen3_5_9b_runpod_lora.toml",
+        "sft_warmstart_qwen3_5_9b_runpod_lora_smoke2.toml",
+    ):
+        parsed = tomllib.loads((repo_root / "configs" / "stage3" / cfg_name).read_text(encoding="utf-8"))
+        assert parsed["model"]["compile"] == "None", f"{cfg_name} must set [model].compile = 'None'"
+

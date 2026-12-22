@@ -187,6 +187,49 @@ def sync_missing_base_assets(base_model: str, output_dir: Path) -> list[str]:
     return copied
 
 
+PHASE_B_CHAT_TEMPLATE_SHA256 = "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715"
+
+
+def verify_serving_parity_assets(
+    *,
+    merged_dir: Path,
+    base_generation_config_path: Path,
+    actual_chat_template_sha: str,
+    expected_chat_template_sha: str = PHASE_B_CHAT_TEMPLATE_SHA256,
+) -> dict[str, Any]:
+    """Fail hard if merged dir's chat_template SHA-256 or generation_config.json diverges from base."""
+    if actual_chat_template_sha != expected_chat_template_sha:
+        raise ValueError(
+            f"Chat template SHA-256 mismatch for {merged_dir}: "
+            f"got {actual_chat_template_sha!r}, expected {expected_chat_template_sha!r}."
+        )
+
+    merged_gen_path = merged_dir / "generation_config.json"
+    if not merged_gen_path.is_file():
+        raise FileNotFoundError(f"Merged model directory {merged_dir} is missing generation_config.json.")
+    if not base_generation_config_path.is_file():
+        raise FileNotFoundError(f"Base generation_config.json not found at {base_generation_config_path}.")
+
+    merged_gen = json.loads(merged_gen_path.read_text(encoding="utf-8"))
+    base_gen = json.loads(base_generation_config_path.read_text(encoding="utf-8"))
+    if merged_gen != base_gen:
+        merged_keys = set(merged_gen.keys())
+        base_keys = set(base_gen.keys())
+        diff_keys = sorted(
+            (merged_keys ^ base_keys)
+            | {k for k in (merged_keys & base_keys) if merged_gen[k] != base_gen[k]}
+        )
+        raise ValueError(
+            f"generation_config.json mismatch vs base model for {merged_dir} on keys {diff_keys}: "
+            f"merged={merged_gen!r} vs base={base_gen!r}."
+        )
+    return {
+        "chat_template_sha256": actual_chat_template_sha,
+        "generation_config_matched_base": True,
+        "generation_config_keys": sorted(merged_gen.keys()),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Pure-Python / Torch-free helpers (unit-tested locally on CPU)
 # ---------------------------------------------------------------------------

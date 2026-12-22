@@ -46,6 +46,9 @@ num_train_gpus = 1
 
 [model]
 name = "Qwen/Qwen3.5-9B"
+# Disable torch.compile so training matches served HF eager forward (step_2: compile=OFF 0.4723 vs
+# HF hooks 0.472436, diff=0.000136; compile=ON shifted loss by -0.0125 to 0.4599; 64 s/step, 55.4 GiB VRAM).
+compile = "None"
 fused_lm_head_token_chunk_size = 4096
 
 [model.ac]

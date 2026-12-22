@@ -6,8 +6,8 @@
 #     1. nvidia-smi GPU & driver version vs. torch 2.14.0+cu130 (CUDA >= 13.0 / driver >= 580)
 #     2. nvcc + gcc/g++ present (mamba-ssm builds from source during uv sync --extra train)
 #     3. Free disk space on /root (>= 35 GiB) and /workspace (>= 30 GiB smoke / >= 60 GiB full)
-# - Max-runtime watchdog (smoke default: 45 min / 2700s; full default: 7 hr / 25200s) that sends
-#   SIGTERM to trigger the identical cleanup & pod auto-stop handler.
+# - Max-runtime watchdog (smoke default: 45 min / 2700s; full default: 10 hr / 36000s for ~7.4h expected)
+#   that kills descendants + process group and directly calls runpodctl stop pod.
 # - Step/validation ordering in prime-rl@ae84c92 (src/prime_rl/trainer/train.py:518-622):
 #     * progress.step starts at 1; validation runs BEFORE that step's optimizer.step();
 #       checkpoints/step_N is saved AFTER step N's optimizer.step().
@@ -78,8 +78,14 @@ CONCURRENCY="${CONCURRENCY:-12}"
 AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
 TRAINER_LOSS_TOL="${TRAINER_LOSS_TOL:-0.01}"
 LOSS_TOL="${LOSS_TOL:-0.005}"
+EXPECTED_CHAT_TEMPLATE_SHA256="${EXPECTED_CHAT_TEMPLATE_SHA256:-a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}"
 
 # Preflight & watchdog thresholds
+# Full-run measured wall-clock budget (1x H100 80GB, compile="None"):
+#   ~0.17h installs + ~3.11h (160 steps @ 64 s/step + 3 vals + 2 FUSE ckpt saves)
+#   + ~0.53h (2x merge & 50-row HF parity @ 16 min each)
+#   + ~3.58h (2x vLLM startup + 2x 480-rollout val k=4 eval @ Phase B 1.63h/eval [mean_latency=146.59s, conc=12])
+#   = ~7.4h expected (~8.0h with tail) -> 7h (25200s) would clip step_160 eval; 10h (36000s) gives safe headroom.
 MIN_CUDA_MAJOR="${MIN_CUDA_MAJOR:-13}"
 MIN_DRIVER_MAJOR="${MIN_DRIVER_MAJOR:-580}"
 MIN_ROOT_FREE_GB="${MIN_ROOT_FREE_GB:-50}"
@@ -88,7 +94,7 @@ if [[ "${MODE}" == "smoke" ]]; then
   MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-2700}"   # 45 minutes hard watchdog for smoke
 else
   MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-60}"
-  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-25200}"  # 7 hours hard watchdog for full
+  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-36000}"  # 10 hours hard watchdog for full (~7.4h expected)
 fi
 
 export PATH="$HOME/.local/bin:/usr/local/cuda/bin:$PATH"
@@ -554,7 +560,9 @@ stop_vllm() {
 }
 
 # ---------------------------------------------------------------------------
-# [6/7 & 7/7] Per-checkpoint: assert mapping.json -> merge + parity -> vLLM eval
+# [6/7] Merge & verify relative LoRA parity for ALL checkpoints BEFORE any evals
+#       If step_80 or step_160 fails the relative 10% merge gate, STOP immediately
+#       before spending GPU time on val evals and print merge_parity_report.json path.
 # ---------------------------------------------------------------------------
 for STEP in "${STEPS_TO_VERIFY[@]}"; do
   CKPT_DIR="${RUN_DIR}/checkpoints/step_${STEP}"
@@ -581,12 +589,10 @@ for STEP in "${STEPS_TO_VERIFY[@]}"; do
       --require-trainer-val-loss
     )
     MERGED_DIR="${MERGED_ROOT}/sft_smoke_step${STEP}_bf16"
-    OUT_DIR="${RESULTS_ROOT}/sft_smoke_step${STEP}_val5x4"
-    CKPT_LABEL="sft_smoke_step${STEP}"
   else
     # Full mode: Validation | Step N runs BEFORE step N's optimizer update while checkpoints/step_N is
-    # saved AFTER it. Trainer-loss comparison is therefore informational only; hooks-vs-merged parity
-    # (--loss-tol) stays the hard gate.
+    # saved AFTER it. Trainer-loss comparison is therefore informational only; relative 10% merge gate
+    # stays the hard gate.
     VAL_LOSS_CKPT="$(extract_trainer_val_loss "${STEP}" || true)"
     TRAINER_LOSS_ARGS=(
       --trainer-val-loss-step1 "${VAL_LOSS_BASE}"
@@ -597,12 +603,10 @@ for STEP in "${STEPS_TO_VERIFY[@]}"; do
       TRAINER_LOSS_ARGS+=(--trainer-val-loss-ckpt "${VAL_LOSS_CKPT}")
     fi
     MERGED_DIR="${MERGED_ROOT}/sft_step${STEP}_bf16"
-    OUT_DIR="${RESULTS_ROOT}/sft_step${STEP}_val_avg4"
-    CKPT_LABEL="sft_step${STEP}"
   fi
-  mkdir -p "${OUT_DIR}"
 
   echo "[6/7] Merging & verifying LoRA parity for step_${STEP} -> ${MERGED_DIR}..."
+  MERGE_RC=0
   PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
     "${PRIME_RL_DIR}/.venv/bin/python" "${REPO_DIR}/scripts/merge_and_verify_lora.py" \
     --ckpt-dir "${CKPT_DIR}" \
@@ -613,17 +617,58 @@ for STEP in "${STEPS_TO_VERIFY[@]}"; do
     --loss-tol "${LOSS_TOL}" \
     --trainer-loss-tol "${TRAINER_LOSS_TOL}" \
     --expected-transformers-version "5.22.2" \
-    "${TRAINER_LOSS_ARGS[@]}"
+    "${TRAINER_LOSS_ARGS[@]}" || MERGE_RC=$?
+
+  if [[ "${MERGE_RC}" != "0" ]]; then
+    echo "=========================================================================" >&2
+    echo "[STOP] Relative merge parity gate FAILED at step_${STEP} (exit=${MERGE_RC})!" >&2
+    echo "Stopping BEFORE any vLLM val evals. Inspect & send:" >&2
+    echo "  ${MERGED_DIR}/merge_parity_report.json" >&2
+    echo "=========================================================================" >&2
+    exit "${MERGE_RC}"
+  fi
+done
+
+# ---------------------------------------------------------------------------
+# [7/7] Per-checkpoint: assert chat_template SHA + generation_config.json == base -> vLLM val eval
+# ---------------------------------------------------------------------------
+for STEP in "${STEPS_TO_VERIFY[@]}"; do
+  if [[ "${MODE}" == "smoke" ]]; then
+    MERGED_DIR="${MERGED_ROOT}/sft_smoke_step${STEP}_bf16"
+    OUT_DIR="${RESULTS_ROOT}/sft_smoke_step${STEP}_val5x4"
+    CKPT_LABEL="sft_smoke_step${STEP}"
+  else
+    MERGED_DIR="${MERGED_ROOT}/sft_step${STEP}_bf16"
+    OUT_DIR="${RESULTS_ROOT}/sft_step${STEP}_val_avg4"
+    CKPT_LABEL="sft_step${STEP}"
+  fi
+  mkdir -p "${OUT_DIR}"
+
+  echo "[7/7] Asserting chat_template SHA-256 & generation_config.json parity with base for ${MERGED_DIR}..."
+  CHAT_TPL_SHA="$(PYTHONPATH="${REPO_DIR}/scripts" "${PRIME_RL_DIR}/.venv/bin/python" -c "
+import hashlib, json, sys
+from pathlib import Path
+from transformers import AutoTokenizer
+from transformers.utils import cached_file
+import merge_and_verify_lora as mvl
+
+merged_dir = Path('${MERGED_DIR}')
+tok = AutoTokenizer.from_pretrained(str(merged_dir))
+actual_sha = hashlib.sha256((tok.chat_template or '').encode('utf-8')).hexdigest()
+base_gen_path = Path(cached_file('Qwen/Qwen3.5-9B', 'generation_config.json'))
+parity = mvl.verify_serving_parity_assets(
+    merged_dir=merged_dir,
+    base_generation_config_path=base_gen_path,
+    actual_chat_template_sha=actual_sha,
+    expected_chat_template_sha='${EXPECTED_CHAT_TEMPLATE_SHA256}',
+)
+print('Verified serving parity assets:', json.dumps(parity), file=sys.stderr)
+print(actual_sha)
+")"
 
   echo "[7/7] Serving ${MERGED_DIR} via vLLM==${VLLM_VERSION} and evaluating val (${EVAL_COUNT} x ${EVAL_ROLLOUTS})..."
   start_vllm_for_dir "${MERGED_DIR}"
 
-  CHAT_TPL_SHA="$("${PRIME_RL_DIR}/.venv/bin/python" -c "
-import hashlib
-from transformers import AutoTokenizer
-t = AutoTokenizer.from_pretrained('${MERGED_DIR}')
-print(hashlib.sha256((t.chat_template or '').encode('utf-8')).hexdigest())
-")"
   VLLM_FLAGS_JSON="$(printf '["--host","127.0.0.1","--port","%s","--max-model-len","49152","--enable-auto-tool-choice","--tool-call-parser","qwen3_coder","--reasoning-parser","qwen3"]' "${VLLM_PORT}")"
 
   (
@@ -649,9 +694,8 @@ print(hashlib.sha256((t.chat_template or '').encode('utf-8')).hexdigest())
       --out-dir "${OUT_DIR}"
   )
 
-  # In smoke mode, assert >= 90% non-empty reasoning turns AND parsed tool calls across the 5x4=20 rollouts
-  if [[ "${MODE}" == "smoke" ]]; then
-    "${REPO_DIR}/.venv/bin/python" -c "
+  # Verify recorded chat_template_sha256 in output JSON (and smoke telemetry gate in smoke mode)
+  "${REPO_DIR}/.venv/bin/python" -c "
 import gzip, json, sys
 from pathlib import Path
 cands = sorted(Path('${OUT_DIR}').glob('*.json*'))
@@ -659,6 +703,10 @@ cands = [p for p in cands if not p.name.endswith('.checkpoint.jsonl')]
 assert cands, f'No output JSON found in ${OUT_DIR}'
 p = cands[-1]
 data = json.loads(gzip.open(p, 'rt', encoding='utf-8').read() if p.suffix == '.gz' else p.read_text(encoding='utf-8'))
+recorded_sha = (data.get('server_metadata') or {}).get('chat_template_sha256')
+if recorded_sha != '${EXPECTED_CHAT_TEMPLATE_SHA256}':
+    print(f'ERROR: output JSON chat_template_sha256={recorded_sha!r} != expected ${EXPECTED_CHAT_TEMPLATE_SHA256!r}!', file=sys.stderr)
+    sys.exit(1)
 sc = data['scenarios']
 turns_total = 0
 turns_with_reasoning = 0
@@ -679,18 +727,18 @@ for row in sc:
             turns_with_reasoning += 1
 reasoning_rate = (turns_with_reasoning / turns_total) if turns_total > 0 else 0.0
 print(
-    f'Smoke telemetry ({p.name}): rollouts={len(sc)}/{${EVAL_COUNT} * ${EVAL_ROLLOUTS}}, '
+    f'Eval telemetry ({p.name}): rollouts={len(sc)}/{${EVAL_COUNT} * ${EVAL_ROLLOUTS}}, '
     f'submissions={submissions}/{len(sc)}, turns={turns_total}, '
     f'non_empty_reasoning={turns_with_reasoning}/{turns_total} ({reasoning_rate * 100:.1f}%), '
     f'total_tool_calls={total_tool_calls}, text_only_turns={total_text_only_turns}, '
-    f'invalid_tool_calls={total_invalid_tool_calls}'
+    f'invalid_tool_calls={total_invalid_tool_calls}, chat_template_sha256={recorded_sha}'
 )
-if len(sc) != ${EVAL_COUNT} * ${EVAL_ROLLOUTS} or turns_total == 0 or reasoning_rate < 0.90 or total_tool_calls == 0:
-    print('ERROR: merged vLLM smoke gate failed!', file=sys.stderr)
-    sys.exit(1)
-print('SMOKE GATE PASSED: >=90% reasoning turns and parsed tool calls verified on merged BF16 model!')
+if '${MODE}' == 'smoke':
+    if len(sc) != ${EVAL_COUNT} * ${EVAL_ROLLOUTS} or turns_total == 0 or reasoning_rate < 0.90 or total_tool_calls == 0:
+        print('ERROR: merged vLLM smoke gate failed!', file=sys.stderr)
+        sys.exit(1)
+    print('SMOKE GATE PASSED: >=90% reasoning turns and parsed tool calls verified on merged BF16 model!')
 "
-  fi
 
   stop_vllm
 done

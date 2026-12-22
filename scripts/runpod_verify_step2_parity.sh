@@ -48,11 +48,12 @@ AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
 SKIP_PARITY="${SKIP_PARITY:-0}"
 MAX_MERGE_PENALTY_RATIO="${MAX_MERGE_PENALTY_RATIO:-0.10}"
 TRAINER_BASE_LOSS="${TRAINER_BASE_LOSS:-0.5601}"
-# Default cap: 1200s (~$1) for Step-4-only vLLM smoke (SKIP_PARITY=1);
+EXPECTED_CHAT_TEMPLATE_SHA256="${EXPECTED_CHAT_TEMPLATE_SHA256:-a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}"
+# Default cap: 1800s (~$1.50) for Step-4-only vLLM smoke (SKIP_PARITY=1, covers fresh vLLM install);
 # 3600s (~$3) on a fresh full run; 2400s (~$2) if /root already has prime-rl and Qwen3.5-9B cached.
 if [[ -z "${MAX_RUNTIME_SECONDS:-}" ]]; then
   if [[ "${SKIP_PARITY}" == "1" ]]; then
-    MAX_RUNTIME_SECONDS=1200
+    MAX_RUNTIME_SECONDS=1800
   elif [[ -x "${PRIME_RL_DIR}/.venv/bin/sft" && -d "${HF_HOME}/hub/models--Qwen--Qwen3.5-9B" ]]; then
     MAX_RUNTIME_SECONDS=2400
   else
@@ -484,7 +485,7 @@ penalty = merged_loss - hooks_loss
 penalty_ratio = (penalty / gain) if gain > 1e-6 else None
 
 # Strict reviewer decision tree:
-# 1) Trainer vs hooks must reconcile within 0.01 (either compile=ON, or compile=OFF confirming fusion).
+# 1) Trainer vs hooks must reconcile within 0.01 (either compile=ON, or compile=OFF confirming compile delta).
 #    If trainer(step_2) is higher/unrelated to hooks (diff > 0.01 even with compile=OFF), STOP!
 # 2) Relative merge penalty gate (merged - adapter) <= 10% of (base - adapter) must pass.
 # 3) All 48 native FP32 Qwen3.5 non-LoRA tensors must be preserved.
@@ -492,7 +493,7 @@ if diff_on <= 0.01:
     trainer_status = 'PASS_compile_on_within_0.01'
     trainer_ok = True
 elif diff_off is not None and diff_off <= 0.01:
-    trainer_status = 'PASS_compile_off_within_0.01_confirms_fusion'
+    trainer_status = 'PASS_compile_off_within_0.01_confirms_compile_delta'
     trainer_ok = True
 else:
     trainer_status = 'STOP_trainer_vs_hooks_mismatch_gt_0.01'
@@ -580,12 +581,30 @@ fi
 rm -rf "${UV_CACHE_DIR}"
 
 # Ensure merged dir has all required multimodal processor/config assets (e.g. preprocessor_config.json)
-PYTHONPATH="${REPO_DIR}/scripts" "${VLLM_VENV}/bin/python" -c "
+# and assert exact chat_template SHA-256 + generation_config.json parity with base BEFORE launching vLLM.
+CHAT_TPL_SHA="$(PYTHONPATH="${REPO_DIR}/scripts" "${VLLM_VENV}/bin/python" -c "
+import hashlib, json, sys
 from pathlib import Path
+from transformers import AutoTokenizer
+from transformers.utils import cached_file
 import merge_and_verify_lora as mvl
-copied = mvl.sync_missing_base_assets('Qwen/Qwen3.5-9B', Path('${MERGED_DIR}'))
-print('Synced missing base-model assets into ${MERGED_DIR}:', copied)
-"
+
+merged_dir = Path('${MERGED_DIR}')
+copied = mvl.sync_missing_base_assets('Qwen/Qwen3.5-9B', merged_dir)
+print('Synced missing base-model assets into ${MERGED_DIR}:', copied, file=sys.stderr)
+
+tok = AutoTokenizer.from_pretrained(str(merged_dir))
+actual_sha = hashlib.sha256((tok.chat_template or '').encode('utf-8')).hexdigest()
+base_gen_path = Path(cached_file('Qwen/Qwen3.5-9B', 'generation_config.json'))
+parity = mvl.verify_serving_parity_assets(
+    merged_dir=merged_dir,
+    base_generation_config_path=base_gen_path,
+    actual_chat_template_sha=actual_sha,
+    expected_chat_template_sha='${EXPECTED_CHAT_TEMPLATE_SHA256}',
+)
+print('Verified serving parity assets:', json.dumps(parity), file=sys.stderr)
+print(actual_sha)
+")"
 
 echo "Launching vLLM==${VLLM_VERSION} for ${MERGED_DIR}..."
 "${VLLM_VENV}/bin/vllm" serve "${MERGED_DIR}" \
@@ -621,12 +640,6 @@ if [[ "${READY}" != "1" ]]; then
   exit 1
 fi
 
-CHAT_TPL_SHA="$("${VLLM_VENV}/bin/python" -c "
-import hashlib
-from transformers import AutoTokenizer
-t = AutoTokenizer.from_pretrained('${MERGED_DIR}')
-print(hashlib.sha256((t.chat_template or '').encode('utf-8')).hexdigest())
-")"
 VLLM_FLAGS_JSON="$(printf '["--host","127.0.0.1","--port","%s","--max-model-len","49152","--enable-auto-tool-choice","--tool-call-parser","qwen3_coder","--reasoning-parser","qwen3"]' "${VLLM_PORT}")"
 
 (
@@ -660,6 +673,7 @@ cands = [p for p in cands if not p.name.endswith('.checkpoint.jsonl')]
 assert cands, f'No output JSON found in ${OUT_DIR}'
 p = cands[-1]
 data = json.loads(gzip.open(p, 'rt', encoding='utf-8').read() if p.suffix == '.gz' else p.read_text(encoding='utf-8'))
+recorded_sha = (data.get('server_metadata') or {}).get('chat_template_sha256')
 sc = data['scenarios']
 turns_total = 0
 turns_with_reasoning = 0
@@ -684,8 +698,15 @@ print(
     f'rollouts={len(sc)}/20, submissions={submissions}/{len(sc)}, '
     f'turns={turns_total}, non_empty_reasoning={turns_with_reasoning}/{turns_total} ({reasoning_rate * 100:.1f}%), '
     f'total_tool_calls={total_tool_calls}, text_only_turns={total_text_only_turns}, '
-    f'invalid_tool_calls={total_invalid_tool_calls}'
+    f'invalid_tool_calls={total_invalid_tool_calls}, '
+    f'chat_template_sha256={recorded_sha}'
 )
+if recorded_sha != '${EXPECTED_CHAT_TEMPLATE_SHA256}':
+    print(
+        f'ERROR: output JSON chat_template_sha256={recorded_sha!r} != expected ${EXPECTED_CHAT_TEMPLATE_SHA256!r}!',
+        file=sys.stderr,
+    )
+    sys.exit(1)
 if len(sc) != 20 or turns_total == 0 or reasoning_rate < 0.90 or total_tool_calls == 0:
     print(
         f'ERROR: vLLM smoke gate failed (rollouts={len(sc)}/20, reasoning_rate={reasoning_rate * 100:.1f}% < 90% or tool_calls={total_tool_calls})!',

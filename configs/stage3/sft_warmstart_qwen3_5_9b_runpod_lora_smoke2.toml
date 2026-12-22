@@ -21,6 +21,7 @@ num_train_gpus = 1
 
 [model]
 name = "Qwen/Qwen3.5-9B"
+compile = "None"
 fused_lm_head_token_chunk_size = 4096
 
 [model.ac]
