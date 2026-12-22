@@ -1434,3 +1434,207 @@ def test_verify_serving_parity_assets_and_compile_none_configs(tmp_path: Path) -
         parsed = tomllib.loads((repo_root / "configs" / "stage3" / cfg_name).read_text(encoding="utf-8"))
         assert parsed["model"]["compile"] == "None", f"{cfg_name} must set [model].compile = 'None'"
 
+
+def test_per_rule_metrics_and_compare_checkpoints_breakdown() -> None:
+    """Verify per_rule_metrics tracks TP/FN/FP/recall/precision per rule ID + MISSING and renders in compare_checkpoints."""
+    import compare_checkpoints as cc
+
+    base_rows = [
+        _make_row(
+            scenario_id="PR-1",
+            is_decoy=False,
+            passed=False,
+            reward=0.1,
+            submitted=True,
+            matched_violations=["EU_ANNEX_V_1:BENZOIC ACID"],
+            missed_violations=["EU_ANNEX_III_ALLERGEN_DISCLOSURE:EUGENOL"],
+            false_positive_violations=["EU_ANNEX_V_29:PHENOXYETHANOL"],
+        ),
+        _make_row(
+            scenario_id="PR-2",
+            is_decoy=False,
+            passed=False,
+            reward=-0.3,
+            submitted=True,
+            matched_violations=[],
+            missed_violations=["MISSING:DOC-COA-1"],
+            false_positive_violations=[],
+        ),
+    ]
+    cand_rows = [
+        _make_row(
+            scenario_id="PR-1",
+            is_decoy=False,
+            passed=True,
+            reward=1.0,
+            submitted=True,
+            matched_violations=[
+                "EU_ANNEX_V_1:BENZOIC ACID",
+                "EU_ANNEX_III_ALLERGEN_DISCLOSURE:EUGENOL",
+            ],
+            missed_violations=[],
+            false_positive_violations=[],
+        ),
+        _make_row(
+            scenario_id="PR-2",
+            is_decoy=False,
+            passed=True,
+            reward=1.0,
+            submitted=True,
+            matched_violations=["MISSING:DOC-COA-1"],
+            missed_violations=[],
+            false_positive_violations=[],
+        ),
+    ]
+
+    hm_base = compute_stage3_honest_metrics(base_rows)
+    pr = hm_base["per_rule_metrics"]
+    assert pr["EU_ANNEX_V_1"] == {
+        "matched": 1,
+        "missed": 0,
+        "false_positives": 0,
+        "ground_truth_submitted": 1,
+        "recall_submitted": 1.0,
+        "precision": 1.0,
+    }
+    assert pr["EU_ANNEX_III_ALLERGEN_DISCLOSURE"] == {
+        "matched": 0,
+        "missed": 1,
+        "false_positives": 0,
+        "ground_truth_submitted": 1,
+        "recall_submitted": 0.0,
+        "precision": None,
+    }
+    assert pr["EU_ANNEX_V_29"] == {
+        "matched": 0,
+        "missed": 0,
+        "false_positives": 1,
+        "ground_truth_submitted": 0,
+        "recall_submitted": None,
+        "precision": 0.0,
+    }
+    assert pr["MISSING"] == {
+        "matched": 0,
+        "missed": 1,
+        "false_positives": 0,
+        "ground_truth_submitted": 1,
+        "recall_submitted": 0.0,
+        "precision": None,
+    }
+
+    # compare_checkpoints includes per_rule_paired + markdown table when include_stage3_metrics=True
+    base_payload = {"run_label": "base", "scenarios": base_rows}
+    cand_payload = {"run_label": "cand", "scenarios": cand_rows}
+    comp = cc.compare_run_payloads(
+        base_payload, cand_payload, n_bootstrap=100, include_stage3_metrics=True
+    )
+    assert "per_rule_paired" in comp
+    prp = comp["per_rule_paired"]
+    assert prp["EU_ANNEX_III_ALLERGEN_DISCLOSURE"]["base_recall"] == 0.0
+    assert prp["EU_ANNEX_III_ALLERGEN_DISCLOSURE"]["candidate_recall"] == 1.0
+    assert prp["EU_ANNEX_III_ALLERGEN_DISCLOSURE"]["recall_delta_pp"] == 100.0
+    assert prp["MISSING"]["recall_delta_pp"] == 100.0
+
+    md = cc.render_comparison_markdown(comp)
+    assert "## Per-Rule Recall & Precision Breakdown (Submitted Audits)" in md
+    assert "`EU_ANNEX_V_1`" in md
+    assert "`EU_ANNEX_III_ALLERGEN_DISCLOSURE`" in md
+    assert "`MISSING`" in md
+
+    # Default include_stage3_metrics=False preserves legacy comparison schema
+    comp_default = cc.compare_run_payloads(base_payload, cand_payload, n_bootstrap=50)
+    assert "per_rule_paired" not in comp_default
+
+
+def test_phase_d_seed_disjointness_and_rl_configs_clean() -> None:
+    """Assert RL GRPO configs use SFT-disjoint train seeds (>=3000) and zero OOD_HOLDOUT_RULE_IDS leakage."""
+    import tomllib
+
+    import verify_phase_d_preflight as pf
+
+    from cosmreg.generator.engine import CosmRegScenarioGenerator
+    from cosmreg.generator.splits import OOD_HOLDOUT_RULE_IDS
+    from cosmreg.rules.engine import RuleEngine
+
+    # 1. Pure helper catches any overlap across SFT train, SFT val50, RL train, val, or ood_test
+    res = pf.assert_sft_rl_seed_disjointness(
+        sft_train_seeds=range(pf.SFT_TRAIN_MAX_SEED + 1),
+        sft_val_seeds=range(pf.SFT_VAL50_SEED_MIN, pf.SFT_VAL50_SEED_MAX + 1),
+        rl_train_seeds=range(3000, 4000),
+    )
+    assert res["disjoint"] is True
+    assert res["rl_train_range"] == [3000, 3999]
+
+    with pytest.raises(ValueError, match="sft_train and rl_train"):
+        pf.assert_sft_rl_seed_disjointness(
+            sft_train_seeds=[0, 10, 517],
+            sft_val_seeds=[2000, 2001],
+            rl_train_seeds=[517, 3000],
+        )
+    with pytest.raises(ValueError, match="sft_val50 and rl_train"):
+        pf.assert_sft_rl_seed_disjointness(
+            sft_train_seeds=[0, 10],
+            sft_val_seeds=[2000, 2104],
+            rl_train_seeds=[2050, 2104],
+        )
+    with pytest.raises(ValueError, match="rl_train and val"):
+        pf.assert_sft_rl_seed_disjointness(
+            sft_train_seeds=[0],
+            sft_val_seeds=[2000],
+            rl_train_seeds=[100000],
+        )
+
+    # 2. Both RL TOML templates must start at >= 3000 (strictly disjoint from SFT train 0..517 & val50 2000..2104)
+    repo_root = Path(__file__).resolve().parents[1]
+    for cfg_name in ("rl_grpo_qwen3_5_9b_dryrun5.toml", "rl_grpo_qwen3_5_9b.toml"):
+        parsed = tomllib.loads((repo_root / "configs" / "stage3" / cfg_name).read_text(encoding="utf-8"))
+        env_args = parsed["orchestrator"]["env"][0]["args"]
+        assert env_args["split"] == "train"
+        start_idx = int(env_args["start_index"])
+        num_ex = int(env_args["num_examples"])
+        assert start_idx >= 3000, f"{cfg_name} start_index={start_idx} overlaps SFT seeds!"
+        pf.assert_sft_rl_seed_disjointness(
+            sft_train_seeds=range(pf.SFT_TRAIN_MAX_SEED + 1),
+            sft_val_seeds=range(pf.SFT_VAL50_SEED_MIN, pf.SFT_VAL50_SEED_MAX + 1),
+            rl_train_seeds=range(start_idx, start_idx + num_ex),
+        )
+
+    # 3. Verify 30 fresh RL train seeds (3000..3029) have ZERO OOD_HOLDOUT_RULE_IDS leakage
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine, default_difficulty="messy_compound", default_split="train")
+    for seed in range(3000, 3030):
+        sc = gen.generate(seed=seed, difficulty="messy_compound", split="train")
+        gt_audit = engine.evaluate(sc.resolved_state)
+        gt_rule_ids = {v.rule_id for v in gt_audit.violations}
+        assert not (gt_rule_ids & set(OOD_HOLDOUT_RULE_IDS)), (
+            f"OOD holdout rule leaked into train seed {seed}: {gt_rule_ids & set(OOD_HOLDOUT_RULE_IDS)}"
+        )
+
+
+def test_phase_d_logprob_parity_stats_and_deltanet_active_guard() -> None:
+    """Verify trainer-vs-vLLM logprob parity tolerances and the DeltaNet active-shift check."""
+    import verify_phase_d_preflight as pf
+
+    base_lps = [-2.0, -1.5, -0.8, -3.1]
+    # Active adapter shifts logprobs materially (~0.08) and matches trainer within tolerances
+    tr_lps = [-1.92, -1.58, -0.75, -3.02]
+    vl_lps = [-1.925, -1.576, -0.754, -3.018]
+    ok = pf.compute_logprob_parity_stats(tr_lps, vl_lps, vllm_base_logprobs=base_lps)
+    assert ok["passed"] is True
+    assert ok["adapter_active_ok"] is True
+    assert ok["max_abs_diff"] < 0.01
+    assert ok["mismatch_kl"] < 1e-4
+    assert ok["vllm_adapter_vs_base_max_abs"] >= 0.05
+
+    # Silently-ignored adapter in vLLM (identical to base -> 0 shift) MUST fail adapter_active_ok
+    silent_drop = pf.compute_logprob_parity_stats(base_lps, base_lps, vllm_base_logprobs=base_lps)
+    assert silent_drop["adapter_active_ok"] is False
+    assert silent_drop["passed"] is False
+
+    # Divergence exceeding max_abs_tol (0.12) or mismatch_kl_tol (2e-4) MUST fail
+    bad_lps = [-1.70, -1.58, -0.75, -3.02]
+    fail = pf.compute_logprob_parity_stats(tr_lps, bad_lps, vllm_base_logprobs=base_lps)
+    assert fail["passed"] is False
+    assert fail["max_abs_diff"] > pf.DEFAULT_MAX_ABS_TOL
+
+

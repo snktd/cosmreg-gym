@@ -556,6 +556,35 @@ def compare_run_payloads(
             }
         out["seed_type_paired"] = seed_type_paired
 
+        base_rules = base_s3.get("per_rule_metrics") or {}
+        cand_rules = cand_s3.get("per_rule_metrics") or {}
+        per_rule_paired: dict[str, dict[str, Any]] = {}
+        for rid in sorted(set(base_rules) | set(cand_rules)):
+            br = base_rules.get(rid) or {}
+            cr = cand_rules.get(rid) or {}
+            b_rec = br.get("recall_submitted")
+            c_rec = cr.get("recall_submitted")
+            b_prec = br.get("precision")
+            c_prec = cr.get("precision")
+            per_rule_paired[rid] = {
+                "base_matched": int(br.get("matched", 0)),
+                "base_gt_submitted": int(br.get("ground_truth_submitted", 0)),
+                "base_fp": int(br.get("false_positives", 0)),
+                "base_recall": b_rec,
+                "base_precision": b_prec,
+                "candidate_matched": int(cr.get("matched", 0)),
+                "candidate_gt_submitted": int(cr.get("ground_truth_submitted", 0)),
+                "candidate_fp": int(cr.get("false_positives", 0)),
+                "candidate_recall": c_rec,
+                "candidate_precision": c_prec,
+                "recall_delta_pp": (
+                    round((float(c_rec) - float(b_rec)) * 100.0, 2)
+                    if (b_rec is not None and c_rec is not None)
+                    else None
+                ),
+            }
+        out["per_rule_paired"] = per_rule_paired
+
     return out
 
 
@@ -770,6 +799,46 @@ def render_comparison_markdown(report: dict[str, Any]) -> str:
                 f"`[{sd['paired_bootstrap_95_ci_pp'][0]:+.2f}, {sd['paired_bootstrap_95_ci_pp'][1]:+.2f}]` | "
                 f"{sd['sign_flip_permutation_p']:.6f} | {sd['base_mean_reward']:+.4f} | "
                 f"{sd['candidate_mean_reward']:+.4f} | {sd['reward_delta']:+.4f} |"
+            )
+
+    if report.get("per_rule_paired"):
+        lines.extend(
+            [
+                "",
+                "## Per-Rule Recall & Precision Breakdown (Submitted Audits)",
+                "",
+                "| Rule ID | Base Recall | Cand Recall | Δ Recall | Base Prec (FP) | Cand Prec (FP) |",
+                "|---|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for rid, rd_rule in report["per_rule_paired"].items():
+            b_rec_str = (
+                f"{rd_rule['base_recall']*100:.1f}% ({rd_rule['base_matched']}/{rd_rule['base_gt_submitted']})"
+                if rd_rule["base_recall"] is not None
+                else "—"
+            )
+            c_rec_str = (
+                f"{rd_rule['candidate_recall']*100:.1f}% ({rd_rule['candidate_matched']}/{rd_rule['candidate_gt_submitted']})"
+                if rd_rule["candidate_recall"] is not None
+                else "—"
+            )
+            d_rec_str = (
+                f"**{rd_rule['recall_delta_pp']:+.1f} pp**"
+                if rd_rule["recall_delta_pp"] is not None
+                else "—"
+            )
+            b_prec_str = (
+                f"{rd_rule['base_precision']*100:.1f}% ({rd_rule['base_fp']})"
+                if rd_rule["base_precision"] is not None
+                else f"— ({rd_rule['base_fp']})"
+            )
+            c_prec_str = (
+                f"{rd_rule['candidate_precision']*100:.1f}% ({rd_rule['candidate_fp']})"
+                if rd_rule["candidate_precision"] is not None
+                else f"— ({rd_rule['candidate_fp']})"
+            )
+            lines.append(
+                f"| `{rid}` | {b_rec_str} | {c_rec_str} | {d_rec_str} | {b_prec_str} | {c_prec_str} |"
             )
 
     return "\n".join(lines) + "\n"

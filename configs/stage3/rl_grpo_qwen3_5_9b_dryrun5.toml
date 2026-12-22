@@ -34,11 +34,13 @@ rollouts_per_example = 8
 max_tokens = 8192
 temperature = 0.7
 
-# Strictly `train` split ONLY (seeds 0..99999; ZERO OOD holdout rule families).
-# `ood_test` (seeds 200000..200119) and `ood_heldout_only` (300000..300119) are NEVER mounted.
+# Strictly fresh `train` seeds starting at 3000 (3000..3999):
+#   - Disjoint from SFT train (0..517) and SFT val50 (2000..2104)
+#   - Disjoint from val (100000..109999), ood_test (200000..209999), and ood_heldout_only (300000..309999)
+#   - ZERO OOD_HOLDOUT_RULE_IDS leakage.
 [[orchestrator.env]]
 id = "<OWNER>/cosmreg-gym"
-args = { suite = "procedural", split = "train", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 1000, start_index = 0 }
+args = { suite = "procedural", split = "train", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 1000, start_index = 3000 }
 
 [trainer.optim]
 lr = 1e-6

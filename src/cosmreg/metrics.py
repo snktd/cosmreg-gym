@@ -255,6 +255,9 @@ def compute_stage3_honest_metrics(
     allergen_matched = 0
     allergen_missed = 0
     allergen_fp = 0
+    rule_tp: Counter[str] = Counter()
+    rule_fn: Counter[str] = Counter()
+    rule_fp: Counter[str] = Counter()
 
     for row in scenarios:
         sid = str(row["scenario_id"])
@@ -287,17 +290,24 @@ def compute_stage3_honest_metrics(
             else:
                 flagged_real.append(flagged)
 
-        allergen_matched += sum(
-            1 for item in (v.get("matched_violations") or []) if str(item).startswith(ALLERGEN_RULE_PREFIX)
-        )
-        allergen_missed += sum(
-            1 for item in (v.get("missed_violations") or []) if str(item).startswith(ALLERGEN_RULE_PREFIX)
-        )
-        allergen_fp += sum(
-            1
-            for item in (v.get("false_positive_violations") or [])
-            if str(item).startswith(ALLERGEN_RULE_PREFIX)
-        )
+        for item in (v.get("matched_violations") or []):
+            s_item = str(item)
+            rid = s_item.split(":", 1)[0]
+            rule_tp[rid] += 1
+            if s_item.startswith(ALLERGEN_RULE_PREFIX):
+                allergen_matched += 1
+        for item in (v.get("missed_violations") or []):
+            s_item = str(item)
+            rid = s_item.split(":", 1)[0]
+            rule_fn[rid] += 1
+            if s_item.startswith(ALLERGEN_RULE_PREFIX):
+                allergen_missed += 1
+        for item in (v.get("false_positive_violations") or []):
+            s_item = str(item)
+            rid = s_item.split(":", 1)[0]
+            rule_fp[rid] += 1
+            if s_item.startswith(ALLERGEN_RULE_PREFIX):
+                allergen_fp += 1
 
     # Per-seed grouping for pass@k, histogram, zero-variance groups, and within-group reward SD
     ordered_sids = sorted(by_sid.keys())
@@ -468,6 +478,21 @@ def compute_stage3_honest_metrics(
             "per_seed_rewards": {sid: round(float(dn_map[sid]["reward"]), 4) for sid in ordered_sids},
         }
 
+    per_rule_metrics: dict[str, dict[str, Any]] = {}
+    for rid in sorted(set(rule_tp) | set(rule_fn) | set(rule_fp)):
+        tp_n = int(rule_tp[rid])
+        fn_n = int(rule_fn[rid])
+        fp_n = int(rule_fp[rid])
+        gt_sub = tp_n + fn_n
+        per_rule_metrics[rid] = {
+            "matched": tp_n,
+            "missed": fn_n,
+            "false_positives": fp_n,
+            "ground_truth_submitted": gt_sub,
+            "recall_submitted": round(tp_n / gt_sub, 4) if gt_sub > 0 else None,
+            "precision": round(tp_n / (tp_n + fp_n), 4) if (tp_n + fp_n) > 0 else None,
+        }
+
     return {
         "total_rollouts": n,
         "unique_seeds": num_seeds,
@@ -505,5 +530,6 @@ def compute_stage3_honest_metrics(
             else 0.0
         ),
         "allergen_disclosure": allergen_summary,
+        "per_rule_metrics": per_rule_metrics,
         "do_nothing_baseline": dn_section,
     }
