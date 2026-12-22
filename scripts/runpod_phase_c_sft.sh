@@ -606,6 +606,7 @@ for STEP in "${STEPS_TO_VERIFY[@]}"; do
   fi
 
   echo "[6/7] Merging & verifying LoRA parity for step_${STEP} -> ${MERGED_DIR}..."
+  rm -rf "${MERGED_DIR}"
   MERGE_RC=0
   PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
     "${PRIME_RL_DIR}/.venv/bin/python" "${REPO_DIR}/scripts/merge_and_verify_lora.py" \
@@ -645,7 +646,7 @@ for STEP in "${STEPS_TO_VERIFY[@]}"; do
   mkdir -p "${OUT_DIR}"
 
   echo "[7/7] Asserting chat_template SHA-256 & generation_config.json parity with base for ${MERGED_DIR}..."
-  CHAT_TPL_SHA="$(PYTHONPATH="${REPO_DIR}/scripts" "${PRIME_RL_DIR}/.venv/bin/python" -c "
+  CHAT_TPL_SHA="$(PYTHONPATH="${REPO_DIR}/scripts" "${VLLM_VENV}/bin/python" -c "
 import hashlib, json, sys
 from pathlib import Path
 from transformers import AutoTokenizer
