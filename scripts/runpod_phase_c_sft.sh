@@ -2,39 +2,44 @@
 # CosmReg-Gym Stage 3 (Phase C) — Pinned RunPod LoRA SFT + Merge Parity + vLLM Eval Runner
 #
 # Key guarantees verified against PrimeIntellect-ai/prime-rl@ae84c92:
+# - Supports DATASET_VERSION=v1 (default for legacy parity) and DATASET_VERSION=v2 (--dataset-version v2):
+#     * v2 exports with `--dataset-version v2` and asserts exact pinned v2 SHA-256 hashes.
+#     * v2 uses `configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_v2.toml` (`compile = "None"`).
+#     * v2 uses `data_rl/stage3/sft_qwen35_reasoning_v2/validation.jsonl` for merge parity.
+#     * v2 writes strictly to separate run, merged, and results dirs all containing "v2", and aborts
+#       immediately if any target dir already exists unless resuming a v2 run (RESUME_V2=1 / RESUME_RUN_DIR).
+#     * v2 refuses any `rm -rf` on a path that does not contain "v2" (via `safe_rm_rf`).
+#     * v2 logs `df -h /workspace` before training, parses the TOML under prime-rl's real `SFTConfig`
+#       schema, prints resolved TOML + dataset SHA-256 + run name + all output dirs, and aborts before
+#       training if ANY path/hash/config field points at v1.
+#     * v2 gates BOTH merges (`step_80` and `step_160`), evaluates `step_160` ONLY on `val` (`k=4`)
+#       plus disjoint `train` seeds `3000..3029` (`k=4`), and leaves `step_80` merged/verified for
+#       optional fallback eval (`EVAL_STEPS=80 RESUME_RUN_DIR=...`) only if `step_160` regresses.
+#     * v2 full mode defaults to `MAX_RUNTIME_SECONDS=14400` (4.0h watchdog, ~$15 spend cap) and
+#       `AUTO_STOP_POD=1`.
 # - Preflight checks BEFORE any install/download:
 #     1. nvidia-smi GPU & driver version vs. torch 2.14.0+cu130 (CUDA >= 13.0 / driver >= 580)
 #     2. nvcc + gcc/g++ present (mamba-ssm builds from source during uv sync --extra train)
-#     3. Free disk space on /root (>= 35 GiB) and /workspace (>= 30 GiB smoke / >= 60 GiB full)
-# - Max-runtime watchdog (smoke default: 45 min / 2700s; full default: 10 hr / 36000s for ~7.4h expected)
-#   that kills descendants + process group and directly calls runpodctl stop pod.
-# - Step/validation ordering in prime-rl@ae84c92 (src/prime_rl/trainer/train.py:518-622):
-#     * progress.step starts at 1; validation runs BEFORE that step's optimizer.step();
-#       checkpoints/step_N is saved AFTER step N's optimizer.step().
-#     * Therefore untrained base validation logs as "Validation | Step 1".
-#     * Smoke mode (val.interval=1, ckpt.interval=1, max_steps=2):
-#         - Base HF loss is hard-gated against "Validation | Step 1".
-#         - Merged checkpoints/step_1 is hard-gated against "Validation | Step 2" (exact pre-step-2
-#           weights == post-step-1 weights) AND against unmerged hooks (--loss-tol 0.005).
-#     * Full mode (val.interval=80, ckpt.interval=80, max_steps=160):
-#         - Validation | Step 80/160 reflects step 79/159 weights (pre-update), so trainer-loss
-#           comparison is logged as informational only (--trainer-loss-informational); hooks-vs-merged
-#           parity (--loss-tol 0.005) remains the hard gate.
+#     3. Free disk space on /root (>= 50 GiB) and /workspace (>= 30 GiB smoke / >= 60 GiB full)
+#     4. v2 path/collision guards (before any package install or GPU spend)
+# - Max-runtime watchdog kills descendants + process group and directly calls runpodctl stop pod.
 # - Cleanup stops the RunPod pod (compute billing paused) and prints explicitly that the pod is
 #   STOPPED, NOT terminated.
 #
 # Usage on a fresh RunPod 1x H100 80GB pod (CUDA 13.2 PyTorch template, Object Store at /workspace):
-#   # 2-step end-to-end smoke gate (cap $3, 45-min watchdog):
-#   nohup bash -c 'curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_c_sft.sh | MODE=smoke bash' > /workspace/phase_c_smoke.log 2>&1 &
-#   tail -f /workspace/phase_c_smoke.log
-#
-#   # Full 160-step LoRA SFT + step_80 & step_160 merge parity + full val k=4 evals:
-#   nohup bash -c 'curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/stage3-phase34/scripts/runpod_phase_c_sft.sh | MODE=full bash' > /workspace/phase_c_full.log 2>&1 &
-#   tail -f /workspace/phase_c_full.log
+#   # Full 160-step SFT v2 + step_80 & step_160 merge gates + step_160 val k=4 & train 3000..3029 k=4:
+#   nohup bash -c 'curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/<COMMIT_SHA>/scripts/runpod_phase_c_sft.sh | MODE=full DATASET_VERSION=v2 bash' > /workspace/phase_c_v2_full.log 2>&1 &
+#   tail -f /workspace/phase_c_v2_full.log
 
 set -euo pipefail
 
 MODE="${MODE:-smoke}"
+DATASET_VERSION="${DATASET_VERSION:-v1}"
+RESUME_V2="${RESUME_V2:-0}"
+EVAL_STEPS="${EVAL_STEPS:-}"
+RUN_TRAIN30_EVAL="${RUN_TRAIN30_EVAL:-}"
+FORCE_REMERGE="${FORCE_REMERGE:-0}"
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --mode)
@@ -45,8 +50,28 @@ while [[ $# -gt 0 ]]; do
       MODE="${1#--mode=}"
       shift
       ;;
+    --dataset-version)
+      DATASET_VERSION="${2:?--dataset-version requires 'v1' or 'v2'}"
+      shift 2
+      ;;
+    --dataset-version=*)
+      DATASET_VERSION="${1#--dataset-version=}"
+      shift
+      ;;
+    --resume-v2)
+      RESUME_V2="1"
+      shift
+      ;;
+    --eval-steps)
+      EVAL_STEPS="${2:?--eval-steps requires step numbers (e.g. '160' or '80 160')}"
+      shift 2
+      ;;
+    --eval-steps=*)
+      EVAL_STEPS="${1#--eval-steps=}"
+      shift
+      ;;
     *)
-      echo "ERROR: Unknown argument: $1 (expected --mode smoke|full)" >&2
+      echo "ERROR: Unknown argument: $1 (expected --mode smoke|full --dataset-version v1|v2 [--resume-v2] [--eval-steps ...])" >&2
       exit 2
       ;;
   esac
@@ -56,13 +81,27 @@ if [[ "${MODE}" != "smoke" && "${MODE}" != "full" ]]; then
   echo "ERROR: Invalid MODE='${MODE}' (expected 'smoke' or 'full')." >&2
   exit 2
 fi
+if [[ "${DATASET_VERSION}" != "v1" && "${DATASET_VERSION}" != "v2" ]]; then
+  echo "ERROR: Invalid DATASET_VERSION='${DATASET_VERSION}' (expected 'v1' or 'v2')." >&2
+  exit 2
+fi
+if [[ "${DATASET_VERSION}" == "v2" && "${MODE}" == "smoke" ]]; then
+  echo "ERROR: MODE=smoke is not defined for DATASET_VERSION=v2 (smoke2 TOML points at v1). Use MODE=full DATASET_VERSION=v2." >&2
+  exit 2
+fi
 
-# Exact pinned versions (matching Phase B & external audit requirements)
+# Exact pinned versions (matching Phase B, Phase C v1, & external audit requirements)
 PRIME_RL_REPO="${PRIME_RL_REPO:-https://github.com/PrimeIntellect-ai/prime-rl.git}"
 PRIME_RL_COMMIT="${PRIME_RL_COMMIT:-ae84c92}"
 COSMREG_REPO="${COSMREG_REPO:-https://github.com/snktd/cosmreg-gym.git}"
 REPO_BRANCH="${REPO_BRANCH:-stage3-phase34}"
 VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
+
+# Pinned dataset SHA-256 hashes (v1 vs v2)
+V1_TRAIN_SHA256="3de08cd080e7329f97847b0a0572ef45112d126dc775a472580938e960374f66"
+V1_VAL_SHA256="a844127ca0767322f34d970edc815bcafc982b2409764f42e6993de86f7aa0bd"
+V2_TRAIN_SHA256="96f483aa24c9c02011e036d0db792be43adea4f8918310594b778e8384088b6b"
+V2_VAL_SHA256="cd4f2de34f7776fcefbba7a981accd4a405cdf5590504d66fa91327b5e6191f9"
 
 # Isolated directories on fast local container disk (/root); persistent outputs go under /workspace
 REPO_DIR="${REPO_DIR:-/root/cosmreg-gym}"
@@ -73,39 +112,157 @@ RUN_ROOT="${RUN_ROOT:-/workspace/runs/stage3}"
 MERGED_ROOT="${MERGED_ROOT:-/workspace/merged}"
 RESULTS_ROOT="${RESULTS_ROOT:-/workspace/results/stage3}"
 VLLM_PORT="${VLLM_PORT:-8000}"
-VLLM_LOG="${VLLM_LOG:-/tmp/vllm_phase_c.log}"
+VLLM_LOG="${VLLM_LOG:-/tmp/vllm_phase_c_${DATASET_VERSION}.log}"
 CONCURRENCY="${CONCURRENCY:-12}"
 AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
 TRAINER_LOSS_TOL="${TRAINER_LOSS_TOL:-0.01}"
 LOSS_TOL="${LOSS_TOL:-0.005}"
 EXPECTED_CHAT_TEMPLATE_SHA256="${EXPECTED_CHAT_TEMPLATE_SHA256:-a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}"
 
-# Preflight & watchdog thresholds
-# Full-run measured wall-clock budget (1x H100 80GB, compile="None"):
-#   ~0.17h installs + ~3.11h (160 steps @ 64 s/step + 3 vals + 2 FUSE ckpt saves)
-#   + ~0.53h (2x merge & 50-row HF parity @ 16 min each)
-#   + ~3.58h (2x vLLM startup + 2x 480-rollout val k=4 eval @ Phase B 1.63h/eval [mean_latency=146.59s, conc=12])
-#   = ~7.4h expected (~8.0h with tail) -> 7h (25200s) would clip step_160 eval; 10h (36000s) gives safe headroom.
+# Version-scoped dataset paths, expected hashes, watchdog, and eval defaults
+if [[ "${DATASET_VERSION}" == "v2" ]]; then
+  DATASET_REL_DIR="data_rl/stage3/sft_qwen35_reasoning_v2"
+  EXPECTED_TRAIN_SHA256="${V2_TRAIN_SHA256}"
+  EXPECTED_VAL_SHA256="${V2_VAL_SHA256}"
+  UV_CACHE_DIR="/root/.cache/uv_v2"
+  MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-60}"
+  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-14400}"  # 4.0h hard watchdog (v1 took ~3.5h w/ 2 evals; spend cap $15)
+  if [[ -z "${RUN_TRAIN30_EVAL}" ]]; then
+    RUN_TRAIN30_EVAL="1"
+  fi
+else
+  DATASET_REL_DIR="data_rl/stage3/sft_qwen35_reasoning"
+  EXPECTED_TRAIN_SHA256="${V1_TRAIN_SHA256}"
+  EXPECTED_VAL_SHA256="${V1_VAL_SHA256}"
+  UV_CACHE_DIR="/root/.cache/uv"
+  if [[ "${MODE}" == "smoke" ]]; then
+    MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-30}"
+    MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-2700}"   # 45 minutes hard watchdog for smoke
+  else
+    MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-60}"
+    MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-36000}"  # 10 hours legacy v1 full watchdog
+  fi
+  if [[ -z "${RUN_TRAIN30_EVAL}" ]]; then
+    RUN_TRAIN30_EVAL="0"
+  fi
+fi
+
+DATASET_DIR="${REPO_DIR}/${DATASET_REL_DIR}"
+VAL_JSONL_PATH="${DATASET_DIR}/validation.jsonl"
 MIN_CUDA_MAJOR="${MIN_CUDA_MAJOR:-13}"
 MIN_DRIVER_MAJOR="${MIN_DRIVER_MAJOR:-580}"
 MIN_ROOT_FREE_GB="${MIN_ROOT_FREE_GB:-50}"
-if [[ "${MODE}" == "smoke" ]]; then
-  MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-30}"
-  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-2700}"   # 45 minutes hard watchdog for smoke
-else
-  MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-60}"
-  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-36000}"  # 10 hours hard watchdog for full (~7.4h expected)
-fi
 
 export PATH="$HOME/.local/bin:/usr/local/cuda/bin:$PATH"
-export UV_CACHE_DIR="/root/.cache/uv"
+export UV_CACHE_DIR
 export UV_LINK_MODE="copy"
 export HF_HOME
+
+# Safe recursive delete guard: in v2 mode NEVER rm -rf any path without "v2" in it.
+safe_rm_rf() {
+  local target="${1:-}"
+  local base=""
+  if [[ -z "${target}" || "${target}" == "/" || "${target}" == "/workspace" || "${target}" == "/root" ]]; then
+    echo "ERROR: Refusing unsafe rm -rf on target='${target}'!" >&2
+    exit 1
+  fi
+  base="$(basename -- "${target}")"
+  if [[ "${DATASET_VERSION}" == "v2" && ( "${target}" != *"v2"* || "${base}" != *"v2"* ) ]]; then
+    echo "ERROR: v2 safety guard refused rm -rf on path without 'v2' in basename: '${target}'!" >&2
+    exit 1
+  fi
+  rm -rf -- "${target}"
+}
+
+merged_dir_for_step() {
+  local step="$1"
+  if [[ "${DATASET_VERSION}" == "v2" ]]; then
+    echo "${MERGED_ROOT}/sft_v2_step${step}_bf16"
+  elif [[ "${MODE}" == "smoke" ]]; then
+    echo "${MERGED_ROOT}/sft_smoke_step${step}_bf16"
+  else
+    echo "${MERGED_ROOT}/sft_step${step}_bf16"
+  fi
+}
+
+val_out_dir_for_step() {
+  local step="$1"
+  if [[ "${DATASET_VERSION}" == "v2" ]]; then
+    echo "${RESULTS_ROOT}/sft_v2_step${step}_val_avg4"
+  elif [[ "${MODE}" == "smoke" ]]; then
+    echo "${RESULTS_ROOT}/sft_smoke_step${step}_val5x4"
+  else
+    echo "${RESULTS_ROOT}/sft_step${step}_val_avg4"
+  fi
+}
+
+train30_out_dir_for_step() {
+  local step="$1"
+  if [[ "${DATASET_VERSION}" == "v2" ]]; then
+    echo "${RESULTS_ROOT}/sft_v2_step${step}_train30_fresh_k4"
+  else
+    echo "${RESULTS_ROOT}/sft_step${step}_train30_fresh_k4"
+  fi
+}
+
+ckpt_label_for_step() {
+  local step="$1"
+  if [[ "${DATASET_VERSION}" == "v2" ]]; then
+    echo "sft_v2_step${step}"
+  elif [[ "${MODE}" == "smoke" ]]; then
+    echo "sft_smoke_step${step}"
+  else
+    echo "sft_step${step}"
+  fi
+}
+
+# Plan exact TOML, run name, merge steps, and eval steps UP FRONT (checked during preflight)
+RUN_STAMP="$(date -u +%Y%m%d_%H%M%S)"
+SFT_EXTRA_ARGS=()
+IS_RESUMING_V2=0
+if [[ "${DATASET_VERSION}" == "v2" && ( "${RESUME_V2}" == "1" || -n "${RESUME_RUN_DIR:-}" ) ]]; then
+  IS_RESUMING_V2=1
+fi
+
+if [[ "${DATASET_VERSION}" == "v2" ]]; then
+  SFT_TOML="${REPO_DIR}/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_v2.toml"
+  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-sft-qwen35-9b-lora-v2}"
+  STEPS_TO_MERGE=(80 160)
+  if [[ -n "${EVAL_STEPS}" ]]; then
+    read -r -a STEPS_TO_EVAL <<< "${EVAL_STEPS//,/ }"
+  else
+    # Gate both merges (step_80 and step_160), evaluate step_160 ONLY (eval step_80 later only if step_160 regresses)
+    STEPS_TO_EVAL=(160)
+  fi
+  EVAL_COUNT=120
+  EVAL_ROLLOUTS=4
+elif [[ "${MODE}" == "smoke" ]]; then
+  SFT_TOML="${REPO_DIR}/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_smoke2.toml"
+  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-sft-qwen35-9b-lora-smoke2-${RUN_STAMP}}"
+  STEPS_TO_MERGE=(1)
+  STEPS_TO_EVAL=(1)
+  EVAL_COUNT=5
+  EVAL_ROLLOUTS=4
+else
+  SFT_TOML="${REPO_DIR}/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml"
+  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-sft-qwen35-9b-lora}"
+  STEPS_TO_MERGE=(80 160)
+  if [[ -n "${EVAL_STEPS}" ]]; then
+    read -r -a STEPS_TO_EVAL <<< "${EVAL_STEPS//,/ }"
+  else
+    STEPS_TO_EVAL=(80 160)
+  fi
+  EVAL_COUNT=120
+  EVAL_ROLLOUTS=4
+fi
+
+RUN_DIR="${RESUME_RUN_DIR:-${RUN_ROOT}/${RUN_NAME}}"
+SFT_LOG="${RUN_ROOT}/${RUN_NAME}_sft.log"
 
 VLLM_PID=""
 VRAM_MON_PID=""
 WATCHDOG_PID=""
-VRAM_LOG="/tmp/phase_c_vram_peak.log"
+VRAM_LOG="/tmp/phase_c_vram_peak_${DATASET_VERSION}.log"
 CLEANUP_RAN=0
 
 cleanup() {
@@ -194,14 +351,16 @@ if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
   WATCHDOG_PID=$!
 fi
 
-echo "=== CosmReg-Gym Stage 3 Phase C Runner (mode=${MODE}) ==="
+echo "=== CosmReg-Gym Stage 3 Phase C Runner (mode=${MODE}, dataset_version=${DATASET_VERSION}) ==="
 echo "cosmreg-gym branch=${REPO_BRANCH} | prime-rl commit=${PRIME_RL_COMMIT} | vLLM==${VLLM_VERSION}"
-echo "HF_HOME=${HF_HOME} | RUN_ROOT=${RUN_ROOT} | MERGED_ROOT=${MERGED_ROOT} | MAX_RUNTIME_SECONDS=${MAX_RUNTIME_SECONDS}s | AUTO_STOP_POD=${AUTO_STOP_POD}"
+echo "HF_HOME=${HF_HOME} | RUN_DIR=${RUN_DIR} | MERGED_ROOT=${MERGED_ROOT} | RESULTS_ROOT=${RESULTS_ROOT}"
+echo "STEPS_TO_MERGE=(${STEPS_TO_MERGE[*]}) | STEPS_TO_EVAL=(${STEPS_TO_EVAL[*]}) | RUN_TRAIN30_EVAL=${RUN_TRAIN30_EVAL}"
+echo "MAX_RUNTIME_SECONDS=${MAX_RUNTIME_SECONDS}s | AUTO_STOP_POD=${AUTO_STOP_POD} | RESUME_V2=${RESUME_V2}"
 
 # ---------------------------------------------------------------------------
 # [0/7] Preflight checks BEFORE any install, clone, or model download
 # ---------------------------------------------------------------------------
-echo "[0/7] Running preflight checks (driver/CUDA 13.0, nvcc, gcc/g++, free disk on /root & /workspace)..."
+echo "[0/7] Running preflight checks (driver/CUDA 13.0, nvcc, gcc/g++, disk, v2 collision guards)..."
 PREFLIGHT_FAIL=0
 
 # 0a. nvidia-smi driver version vs. torch 2.14.0+cu130
@@ -253,12 +412,56 @@ else
   WS_FREE_GB="$(df -BG --output=avail /workspace | tail -n 1 | tr -dc '0-9')"
   echo "  Disk free: /root=${ROOT_FREE_GB:-0} GiB (min ${MIN_ROOT_FREE_GB} GiB) | /workspace=${WS_FREE_GB:-0} GiB (min ${MIN_WORKSPACE_FREE_GB} GiB)"
   if [[ -z "${ROOT_FREE_GB}" || "${ROOT_FREE_GB}" -lt "${MIN_ROOT_FREE_GB}" ]]; then
-    echo "PREFLIGHT FAIL: /root has ${ROOT_FREE_GB:-0} GiB free (< ${MIN_ROOT_FREE_GB} GiB required for HF cache + isolated venvs; set RunPod Container Disk >= 60 GB)." >&2
+    echo "PREFLIGHT FAIL: /root has ${ROOT_FREE_GB:-0} GiB free (< ${MIN_ROOT_FREE_GB} GiB required for HF cache + isolated venvs; set RunPod Container Disk >= 80 GB)." >&2
     PREFLIGHT_FAIL=1
   fi
   if [[ -z "${WS_FREE_GB}" || "${WS_FREE_GB}" -lt "${MIN_WORKSPACE_FREE_GB}" ]]; then
-    echo "PREFLIGHT FAIL: /workspace has ${WS_FREE_GB:-0} GiB free (< ${MIN_WORKSPACE_FREE_GB} GiB required for checkpoints + merged weights)." >&2
+    echo "PREFLIGHT FAIL: /workspace has ${WS_FREE_GB:-0} GiB free (< ${MIN_WORKSPACE_FREE_GB} GiB required for checkpoints + both v2 merges while keeping v1 untouched)." >&2
     PREFLIGHT_FAIL=1
+  fi
+fi
+
+# 0d. Strict v2 path isolation & existing-directory abort guard (runs BEFORE any install!)
+if [[ "${DATASET_VERSION}" == "v2" ]]; then
+  PLANNED_V2_DIRS=("${RUN_DIR}")
+  for _s in "${STEPS_TO_MERGE[@]}"; do
+    PLANNED_V2_DIRS+=("$(merged_dir_for_step "${_s}")")
+  done
+  for _s in "${STEPS_TO_EVAL[@]}"; do
+    PLANNED_V2_DIRS+=("$(val_out_dir_for_step "${_s}")")
+    if [[ "${RUN_TRAIN30_EVAL}" == "1" ]]; then
+      PLANNED_V2_DIRS+=("$(train30_out_dir_for_step "${_s}")")
+    fi
+  done
+
+  for _p in "${SFT_TOML}" "${DATASET_DIR}" "${VAL_JSONL_PATH}" "${SFT_LOG}" "${PLANNED_V2_DIRS[@]}"; do
+    if [[ "${_p}" != *"v2"* ]]; then
+      echo "PREFLIGHT FAIL: v2 mode requires every config/dataset/output path to contain 'v2', got '${_p}'!" >&2
+      PREFLIGHT_FAIL=1
+    fi
+  done
+
+  if [[ "${IS_RESUMING_V2}" == "0" ]]; then
+    for _d in "${PLANNED_V2_DIRS[@]}"; do
+      if [[ -e "${_d}" ]]; then
+        echo "PREFLIGHT FAIL: v2 output dir already exists: '${_d}'. Aborting to protect existing artifacts (set RESUME_V2=1 or RESUME_RUN_DIR=<v2_run_dir> to resume an existing v2 run)." >&2
+        PREFLIGHT_FAIL=1
+      fi
+    done
+  else
+    echo "  v2 resume mode active (RESUME_V2=${RESUME_V2}, RESUME_RUN_DIR='${RESUME_RUN_DIR:-}')."
+    if [[ -n "${RESUME_RUN_DIR:-}" && ! -d "${RUN_DIR}" ]]; then
+      echo "PREFLIGHT FAIL: RESUME_RUN_DIR='${RUN_DIR}' does not exist!" >&2
+      PREFLIGHT_FAIL=1
+    elif [[ -z "${RESUME_RUN_DIR:-}" && -d "${RUN_DIR}" ]]; then
+      if compgen -G "${RUN_DIR}/checkpoints/step_*" >/dev/null 2>&1; then
+        echo "  Existing v2 run with checkpoints found at ${RUN_DIR}; will pass --resume to sft."
+        SFT_EXTRA_ARGS+=(--resume)
+      else
+        echo "PREFLIGHT FAIL: RESUME_V2=1 but ${RUN_DIR} has no checkpoints/step_* to resume from!" >&2
+        PREFLIGHT_FAIL=1
+      fi
+    fi
   fi
 fi
 
@@ -291,16 +494,17 @@ fi
   cd "${REPO_DIR}"
   uv sync
 )
-rm -rf "${UV_CACHE_DIR}"
+safe_rm_rf "${UV_CACHE_DIR}"
 
 # ---------------------------------------------------------------------------
 # [2/7] Regenerate Qwen3.5 SFT + held-out val50 dataset with SHA-256 gate
 # ---------------------------------------------------------------------------
-echo "[2/7] Exporting & SHA-256 verifying Qwen3.5 SFT dataset..."
+echo "[2/7] Exporting & SHA-256 verifying Qwen3.5 SFT dataset (${DATASET_VERSION} -> ${DATASET_DIR})..."
 (
   cd "${REPO_DIR}"
   uv run python scripts/export_stage3_sft_qwen35.py \
-    --out-dir data_rl/stage3/sft_qwen35_reasoning \
+    --dataset-version "${DATASET_VERSION}" \
+    --out-dir "${DATASET_REL_DIR}" \
     --verify-expected-sha256
 )
 
@@ -330,7 +534,7 @@ echo "Verified prime-rl HEAD=${ACTUAL_PRIME_HEAD}"
   git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config
   uv sync --extra train --extra flash-attn-3 --extra flash-attn
 )
-rm -rf "${UV_CACHE_DIR}"
+safe_rm_rf "${UV_CACHE_DIR}"
 
 # Sanity-verify isolated prime-rl venv imports (torch, transformers, safetensors, datasets, renderers)
 "${PRIME_RL_DIR}/.venv/bin/python" -c "import torch, transformers, safetensors, datasets, renderers, prime_rl; print('prime-rl venv OK:', torch.__version__, transformers.__version__)"
@@ -348,27 +552,10 @@ else
     uv pip install --python "${VLLM_VENV}/bin/python" --force-reinstall "vllm==${VLLM_VERSION}"
   fi
 fi
-rm -rf "${UV_CACHE_DIR}"
-echo "Free disk on /root before model download: $(df -h /root | tail -n 1)"
+safe_rm_rf "${UV_CACHE_DIR}"
 
-# ---------------------------------------------------------------------------
-# [5/7] Run LoRA SFT (smoke=2 steps | full=160 steps) + monitor peak VRAM
-# ---------------------------------------------------------------------------
-RUN_STAMP="$(date -u +%Y%m%d_%H%M%S)"
-SFT_EXTRA_ARGS=()
-if [[ "${MODE}" == "smoke" ]]; then
-  SFT_TOML="${REPO_DIR}/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_smoke2.toml"
-  # Unique timestamped run name prevents FileExistsError against prior /workspace smoke attempts
-  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-sft-qwen35-9b-lora-smoke2-${RUN_STAMP}}"
-  # In smoke mode (val.interval=1, ckpt.interval=1, max_steps=2):
-  #   Validation | Step 1 = untrained base weights
-  #   checkpoints/step_1  = weights after 1 optimizer step == Validation | Step 2 (pre-step-2)
-  STEPS_TO_VERIFY=(1)
-  EVAL_COUNT=5
-  EVAL_ROLLOUTS=4
-else
-  SFT_TOML="${REPO_DIR}/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora.toml"
-  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-sft-qwen35-9b-lora}"
+# Legacy v1 full-run resume behavior (preserved untouched for DATASET_VERSION=v1)
+if [[ "${DATASET_VERSION}" == "v1" && "${MODE}" == "full" && -z "${RESUME_RUN_DIR:-}" ]]; then
   if [[ -d "${RUN_ROOT}/${RUN_NAME}" ]]; then
     if compgen -G "${RUN_ROOT}/${RUN_NAME}/checkpoints/step_*" >/dev/null 2>&1; then
       echo "Existing full run with checkpoints found at ${RUN_ROOT}/${RUN_NAME}; resuming..."
@@ -376,16 +563,157 @@ else
     else
       echo "Existing failed/empty run dir found at ${RUN_ROOT}/${RUN_NAME} (no checkpoints); using fresh timestamped run name."
       RUN_NAME="${RUN_NAME}-${RUN_STAMP}"
+      RUN_DIR="${RUN_ROOT}/${RUN_NAME}"
+      SFT_LOG="${RUN_ROOT}/${RUN_NAME}_sft.log"
     fi
   fi
-  STEPS_TO_VERIFY=(80 160)
-  EVAL_COUNT=120
-  EVAL_ROLLOUTS=4
 fi
 
-RUN_DIR="${RESUME_RUN_DIR:-${RUN_ROOT}/${RUN_NAME}}"
-SFT_LOG="${RUN_ROOT}/${RUN_NAME}_sft.log"
+# ---------------------------------------------------------------------------
+# Pre-Training Space Audit + Resolved TOML / SHA-256 / v1-Leakage Gate
+# ---------------------------------------------------------------------------
+echo "=== Pre-Training Workspace Disk & Directory Audit ==="
+echo "Free disk on /root before model download: $(df -h /root | tail -n 1)"
+df -h /workspace
+WS_FREE_GB_PRE="$(df -BG --output=avail /workspace | tail -n 1 | tr -dc '0-9')"
+if [[ -z "${WS_FREE_GB_PRE}" || "${WS_FREE_GB_PRE}" -lt "${MIN_WORKSPACE_FREE_GB}" ]]; then
+  echo "ERROR: /workspace free space (${WS_FREE_GB_PRE:-0} GiB) < ${MIN_WORKSPACE_FREE_GB} GiB required for both merges while keeping v1 untouched!" >&2
+  exit 1
+fi
+ls -la "${RUN_ROOT}" "${MERGED_ROOT}" "${RESULTS_ROOT}" 2>/dev/null || true
 
+PLANNED_MERGE_CSV=""
+for _s in "${STEPS_TO_MERGE[@]}"; do
+  PLANNED_MERGE_CSV+="$(merged_dir_for_step "${_s}"),"
+done
+PLANNED_EVAL_CSV=""
+for _s in "${STEPS_TO_EVAL[@]}"; do
+  PLANNED_EVAL_CSV+="$(val_out_dir_for_step "${_s}"),"
+  if [[ "${RUN_TRAIN30_EVAL}" == "1" ]]; then
+    PLANNED_EVAL_CSV+="$(train30_out_dir_for_step "${_s}"),"
+  fi
+done
+
+echo "=== Pre-Training Resolved Config, Dataset SHA-256 & v1-Leakage Verification ==="
+"${PRIME_RL_DIR}/.venv/bin/python" -c "
+import hashlib, json, sys
+from pathlib import Path
+from pydantic_config import cli
+from prime_rl.configs.entrypoints.sft import SFTConfig
+
+dataset_version = '${DATASET_VERSION}'
+sft_toml = Path('${SFT_TOML}')
+run_name = '${RUN_NAME}'
+run_dir = '${RUN_DIR}'
+sft_log = '${SFT_LOG}'
+dataset_dir = Path('${DATASET_DIR}')
+val_jsonl = Path('${VAL_JSONL_PATH}')
+expected_train_sha = '${EXPECTED_TRAIN_SHA256}'
+expected_val_sha = '${EXPECTED_VAL_SHA256}'
+v1_train_sha = '${V1_TRAIN_SHA256}'
+v1_val_sha = '${V1_VAL_SHA256}'
+merged_dirs = [p for p in '${PLANNED_MERGE_CSV}'.split(',') if p]
+result_dirs = [p for p in '${PLANNED_EVAL_CSV}'.split(',') if p]
+
+if not sft_toml.is_file():
+    raise SystemExit(f'ERROR: SFT TOML not found: {sft_toml}')
+
+sys.argv = ['sft', '@', str(sft_toml), '--run.name', run_name]
+cfg = cli(SFTConfig)
+
+def sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open('rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+train_jsonl = dataset_dir / 'train.jsonl'
+actual_train_sha = sha256_file(train_jsonl)
+actual_val_sha = sha256_file(val_jsonl)
+
+resolved_summary = {
+    'dataset_version': dataset_version,
+    'toml_path': str(sft_toml),
+    'mode': cfg.mode,
+    'max_steps': cfg.max_steps,
+    'output_dir': str(cfg.output_dir),
+    'run_name': cfg.run.name,
+    'run_dir_resolved': str(Path(cfg.output_dir) / cfg.run.dir),
+    'run_dir_script': run_dir,
+    'sft_log': sft_log,
+    'model_name': cfg.model.name,
+    'model_compile': cfg.model.compile,
+    'lora': {
+        'rank': cfg.model.lora.rank,
+        'alpha': cfg.model.lora.alpha,
+        'target_modules': list(cfg.model.lora.target_modules),
+    },
+    'optim_lr': cfg.optim.lr,
+    'data_sources': [{'name': s.name, 'dataset': s.dataset, 'split': s.split} for s in cfg.data.source],
+    'val_data_sources': [{'name': s.name, 'dataset': s.dataset, 'split': s.split} for s in cfg.val.data.source],
+    'merge_val_jsonl': str(val_jsonl),
+    'train_jsonl_sha256': actual_train_sha,
+    'val_jsonl_sha256': actual_val_sha,
+    'merged_dirs': merged_dirs,
+    'result_dirs': result_dirs,
+}
+print('--- Resolved SFTConfig & Output Paths ---')
+print(json.dumps(resolved_summary, indent=2))
+print('--- Full TOML Content ---')
+print(sft_toml.read_text(encoding='utf-8').strip())
+print('--- End TOML Content ---')
+
+errors = []
+if actual_train_sha != expected_train_sha:
+    errors.append(f'train.jsonl sha256={actual_train_sha} != expected={expected_train_sha}')
+if actual_val_sha != expected_val_sha:
+    errors.append(f'validation.jsonl sha256={actual_val_sha} != expected={expected_val_sha}')
+if cfg.model.compile is not None:
+    errors.append(f'model.compile must be None (eager), got {cfg.model.compile!r}')
+
+if dataset_version == 'v2':
+    forbidden_v1_names = {
+        'cosmreg-v024-sft-qwen35-9b-lora',
+        'sft_step80_bf16',
+        'sft_step160_bf16',
+        'sft_step80_val_avg4',
+        'sft_step160_val_avg4',
+        'sft_step160_train30_fresh_k4',
+        'sft_qwen35_reasoning',
+    }
+    if actual_train_sha == v1_train_sha or actual_val_sha == v1_val_sha:
+        errors.append('Dataset SHA-256 matches v1 hash!')
+    for label, path_str in [
+        ('toml_path', str(sft_toml)),
+        ('run_name', cfg.run.name),
+        ('run_dir_resolved', str(Path(cfg.output_dir) / cfg.run.dir)),
+        ('run_dir_script', run_dir),
+        ('sft_log', sft_log),
+        ('dataset_dir', str(dataset_dir)),
+        ('merge_val_jsonl', str(val_jsonl)),
+    ] + [(f'merged_dir[{i}]', p) for i, p in enumerate(merged_dirs)] + [(f'result_dir[{i}]', p) for i, p in enumerate(result_dirs)]:
+        if 'v2' not in path_str:
+            errors.append(f'{label}={path_str!r} does not contain \"v2\"')
+        if Path(path_str).name in forbidden_v1_names:
+            errors.append(f'{label}={path_str!r} collides with protected v1 path!')
+    for src_group, srcs in [('data.source', cfg.data.source), ('val.data.source', cfg.val.data.source)]:
+        for i, src in enumerate(srcs):
+            if 'v2' not in str(src.dataset) or str(src.dataset).rstrip('/').endswith('/sft_qwen35_reasoning'):
+                errors.append(f'{src_group}[{i}].dataset={src.dataset!r} points at v1 or lacks \"v2\"!')
+            if str(src.dataset) != str(dataset_dir):
+                errors.append(f'{src_group}[{i}].dataset={src.dataset!r} != exported DATASET_DIR={str(dataset_dir)!r}!')
+
+if errors:
+    for err in errors:
+        print(f'ERROR: Pre-training v2/schema gate failed: {err}', file=sys.stderr)
+    raise SystemExit(1)
+print('OK: Pre-training SFTConfig schema, dataset SHA-256, and zero-v1-leakage gate PASSED.')
+"
+
+# ---------------------------------------------------------------------------
+# [5/7] Run LoRA SFT (smoke=2 steps | full=160 steps) + monitor peak VRAM
+# ---------------------------------------------------------------------------
 # Helper to find the newest attempt_N/trainer.log written during THIS run (or any attempt if RESUME_RUN_DIR is set)
 latest_trainer_log() {
   local min_epoch="${1:-0}"
@@ -512,6 +840,30 @@ VAL_LOSS_BASE="$(extract_trainer_val_loss 1)" || {
 }
 echo "Parsed trainer Step 1 (untrained base) validation loss: ${VAL_LOSS_BASE}"
 
+# Helper to verify serving assets (chat_template SHA-256 & generation_config.json == base)
+verify_merged_serving_assets() {
+  local model_dir="$1"
+  PYTHONPATH="${REPO_DIR}/scripts" "${VLLM_VENV}/bin/python" -c "
+import hashlib, json, sys
+from pathlib import Path
+from transformers import AutoTokenizer
+import merge_and_verify_lora as mvl
+
+merged_dir = Path('${model_dir}')
+tok = AutoTokenizer.from_pretrained(str(merged_dir))
+actual_sha = hashlib.sha256((tok.chat_template or '').encode('utf-8')).hexdigest()
+base_gen_path = mvl.resolve_base_generation_config_path('Qwen/Qwen3.5-9B')
+parity = mvl.verify_serving_parity_assets(
+    merged_dir=merged_dir,
+    base_generation_config_path=base_gen_path,
+    actual_chat_template_sha=actual_sha,
+    expected_chat_template_sha='${EXPECTED_CHAT_TEMPLATE_SHA256}',
+)
+print('Verified serving parity assets:', json.dumps(parity), file=sys.stderr)
+print(actual_sha)
+"
+}
+
 # Helper to start & stop vLLM on a merged standalone HF directory
 start_vllm_for_dir() {
   local model_dir="$1"
@@ -560,11 +912,10 @@ stop_vllm() {
 }
 
 # ---------------------------------------------------------------------------
-# [6/7] Merge & verify relative LoRA parity for ALL checkpoints BEFORE any evals
-#       If step_80 or step_160 fails the relative 10% merge gate, STOP immediately
-#       before spending GPU time on val evals and print merge_parity_report.json path.
+# [6/7] Merge & verify relative LoRA parity for ALL checkpoints (step_80 & step_160)
+#       BEFORE any evals. If either fails the relative 10% merge gate, STOP immediately.
 # ---------------------------------------------------------------------------
-for STEP in "${STEPS_TO_VERIFY[@]}"; do
+for STEP in "${STEPS_TO_MERGE[@]}"; do
   CKPT_DIR="${RUN_DIR}/checkpoints/step_${STEP}"
   MAPPING_FILE="${CKPT_DIR}/trainer/mapping.json"
   if [[ ! -f "${MAPPING_FILE}" ]]; then
@@ -574,97 +925,88 @@ for STEP in "${STEPS_TO_VERIFY[@]}"; do
   fi
   echo "Verified ${MAPPING_FILE} exists."
 
-  TRAINER_LOSS_ARGS=()
-  if [[ "${MODE}" == "smoke" ]]; then
-    # Smoke mode: checkpoints/step_1 matches Validation | Step 2 (pre-step-2 weights == post-step-1 weights)
-    VAL_STEP_FOR_CKPT=$((STEP + 1))
-    VAL_LOSS_CKPT="$(extract_trainer_val_loss "${VAL_STEP_FOR_CKPT}")" || {
-      echo "ERROR: Could not parse 'Validation | Step ${VAL_STEP_FOR_CKPT} | Loss <X>' for checkpoints/step_${STEP} from ${SFT_LOG}!" >&2
-      exit 1
-    }
-    echo "Parsed trainer Step ${VAL_STEP_FOR_CKPT} validation loss (exact match for checkpoints/step_${STEP}): ${VAL_LOSS_CKPT}"
-    TRAINER_LOSS_ARGS=(
-      --trainer-val-loss-step1 "${VAL_LOSS_BASE}"
-      --trainer-val-loss-ckpt "${VAL_LOSS_CKPT}"
-      --require-trainer-val-loss
-    )
-    MERGED_DIR="${MERGED_ROOT}/sft_smoke_step${STEP}_bf16"
-  else
-    # Full mode: Validation | Step N runs BEFORE step N's optimizer update while checkpoints/step_N is
-    # saved AFTER it. Trainer-loss comparison is therefore informational only; relative 10% merge gate
-    # stays the hard gate.
-    VAL_LOSS_CKPT="$(extract_trainer_val_loss "${STEP}" || true)"
-    TRAINER_LOSS_ARGS=(
-      --trainer-val-loss-step1 "${VAL_LOSS_BASE}"
-      --trainer-loss-informational
-    )
-    if [[ -n "${VAL_LOSS_CKPT}" ]]; then
-      echo "Parsed trainer Step ${STEP} validation loss (informational; pre-update step $((STEP - 1)) weights): ${VAL_LOSS_CKPT}"
-      TRAINER_LOSS_ARGS+=(--trainer-val-loss-ckpt "${VAL_LOSS_CKPT}")
+  MERGED_DIR="$(merged_dir_for_step "${STEP}")"
+
+  # On resume (e.g., fallback EVAL_STEPS=80), reuse already-verified merged dir if parity passed
+  REUSE_EXISTING_MERGE=0
+  if [[ "${IS_RESUMING_V2}" == "1" && "${FORCE_REMERGE}" != "1" && -f "${MERGED_DIR}/model.safetensors.index.json" && -f "${MERGED_DIR}/merge_parity_report.json" ]]; then
+    if "${REPO_DIR}/.venv/bin/python" -c "
+import json, sys
+r = json.loads(open('${MERGED_DIR}/merge_parity_report.json').read())
+sys.exit(0 if (r.get('parity_gate') or {}).get('passed') is True else 1)
+"; then
+      echo "[6/7] Reusing already-verified merged checkpoint at ${MERGED_DIR} (merge_parity_report.json passed=true)."
+      REUSE_EXISTING_MERGE=1
     fi
-    MERGED_DIR="${MERGED_ROOT}/sft_step${STEP}_bf16"
   fi
 
-  echo "[6/7] Merging & verifying LoRA parity for step_${STEP} -> ${MERGED_DIR}..."
-  rm -rf "${MERGED_DIR}"
-  MERGE_RC=0
-  PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
-    "${PRIME_RL_DIR}/.venv/bin/python" "${REPO_DIR}/scripts/merge_and_verify_lora.py" \
-    --ckpt-dir "${CKPT_DIR}" \
-    --base-model Qwen/Qwen3.5-9B \
-    --val-jsonl "${REPO_DIR}/data_rl/stage3/sft_qwen35_reasoning/validation.jsonl" \
-    --output-dir "${MERGED_DIR}" \
-    --max-merge-penalty-ratio "${MAX_MERGE_PENALTY_RATIO:-0.10}" \
-    --loss-tol "${LOSS_TOL}" \
-    --trainer-loss-tol "${TRAINER_LOSS_TOL}" \
-    --expected-transformers-version "5.22.2" \
-    "${TRAINER_LOSS_ARGS[@]}" || MERGE_RC=$?
+  if [[ "${REUSE_EXISTING_MERGE}" == "0" ]]; then
+    TRAINER_LOSS_ARGS=()
+    if [[ "${MODE}" == "smoke" ]]; then
+      VAL_STEP_FOR_CKPT=$((STEP + 1))
+      VAL_LOSS_CKPT="$(extract_trainer_val_loss "${VAL_STEP_FOR_CKPT}")" || {
+        echo "ERROR: Could not parse 'Validation | Step ${VAL_STEP_FOR_CKPT} | Loss <X>' for checkpoints/step_${STEP} from ${SFT_LOG}!" >&2
+        exit 1
+      }
+      echo "Parsed trainer Step ${VAL_STEP_FOR_CKPT} validation loss (exact match for checkpoints/step_${STEP}): ${VAL_LOSS_CKPT}"
+      TRAINER_LOSS_ARGS=(
+        --trainer-val-loss-step1 "${VAL_LOSS_BASE}"
+        --trainer-val-loss-ckpt "${VAL_LOSS_CKPT}"
+        --require-trainer-val-loss
+      )
+    else
+      VAL_LOSS_CKPT="$(extract_trainer_val_loss "${STEP}" || true)"
+      TRAINER_LOSS_ARGS=(
+        --trainer-val-loss-step1 "${VAL_LOSS_BASE}"
+        --trainer-loss-informational
+      )
+      if [[ -n "${VAL_LOSS_CKPT}" ]]; then
+        echo "Parsed trainer Step ${STEP} validation loss (informational; pre-update step $((STEP - 1)) weights): ${VAL_LOSS_CKPT}"
+        TRAINER_LOSS_ARGS+=(--trainer-val-loss-ckpt "${VAL_LOSS_CKPT}")
+      fi
+    fi
 
-  if [[ "${MERGE_RC}" != "0" ]]; then
-    echo "=========================================================================" >&2
-    echo "[STOP] Relative merge parity gate FAILED at step_${STEP} (exit=${MERGE_RC})!" >&2
-    echo "Stopping BEFORE any vLLM val evals. Inspect & send:" >&2
-    echo "  ${MERGED_DIR}/merge_parity_report.json" >&2
-    echo "=========================================================================" >&2
-    exit "${MERGE_RC}"
+    echo "[6/7] Merging & verifying LoRA parity for step_${STEP} -> ${MERGED_DIR} (val=${VAL_JSONL_PATH})..."
+    safe_rm_rf "${MERGED_DIR}"
+    MERGE_RC=0
+    PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
+      "${PRIME_RL_DIR}/.venv/bin/python" "${REPO_DIR}/scripts/merge_and_verify_lora.py" \
+      --ckpt-dir "${CKPT_DIR}" \
+      --base-model Qwen/Qwen3.5-9B \
+      --val-jsonl "${VAL_JSONL_PATH}" \
+      --output-dir "${MERGED_DIR}" \
+      --max-merge-penalty-ratio "${MAX_MERGE_PENALTY_RATIO:-0.10}" \
+      --loss-tol "${LOSS_TOL}" \
+      --trainer-loss-tol "${TRAINER_LOSS_TOL}" \
+      --expected-transformers-version "5.22.2" \
+      "${TRAINER_LOSS_ARGS[@]}" || MERGE_RC=$?
+
+    if [[ "${MERGE_RC}" != "0" ]]; then
+      echo "=========================================================================" >&2
+      echo "[STOP] Relative merge parity gate FAILED at step_${STEP} (exit=${MERGE_RC})!" >&2
+      echo "Stopping BEFORE any vLLM val evals. Inspect & send:" >&2
+      echo "  ${MERGED_DIR}/merge_parity_report.json" >&2
+      echo "=========================================================================" >&2
+      exit "${MERGE_RC}"
+    fi
   fi
+
+  echo "[6/7] Asserting chat_template SHA-256 & generation_config.json parity with base for ${MERGED_DIR}..."
+  _VERIFIED_SHA="$(verify_merged_serving_assets "${MERGED_DIR}")"
+  echo "  step_${STEP} serving assets OK (chat_template_sha256=${_VERIFIED_SHA})."
 done
 
 # ---------------------------------------------------------------------------
-# [7/7] Per-checkpoint: assert chat_template SHA + generation_config.json == base -> vLLM val eval
+# [7/7] Evaluate STEPS_TO_EVAL (v2 default: step_160 ONLY) on val k=4
+#       + optional disjoint train seeds 3000..3029 k=4 on the same vLLM server
 # ---------------------------------------------------------------------------
-for STEP in "${STEPS_TO_VERIFY[@]}"; do
-  if [[ "${MODE}" == "smoke" ]]; then
-    MERGED_DIR="${MERGED_ROOT}/sft_smoke_step${STEP}_bf16"
-    OUT_DIR="${RESULTS_ROOT}/sft_smoke_step${STEP}_val5x4"
-    CKPT_LABEL="sft_smoke_step${STEP}"
-  else
-    MERGED_DIR="${MERGED_ROOT}/sft_step${STEP}_bf16"
-    OUT_DIR="${RESULTS_ROOT}/sft_step${STEP}_val_avg4"
-    CKPT_LABEL="sft_step${STEP}"
-  fi
+for STEP in "${STEPS_TO_EVAL[@]}"; do
+  MERGED_DIR="$(merged_dir_for_step "${STEP}")"
+  OUT_DIR="$(val_out_dir_for_step "${STEP}")"
+  CKPT_LABEL="$(ckpt_label_for_step "${STEP}")"
   mkdir -p "${OUT_DIR}"
 
-  echo "[7/7] Asserting chat_template SHA-256 & generation_config.json parity with base for ${MERGED_DIR}..."
-  CHAT_TPL_SHA="$(PYTHONPATH="${REPO_DIR}/scripts" "${VLLM_VENV}/bin/python" -c "
-import hashlib, json, sys
-from pathlib import Path
-from transformers import AutoTokenizer
-import merge_and_verify_lora as mvl
-
-merged_dir = Path('${MERGED_DIR}')
-tok = AutoTokenizer.from_pretrained(str(merged_dir))
-actual_sha = hashlib.sha256((tok.chat_template or '').encode('utf-8')).hexdigest()
-base_gen_path = mvl.resolve_base_generation_config_path('Qwen/Qwen3.5-9B')
-parity = mvl.verify_serving_parity_assets(
-    merged_dir=merged_dir,
-    base_generation_config_path=base_gen_path,
-    actual_chat_template_sha=actual_sha,
-    expected_chat_template_sha='${EXPECTED_CHAT_TEMPLATE_SHA256}',
-)
-print('Verified serving parity assets:', json.dumps(parity), file=sys.stderr)
-print(actual_sha)
-")"
+  CHAT_TPL_SHA="$(verify_merged_serving_assets "${MERGED_DIR}")"
 
   echo "[7/7] Serving ${MERGED_DIR} via vLLM==${VLLM_VERSION} and evaluating val (${EVAL_COUNT} x ${EVAL_ROLLOUTS})..."
   start_vllm_for_dir "${MERGED_DIR}"
@@ -694,15 +1036,26 @@ print(actual_sha)
       --out-dir "${OUT_DIR}"
   )
 
-  # Verify recorded chat_template_sha256 in output JSON (and smoke telemetry gate in smoke mode)
+  # Verify recorded chat_template_sha256, print telemetry, and ensure a <10MB .json.gz exists
   "${REPO_DIR}/.venv/bin/python" -c "
 import gzip, json, sys
 from pathlib import Path
-cands = sorted(Path('${OUT_DIR}').glob('*.json*'))
-cands = [p for p in cands if '.checkpoint.jsonl' not in p.name and (p.name.endswith('.json') or p.name.endswith('.json.gz'))]
+cands = sorted(
+    [
+        p for p in Path('${OUT_DIR}').glob('*.json*')
+        if '.checkpoint.jsonl' not in p.name and (p.name.endswith('.json') or p.name.endswith('.json.gz'))
+    ],
+    key=lambda p: (p.stat().st_mtime, p.name),
+)
 assert cands, f'No output JSON found in ${OUT_DIR}'
 p = cands[-1]
-data = json.loads(gzip.open(p, 'rt', encoding='utf-8').read() if p.suffix == '.gz' else p.read_text(encoding='utf-8'))
+raw_bytes = gzip.open(p, 'rb').read() if p.suffix == '.gz' else p.read_bytes()
+if p.suffix != '.gz':
+    gz_path = p.with_name(p.name + '.gz')
+    with gzip.open(gz_path, 'wb') as fh:
+        fh.write(raw_bytes)
+    print(f'Wrote gzipped archive: {gz_path} ({gz_path.stat().st_size / (1024*1024):.2f} MB)')
+data = json.loads(raw_bytes.decode('utf-8'))
 recorded_sha = (data.get('server_metadata') or {}).get('chat_template_sha256')
 if recorded_sha != '${EXPECTED_CHAT_TEMPLATE_SHA256}':
     print(f'ERROR: output JSON chat_template_sha256={recorded_sha!r} != expected=${EXPECTED_CHAT_TEMPLATE_SHA256}!', file=sys.stderr)
@@ -740,12 +1093,99 @@ if '${MODE}' == 'smoke':
     print('SMOKE GATE PASSED: >=90% reasoning turns and parsed tool calls verified on merged BF16 model!')
 "
 
+  # Disjoint train seeds 3000..3029 (k=4, 120 rollouts) while vLLM is already running
+  if [[ "${RUN_TRAIN30_EVAL}" == "1" && "${MODE}" == "full" ]]; then
+    TRAIN30_OUT_DIR="$(train30_out_dir_for_step "${STEP}")"
+    mkdir -p "${TRAIN30_OUT_DIR}"
+    echo "[7/7] Verifying SFT-vs-RL seed disjointness and evaluating ${CKPT_LABEL} on disjoint train seeds 3000..3029 (k=4) -> ${TRAIN30_OUT_DIR}..."
+    (
+      cd "${REPO_DIR}"
+      PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" uv run python -c "
+import json
+from pathlib import Path
+import verify_phase_d_preflight as pf
+m = json.loads(Path('${DATASET_DIR}/manifest.json').read_text(encoding='utf-8'))
+sft_tr = range(m['train']['seed_min'], m['train']['seed_max'] + 1)
+sft_va = range(m['validation']['seed_min'], m['validation']['seed_max'] + 1)
+res = pf.assert_sft_rl_seed_disjointness(sft_train_seeds=sft_tr, sft_val_seeds=sft_va, rl_train_seeds=range(3000, 3030))
+print('Verified SFT-vs-RL seed disjointness:', json.dumps(res))
+"
+      uv run python scripts/eval_stage3_checkpoint.py eval \
+        --provider openai \
+        --base-url "http://127.0.0.1:${VLLM_PORT}/v1" \
+        --model "${MERGED_DIR}" \
+        --checkpoint-label "${CKPT_LABEL}_train30_fresh" \
+        --split train \
+        --difficulty messy_compound \
+        --seed-start 3000 \
+        --count 30 \
+        --rollouts 4 \
+        --enable-thinking \
+        --max-tokens 8192 \
+        --max-turns 28 \
+        --max-tool-calls 55 \
+        --concurrency "${CONCURRENCY}" \
+        --vllm-version "${VLLM_VERSION}" \
+        --vllm-launch-flags "${VLLM_FLAGS_JSON}" \
+        --chat-template-sha256 "${CHAT_TPL_SHA}" \
+        --resume \
+        --out-dir "${TRAIN30_OUT_DIR}"
+    )
+
+    PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" "${REPO_DIR}/.venv/bin/python" -c "
+import gzip, json, sys
+from pathlib import Path
+import verify_phase_d_preflight as pf
+
+out_dir = Path('${TRAIN30_OUT_DIR}')
+cands = sorted(
+    [
+        p for p in out_dir.glob('*.json*')
+        if '.checkpoint.jsonl' not in p.name and (p.name.endswith('.json') or p.name.endswith('.json.gz'))
+    ],
+    key=lambda p: (p.stat().st_mtime, p.name),
+)
+assert cands, f'No output JSON found in {out_dir}'
+p = cands[-1]
+raw_bytes = gzip.open(p, 'rb').read() if p.suffix == '.gz' else p.read_bytes()
+if p.suffix != '.gz':
+    gz_path = p.with_name(p.name + '.gz')
+    with gzip.open(gz_path, 'wb') as fh:
+        fh.write(raw_bytes)
+    print(f'Wrote gzipped archive: {gz_path} ({gz_path.stat().st_size / (1024*1024):.2f} MB)')
+data = json.loads(raw_bytes.decode('utf-8'))
+recorded_sha = (data.get('server_metadata') or {}).get('chat_template_sha256')
+if recorded_sha != '${EXPECTED_CHAT_TEMPLATE_SHA256}':
+    print(f'ERROR: train30 output JSON chat_template_sha256={recorded_sha!r} != expected=${EXPECTED_CHAT_TEMPLATE_SHA256}!', file=sys.stderr)
+    sys.exit(1)
+gv = pf.summarize_group_variance(data['scenarios'])
+summary = {
+    'source_json': str(p),
+    'chat_template_sha256': recorded_sha,
+    'rollouts': len(data['scenarios']),
+    'group_variance': gv,
+}
+summary_path = Path('${RUN_ROOT}') / '${CKPT_LABEL}_train30_fresh_summary.json'
+summary_path.write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
+print('Disjoint train 3000..3029 group variance summary:', json.dumps(summary, indent=2))
+"
+  fi
+
   stop_vllm
 done
 
-echo "=== Phase C (${MODE}) COMPLETE ==="
+echo "=== Phase C (${MODE}, dataset_version=${DATASET_VERSION}) COMPLETE ==="
 echo "SFT log: ${SFT_LOG}"
-echo "Merged dirs under: ${MERGED_ROOT}"
-echo "Eval results under: ${RESULTS_ROOT}"
+echo "Key artifact sizes (each < 10 MB individually):"
+ls -lh "${SFT_LOG}" 2>/dev/null || true
+for STEP in "${STEPS_TO_MERGE[@]}"; do
+  ls -lh "$(merged_dir_for_step "${STEP}")/merge_parity_report.json" 2>/dev/null || true
+done
+for STEP in "${STEPS_TO_EVAL[@]}"; do
+  ls -lh "$(val_out_dir_for_step "${STEP}")"/*.json* 2>/dev/null || true
+  if [[ "${RUN_TRAIN30_EVAL}" == "1" && "${MODE}" == "full" ]]; then
+    ls -lh "$(train30_out_dir_for_step "${STEP}")"/*.json* 2>/dev/null || true
+  fi
+done
 echo "Workspace disk usage:"
 df -h /workspace || true

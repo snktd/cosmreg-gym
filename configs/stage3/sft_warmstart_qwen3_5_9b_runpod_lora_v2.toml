@@ -1,0 +1,105 @@
+# CosmReg-Gym Stage 3 (Phase C v2) — Self-Hosted RunPod LoRA SFT Config (`prime-rl@ae84c92`)
+#
+# Identical to `sft_warmstart_qwen3_5_9b_runpod_lora.toml` (v1) in every hyperparameter, model/LoRA
+# target, compile setting (`compile = "None"`), schedule, and checkpoint/val cadence; differs ONLY in:
+#   - [run].name = "cosmreg-v024-sft-qwen35-9b-lora-v2"
+#   - [[data.source]]     dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning_v2"
+#   - [[val.data.source]] dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning_v2"
+#
+# Verified against PrimeIntellect-ai/prime-rl@ae84c92 SFTConfig / TrainerModelConfig / LoRAConfig /
+# SFTValConfig / CosineSchedulerConfig / Qwen35RendererConfig.
+#
+# Run on RunPod 1x H100 80GB (dp=1, grad_accum=4):
+#   /root/prime-rl/.venv/bin/sft @ /root/cosmreg-gym/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_v2.toml
+#
+# v2 dataset properties (SHA-256 verified before training):
+# - Explicit per-substance cap comparisons (`EXCEEDS` / `within limit` / `exempt`) at every computation site
+# - Verdict-invariant `BENZOIC ACID EQUIVALENTS` reporting in reasoning + `submit_audit`
+# - Verdict-invariant Sections 2 & 3 (label/MoCRA/claims, blocking-evidence check, violations summary, market_verdicts)
+# - Train SHA-256: 96f483aa24c9c02011e036d0db792be43adea4f8918310594b778e8384088b6b (500 rows, seeds 0..517)
+# - Val   SHA-256: cd4f2de34f7776fcefbba7a981accd4a405cdf5590504d66fa91327b5e6191f9 (50 rows, seeds 2000..2104)
+
+mode = "sft"
+max_steps = 160
+output_dir = "/workspace/runs/stage3"
+
+[run]
+name = "cosmreg-v024-sft-qwen35-9b-lora-v2"
+
+[deployment]
+type = "single_node"
+num_train_gpus = 1
+
+[model]
+name = "Qwen/Qwen3.5-9B"
+# Disable torch.compile so training matches served HF eager forward (matches v1 Phase C).
+compile = "None"
+fused_lm_head_token_chunk_size = 4096
+
+[model.ac]
+mode = "full"
+
+[model.lora]
+rank = 32
+alpha = 64.0
+dropout = 0.0
+target_modules = [
+  "q_proj",
+  "k_proj",
+  "v_proj",
+  "o_proj",
+  "gate_proj",
+  "up_proj",
+  "down_proj",
+  "in_proj_qkv",
+  "in_proj_z",
+  "in_proj_a",
+  "in_proj_b",
+  "out_proj",
+]
+
+[renderer]
+name = "qwen3.5"
+enable_thinking = true
+
+[optim]
+type = "adamw"
+lr = 1e-4
+weight_decay = 0.01
+max_norm = 1.0
+
+[scheduler]
+type = "cosine"
+warmup_steps = 16
+min_lr = 1e-5
+
+[data]
+seq_len = 32768
+batch_size = 4
+micro_batch_size = 1
+shuffle = true
+seed = 42
+
+[[data.source]]
+name = "cosmreg-sft-500-v2"
+dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning_v2"
+split = "train"
+
+[val]
+interval = 80
+eval_on_start = true
+
+[val.data]
+seq_len = 32768
+batch_size = 1
+micro_batch_size = 1
+shuffle = false
+
+[[val.data.source]]
+name = "cosmreg-sft-val-50-v2"
+dataset = "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning_v2"
+split = "validation"
+
+[ckpt]
+interval = 80
+keep_last = 3

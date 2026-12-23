@@ -1797,4 +1797,91 @@ def test_sft_v2_cap_comparisons_and_verdict_invariant_benzoates(tmp_path: Path) 
     assert seen_benz_violating == 1
 
 
+def test_sft_v2_toml_and_runner_safety_guards(tmp_path: Path) -> None:
+    """Verify v2 SFT TOML differs from v1 ONLY in dataset paths/names + run name, and v2 runner safety guards work."""
+    import re
+    import subprocess
+    import tomllib
+
+    import export_stage3_sft_qwen35 as exp_mod
+
+    repo_root = Path(__file__).resolve().parents[1]
+    v1_cfg = tomllib.loads(
+        (repo_root / "configs" / "stage3" / "sft_warmstart_qwen3_5_9b_runpod_lora.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    v2_cfg = tomllib.loads(
+        (repo_root / "configs" / "stage3" / "sft_warmstart_qwen3_5_9b_runpod_lora_v2.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert v2_cfg["model"]["compile"] == "None"
+    assert v2_cfg["run"]["name"] == "cosmreg-v024-sft-qwen35-9b-lora-v2"
+    assert v2_cfg["data"]["source"][0]["dataset"] == "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning_v2"
+    assert v2_cfg["val"]["data"]["source"][0]["dataset"] == "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning_v2"
+
+    # Normalize the 3 intentional v2 diffs and assert EVERY other key/value is 100% identical to v1
+    v2_norm = json.loads(json.dumps(v2_cfg))
+    v2_norm["run"]["name"] = v1_cfg["run"]["name"]
+    v2_norm["data"]["source"][0]["name"] = v1_cfg["data"]["source"][0]["name"]
+    v2_norm["data"]["source"][0]["dataset"] = v1_cfg["data"]["source"][0]["dataset"]
+    v2_norm["val"]["data"]["source"][0]["name"] = v1_cfg["val"]["data"]["source"][0]["name"]
+    v2_norm["val"]["data"]["source"][0]["dataset"] = v1_cfg["val"]["data"]["source"][0]["dataset"]
+    assert v2_norm == v1_cfg
+
+    # Verify runpod_phase_c_sft.sh syntax, v2 pinned hashes, safe_rm_rf guard, dual-merge / step_160-only eval, 14400s cap
+    runner = repo_root / "scripts" / "runpod_phase_c_sft.sh"
+    runner_text = runner.read_text(encoding="utf-8")
+    syntax = subprocess.run(["bash", "-n", str(runner)], capture_output=True, text=True, check=False)
+    assert syntax.returncode == 0, f"bash -n failed: {syntax.stderr}"
+
+    assert exp_mod.EXPECTED_V2_TRAIN_SHA256 in runner_text
+    assert exp_mod.EXPECTED_V2_VAL_SHA256 in runner_text
+    assert 'MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-14400}"' in runner_text
+    assert 'AUTO_STOP_POD="${AUTO_STOP_POD:-1}"' in runner_text
+    assert "STEPS_TO_MERGE=(80 160)" in runner_text
+    assert "STEPS_TO_EVAL=(160)" in runner_text
+    assert '--val-jsonl "${VAL_JSONL_PATH}"' in runner_text
+    assert "sft_qwen35_reasoning/validation.jsonl" not in runner_text
+
+    # Every non-comment `rm -rf` command must appear strictly inside safe_rm_rf()
+    non_comment_rm_rf = [
+        ln.strip()
+        for ln in runner_text.splitlines()
+        if not ln.lstrip().startswith("#") and re.search(r"(?<![A-Za-z0-9_])rm\s+-rf\b", ln) and "echo " not in ln
+    ]
+    assert non_comment_rm_rf == ['rm -rf -- "${target}"']
+
+    # Execute the exact safe_rm_rf() definition from runpod_phase_c_sft.sh in v2 mode:
+    # must REFUSE a v1-like dir without "v2" and ALLOW a dir containing "v2"
+    m_fn = re.search(r"(safe_rm_rf\(\)\s*\{.*?\n\})", runner_text, flags=re.DOTALL)
+    assert m_fn is not None
+    v1_dir = tmp_path / "sft_step160_bf16"
+    v2_dir = tmp_path / "sft_v2_step160_bf16"
+    v1_dir.mkdir()
+    v2_dir.mkdir()
+
+    refused = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail; DATASET_VERSION=v2\n{m_fn.group(1)}\nsafe_rm_rf '{v1_dir}'"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode != 0
+    assert "v2" in refused.stderr
+    assert v1_dir.is_dir(), "safe_rm_rf must NOT delete a path without 'v2'!"
+
+    allowed = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail; DATASET_VERSION=v2\n{m_fn.group(1)}\nsafe_rm_rf '{v2_dir}'"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert allowed.returncode == 0
+    assert not v2_dir.exists()
+
+
+
 
