@@ -1,46 +1,145 @@
-# CosmReg-Gym Stage 3 (v0.3) — Prime Intellect Hosted RL (GRPO/RLVR) Template
-# Primary budget-dense target: Qwen/Qwen3.5-9B (confirm exact cached ID via `prime train models`).
+# CosmReg-Gym Stage 3 (Phase D) — Self-Hosted RunPod GRPO LoRA RL Config (`prime-rl@ae84c92`)
 #
-# Pre-Flight Commands (Phase 3.2 / 3.4):
-# 1. Push environment: `cd environments/cosmreg_gym && prime env push`
-# 2. Replace `<OWNER>` below with your Prime Hub owner slug (from `prime whoami`).
-# 3. Validate config against live hosted runtime schema before launching:
-#      prime --plain train validate configs/stage3/rl_grpo_qwen3_5_9b.toml
-# 4. Launch (ONLY after explicit GPU spend approval; see configs/stage3/README.md budget guidance):
-#      prime train configs/stage3/rl_grpo_qwen3_5_9b.toml
+# Native `prime-rl@ae84c92` RLConfig verified directly under `prime_rl.configs.entrypoints.rl.RLConfig`.
+#
+# Starting checkpoint:
+# - Default points at signed-off SFT v2 merged BF16 weights (`/workspace/merged/sft_v2_step160_bf16`).
+# - If SFT v3 runs first and clears its gate, override `--model.name /workspace/merged/sft_v3_step160_bf16`
+#   (or update `[model].name` before launch).
+#
+# Hyperparameter & GPU Topology Rationale:
+# - GPU plan: 2x H100 80GB (`num_train_gpus = 1`, `num_infer_gpus = 1`, `gpus_per_node = 2`).
+#   * `prime-rl@ae84c92` (`entrypoints/rl.py:104-105`) strictly partitions inference and trainer GPUs.
+#   * Measured Qwen3.5-9B LoRA r=32 training VRAM at `seq_len=32768` (`compile="None"`, full AC,
+#     `fused_lm_head_token_chunk_size=4096`) is 56.60 GiB; vLLM BF16 + 32K KV + FP32 Mamba cache
+#     needs ~28-45 GiB (~85-102 GiB combined > 80 GiB), so single-GPU co-location does not fit.
+# - Fresh LoRA r=32, alpha=64.0 on all 12 Qwen3.5 linear projections (248 layers: full-attn + Gated
+#   DeltaNet + SwiGLU MLP) with `merge_for_inference = false` -> native `filesystem` PEFT adapter
+#   hot-swap into vLLM (`KL(vLLM || trainer) = 4.33e-6` verified in Part 1 pre-flight).
+# - `compile = "None"` so trainer eager forward matches vLLM (eliminating the -0.0125 compile shift).
+# - Sampling identical to eval (`temp = 0.6`, `top_p = 0.95`, `max_completion_tokens = 8192`);
+#   `prime-rl@ae84c92` auto-enables vLLM `enable_return_sampling_mask = true` for `top_p < 1.0`.
+# - `group_size = 8` (`rollouts_per_example = 8`), `batch_size = 64` (8 distinct seeds x 8 rollouts,
+#   ~1.1-1.4M tokens/step -> ~4-6 min/step on 2x H100 vs ~12 min/step at 128, halving step cost).
+# - `lr = 2e-5` (AdamW, constant): 20x prime-rl's full-FT Qwen3.5-9B RL lr (`1e-6`), 5x below our
+#   SFT LoRA peak (`1e-4`) — conservative without a KL-to-reference term, responsive on LoRA r=32.
+# - Loss `icepop` (`ratio_low = 0.2`, `ratio_high = 5.0`, `adv_tau = 1.0`): masks tokens whose
+#   multiplicative importance ratio exits `[0.2, 5.0]`, preventing gradient spikes on low-prob
+#   reasoning/tool-call tokens (safer than `ipo`'s additive probability bound `|p-q| > 0.3`).
+# - `max_staleness = 1`, `strict_staleness = true` (`<= 2`): bounds off-policy drift to <=1 step
+#   while overlapping vLLM rollout generation and trainer updates across the 2 H100s.
+# - Train seeds `4000..4999` (`split = "train"`, `messy_compound`, `raw_statute`): strictly disjoint
+#   from SFT train (`0..517`), SFT val50 (`2000..2104`), fresh-train eval (`3000..3029`), `val`
+#   (`100000+`), and `ood_test` (`200000+`); ZERO `OOD_HOLDOUT_RULE_IDS` leakage. No `ood_test`.
 
 mode = "rl"
-name = "cosmreg-v03-grpo-qwen35-9b"
-volume = "cosmreg-stage3"
-volume_size = "100Gi"
+max_steps = 30
+seq_len = 32768
+output_dir = "/workspace/runs/stage3"
 
-# Target 80-120 GRPO steps (~$110-$190 at 48k context; reduce to 50-70 steps for <$100).
-max_steps = 100
-seq_len = 49152
+[run]
+name = "cosmreg-v024-grpo-qwen35-9b-lora"
+
+[deployment]
+type = "single_node"
+gpus_per_node = 2
+num_train_gpus = 1
+num_infer_gpus = 1
 
 [model]
-# Primary dense target; verify exact slug via `prime --plain train models`.
-# For SFT+GRPO, point `name` at the saved SFT checkpoint path on `cosmreg-stage3`
-# or use `--resume-from <sft_run_id>` if supported by the hosted runtime.
-name = "Qwen/Qwen3.5-9B"
+name = "/workspace/merged/sft_v2_step160_bf16"
+
+[weight_broadcast]
+type = "filesystem"
+
+[trainer.model]
+compile = "None"
+fused_lm_head_token_chunk_size = 4096
+
+[trainer.model.ac]
+mode = "full"
+
+[trainer.model.lora]
+rank = 32
+alpha = 64.0
+dropout = 0.0
+merge_for_inference = false
+target_modules = [
+  "q_proj",
+  "k_proj",
+  "v_proj",
+  "o_proj",
+  "gate_proj",
+  "up_proj",
+  "down_proj",
+  "in_proj_qkv",
+  "in_proj_z",
+  "in_proj_a",
+  "in_proj_b",
+  "out_proj",
+]
+
+[trainer.optim]
+type = "adamw"
+lr = 2e-5
+weight_decay = 0.01
+max_norm = 1.0
+
+[trainer.scheduler]
+type = "constant"
+
+[trainer.loss]
+type = "icepop"
+ratio_low = 0.2
+ratio_high = 5.0
+adv_tau = 1.0
 
 [orchestrator]
 batch_size = 64
-rollouts_per_example = 8
+max_staleness = 1
+strict_staleness = true
 
-[orchestrator.sampling]
-max_tokens = 8192
-temperature = 0.7
+[orchestrator.renderer]
+name = "qwen3.5"
+enable_thinking = true
 
-# Strictly `train` split ONLY (seeds 3000..99999; disjoint from SFT train 0..517 & val50 2000..2104; ZERO OOD holdout rules).
-# `ood_test` (seeds 200000..200119) is NEVER mounted during training.
-[[orchestrator.env]]
-id = "<OWNER>/cosmreg-gym"
-args = { suite = "procedural", split = "train", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 1000, start_index = 3000 }
+[orchestrator.train]
+group_size = 8
 
-[trainer.optim]
-lr = 1e-6
+[orchestrator.train.algo]
+type = "grpo"
+loss_aggregation = "token"
+
+[orchestrator.train.sampling]
+temperature = 0.6
+top_p = 0.95
+max_completion_tokens = 8192
+
+[[orchestrator.train.source]]
+name = "cosmreg-train-messy-compound"
+env.taskset.id = "cosmreg-gym"
+env.taskset.suite = "procedural"
+env.taskset.split = "train"
+env.taskset.difficulty = "messy_compound"
+env.taskset.regulation_mode = "raw_statute"
+env.taskset.max_schema_retries = 1
+env.taskset.start_index = 4000
+env.taskset.num_examples = 1000
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"
+
+[inference.vllm]
+max_model_len = 32768
+enable_prefix_caching = true
+mamba_cache_dtype = "float32"
+tool_call_parser = "qwen3_coder"
+reasoning_parser = "qwen3"
+gpu_memory_utilization = 0.9
+
+[inference.vllm.limit_mm_per_prompt]
+image = 0
+video = 0
 
 [ckpt]
-interval = 25
-keep_last = 4
+interval = 10
+keep_last = 3

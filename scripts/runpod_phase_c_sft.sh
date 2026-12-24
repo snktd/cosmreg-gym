@@ -36,6 +36,7 @@ set -euo pipefail
 MODE="${MODE:-smoke}"
 DATASET_VERSION="${DATASET_VERSION:-v1}"
 RESUME_V2="${RESUME_V2:-0}"
+RESUME_V3="${RESUME_V3:-0}"
 EVAL_STEPS="${EVAL_STEPS:-}"
 RUN_TRAIN30_EVAL="${RUN_TRAIN30_EVAL:-}"
 FORCE_REMERGE="${FORCE_REMERGE:-0}"
@@ -51,7 +52,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --dataset-version)
-      DATASET_VERSION="${2:?--dataset-version requires 'v1' or 'v2'}"
+      DATASET_VERSION="${2:?--dataset-version requires 'v1', 'v2', or 'v3'}"
       shift 2
       ;;
     --dataset-version=*)
@@ -60,6 +61,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --resume-v2)
       RESUME_V2="1"
+      shift
+      ;;
+    --resume-v3)
+      RESUME_V3="1"
       shift
       ;;
     --eval-steps)
@@ -71,7 +76,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     *)
-      echo "ERROR: Unknown argument: $1 (expected --mode smoke|full --dataset-version v1|v2 [--resume-v2] [--eval-steps ...])" >&2
+      echo "ERROR: Unknown argument: $1 (expected --mode smoke|full --dataset-version v1|v2|v3 [--resume-v2|--resume-v3] [--eval-steps ...])" >&2
       exit 2
       ;;
   esac
@@ -81,27 +86,29 @@ if [[ "${MODE}" != "smoke" && "${MODE}" != "full" ]]; then
   echo "ERROR: Invalid MODE='${MODE}' (expected 'smoke' or 'full')." >&2
   exit 2
 fi
-if [[ "${DATASET_VERSION}" != "v1" && "${DATASET_VERSION}" != "v2" ]]; then
-  echo "ERROR: Invalid DATASET_VERSION='${DATASET_VERSION}' (expected 'v1' or 'v2')." >&2
+if [[ "${DATASET_VERSION}" != "v1" && "${DATASET_VERSION}" != "v2" && "${DATASET_VERSION}" != "v3" ]]; then
+  echo "ERROR: Invalid DATASET_VERSION='${DATASET_VERSION}' (expected 'v1', 'v2', or 'v3')." >&2
   exit 2
 fi
-if [[ "${DATASET_VERSION}" == "v2" && "${MODE}" == "smoke" ]]; then
-  echo "ERROR: MODE=smoke is not defined for DATASET_VERSION=v2 (smoke2 TOML points at v1). Use MODE=full DATASET_VERSION=v2." >&2
+if [[ "${DATASET_VERSION}" != "v1" && "${MODE}" == "smoke" ]]; then
+  echo "ERROR: MODE=smoke is not defined for DATASET_VERSION=${DATASET_VERSION} (smoke2 TOML points at v1). Use MODE=full DATASET_VERSION=${DATASET_VERSION}." >&2
   exit 2
 fi
 
-# Exact pinned versions (matching Phase B, Phase C v1, & external audit requirements)
+# Exact pinned versions (matching Phase B, Phase C v1/v2, & external audit requirements)
 PRIME_RL_REPO="${PRIME_RL_REPO:-https://github.com/PrimeIntellect-ai/prime-rl.git}"
 PRIME_RL_COMMIT="${PRIME_RL_COMMIT:-ae84c92}"
 COSMREG_REPO="${COSMREG_REPO:-https://github.com/snktd/cosmreg-gym.git}"
 REPO_BRANCH="${REPO_BRANCH:-stage3-phase34}"
 VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
 
-# Pinned dataset SHA-256 hashes (v1 vs v2)
+# Pinned dataset SHA-256 hashes (v1 vs v2 vs v3)
 V1_TRAIN_SHA256="3de08cd080e7329f97847b0a0572ef45112d126dc775a472580938e960374f66"
 V1_VAL_SHA256="a844127ca0767322f34d970edc815bcafc982b2409764f42e6993de86f7aa0bd"
 V2_TRAIN_SHA256="96f483aa24c9c02011e036d0db792be43adea4f8918310594b778e8384088b6b"
 V2_VAL_SHA256="cd4f2de34f7776fcefbba7a981accd4a405cdf5590504d66fa91327b5e6191f9"
+V3_TRAIN_SHA256="d27f8bf11dd3275170024f6735892c85e648a44c7f8d185b19b3f8b2604ac6ac"
+V3_VAL_SHA256="c0029e05febb59e527bc3853290e11d3c41a077d179f57a44df28a086895c3fe"
 
 # Isolated directories on fast local container disk (/root); persistent outputs go under /workspace
 REPO_DIR="${REPO_DIR:-/root/cosmreg-gym}"
@@ -120,13 +127,18 @@ LOSS_TOL="${LOSS_TOL:-0.005}"
 EXPECTED_CHAT_TEMPLATE_SHA256="${EXPECTED_CHAT_TEMPLATE_SHA256:-a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}"
 
 # Version-scoped dataset paths, expected hashes, watchdog, and eval defaults
-if [[ "${DATASET_VERSION}" == "v2" ]]; then
-  DATASET_REL_DIR="data_rl/stage3/sft_qwen35_reasoning_v2"
-  EXPECTED_TRAIN_SHA256="${V2_TRAIN_SHA256}"
-  EXPECTED_VAL_SHA256="${V2_VAL_SHA256}"
-  UV_CACHE_DIR="/root/.cache/uv_v2"
+if [[ "${DATASET_VERSION}" == "v2" || "${DATASET_VERSION}" == "v3" ]]; then
+  DATASET_REL_DIR="data_rl/stage3/sft_qwen35_reasoning_${DATASET_VERSION}"
+  if [[ "${DATASET_VERSION}" == "v3" ]]; then
+    EXPECTED_TRAIN_SHA256="${V3_TRAIN_SHA256}"
+    EXPECTED_VAL_SHA256="${V3_VAL_SHA256}"
+  else
+    EXPECTED_TRAIN_SHA256="${V2_TRAIN_SHA256}"
+    EXPECTED_VAL_SHA256="${V2_VAL_SHA256}"
+  fi
+  UV_CACHE_DIR="/root/.cache/uv_${DATASET_VERSION}"
   MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-60}"
-  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-14400}"  # 4.0h hard watchdog (v1 took ~3.5h w/ 2 evals; spend cap $15)
+  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-14400}"  # 4.0h hard watchdog (spend cap $15)
   if [[ -z "${RUN_TRAIN30_EVAL}" ]]; then
     RUN_TRAIN30_EVAL="1"
   fi
@@ -158,7 +170,7 @@ export UV_CACHE_DIR
 export UV_LINK_MODE="copy"
 export HF_HOME
 
-# Safe recursive delete guard: in v2 mode NEVER rm -rf any path without "v2" in it.
+# Safe recursive delete guard: in v2/v3 mode NEVER rm -rf any path without that exact version tag in its basename.
 safe_rm_rf() {
   local target="${1:-}"
   local base=""
@@ -167,8 +179,8 @@ safe_rm_rf() {
     exit 1
   fi
   base="$(basename -- "${target}")"
-  if [[ "${DATASET_VERSION}" == "v2" && ( "${target}" != *"v2"* || "${base}" != *"v2"* ) ]]; then
-    echo "ERROR: v2 safety guard refused rm -rf on path without 'v2' in basename: '${target}'!" >&2
+  if [[ "${DATASET_VERSION}" != "v1" && ( "${target}" != *"${DATASET_VERSION}"* || "${base}" != *"${DATASET_VERSION}"* ) ]]; then
+    echo "ERROR: ${DATASET_VERSION} safety guard refused rm -rf on path without '${DATASET_VERSION}' in basename: '${target}'!" >&2
     exit 1
   fi
   rm -rf -- "${target}"
@@ -176,8 +188,8 @@ safe_rm_rf() {
 
 merged_dir_for_step() {
   local step="$1"
-  if [[ "${DATASET_VERSION}" == "v2" ]]; then
-    echo "${MERGED_ROOT}/sft_v2_step${step}_bf16"
+  if [[ "${DATASET_VERSION}" != "v1" ]]; then
+    echo "${MERGED_ROOT}/sft_${DATASET_VERSION}_step${step}_bf16"
   elif [[ "${MODE}" == "smoke" ]]; then
     echo "${MERGED_ROOT}/sft_smoke_step${step}_bf16"
   else
@@ -187,8 +199,8 @@ merged_dir_for_step() {
 
 val_out_dir_for_step() {
   local step="$1"
-  if [[ "${DATASET_VERSION}" == "v2" ]]; then
-    echo "${RESULTS_ROOT}/sft_v2_step${step}_val_avg4"
+  if [[ "${DATASET_VERSION}" != "v1" ]]; then
+    echo "${RESULTS_ROOT}/sft_${DATASET_VERSION}_step${step}_val_avg4"
   elif [[ "${MODE}" == "smoke" ]]; then
     echo "${RESULTS_ROOT}/sft_smoke_step${step}_val5x4"
   else
@@ -198,8 +210,8 @@ val_out_dir_for_step() {
 
 train30_out_dir_for_step() {
   local step="$1"
-  if [[ "${DATASET_VERSION}" == "v2" ]]; then
-    echo "${RESULTS_ROOT}/sft_v2_step${step}_train30_fresh_k4"
+  if [[ "${DATASET_VERSION}" != "v1" ]]; then
+    echo "${RESULTS_ROOT}/sft_${DATASET_VERSION}_step${step}_train30_fresh_k4"
   else
     echo "${RESULTS_ROOT}/sft_step${step}_train30_fresh_k4"
   fi
@@ -207,8 +219,8 @@ train30_out_dir_for_step() {
 
 ckpt_label_for_step() {
   local step="$1"
-  if [[ "${DATASET_VERSION}" == "v2" ]]; then
-    echo "sft_v2_step${step}"
+  if [[ "${DATASET_VERSION}" != "v1" ]]; then
+    echo "sft_${DATASET_VERSION}_step${step}"
   elif [[ "${MODE}" == "smoke" ]]; then
     echo "sft_smoke_step${step}"
   else
@@ -219,14 +231,16 @@ ckpt_label_for_step() {
 # Plan exact TOML, run name, merge steps, and eval steps UP FRONT (checked during preflight)
 RUN_STAMP="$(date -u +%Y%m%d_%H%M%S)"
 SFT_EXTRA_ARGS=()
-IS_RESUMING_V2=0
+IS_RESUMING_VERSIONED=0
 if [[ "${DATASET_VERSION}" == "v2" && ( "${RESUME_V2}" == "1" || -n "${RESUME_RUN_DIR:-}" ) ]]; then
-  IS_RESUMING_V2=1
+  IS_RESUMING_VERSIONED=1
+elif [[ "${DATASET_VERSION}" == "v3" && ( "${RESUME_V3}" == "1" || -n "${RESUME_RUN_DIR:-}" ) ]]; then
+  IS_RESUMING_VERSIONED=1
 fi
 
-if [[ "${DATASET_VERSION}" == "v2" ]]; then
-  SFT_TOML="${REPO_DIR}/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_v2.toml"
-  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-sft-qwen35-9b-lora-v2}"
+if [[ "${DATASET_VERSION}" != "v1" ]]; then
+  SFT_TOML="${REPO_DIR}/configs/stage3/sft_warmstart_qwen3_5_9b_runpod_lora_${DATASET_VERSION}.toml"
+  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-sft-qwen35-9b-lora-${DATASET_VERSION}}"
   STEPS_TO_MERGE=(80 160)
   if [[ -n "${EVAL_STEPS}" ]]; then
     read -r -a STEPS_TO_EVAL <<< "${EVAL_STEPS//,/ }"
@@ -421,44 +435,44 @@ else
   fi
 fi
 
-# 0d. Strict v2 path isolation & existing-directory abort guard (runs BEFORE any install!)
-if [[ "${DATASET_VERSION}" == "v2" ]]; then
-  PLANNED_V2_DIRS=("${RUN_DIR}")
+# 0d. Strict v2/v3 path isolation & existing-directory abort guard (runs BEFORE any install!)
+if [[ "${DATASET_VERSION}" != "v1" ]]; then
+  PLANNED_VERSIONED_DIRS=("${RUN_DIR}")
   for _s in "${STEPS_TO_MERGE[@]}"; do
-    PLANNED_V2_DIRS+=("$(merged_dir_for_step "${_s}")")
+    PLANNED_VERSIONED_DIRS+=("$(merged_dir_for_step "${_s}")")
   done
   for _s in "${STEPS_TO_EVAL[@]}"; do
-    PLANNED_V2_DIRS+=("$(val_out_dir_for_step "${_s}")")
+    PLANNED_VERSIONED_DIRS+=("$(val_out_dir_for_step "${_s}")")
     if [[ "${RUN_TRAIN30_EVAL}" == "1" ]]; then
-      PLANNED_V2_DIRS+=("$(train30_out_dir_for_step "${_s}")")
+      PLANNED_VERSIONED_DIRS+=("$(train30_out_dir_for_step "${_s}")")
     fi
   done
 
-  for _p in "${SFT_TOML}" "${DATASET_DIR}" "${VAL_JSONL_PATH}" "${SFT_LOG}" "${PLANNED_V2_DIRS[@]}"; do
-    if [[ "${_p}" != *"v2"* ]]; then
-      echo "PREFLIGHT FAIL: v2 mode requires every config/dataset/output path to contain 'v2', got '${_p}'!" >&2
+  for _p in "${SFT_TOML}" "${DATASET_DIR}" "${VAL_JSONL_PATH}" "${SFT_LOG}" "${PLANNED_VERSIONED_DIRS[@]}"; do
+    if [[ "${_p}" != *"${DATASET_VERSION}"* ]]; then
+      echo "PREFLIGHT FAIL: ${DATASET_VERSION} mode requires every config/dataset/output path to contain '${DATASET_VERSION}', got '${_p}'!" >&2
       PREFLIGHT_FAIL=1
     fi
   done
 
-  if [[ "${IS_RESUMING_V2}" == "0" ]]; then
-    for _d in "${PLANNED_V2_DIRS[@]}"; do
+  if [[ "${IS_RESUMING_VERSIONED}" == "0" ]]; then
+    for _d in "${PLANNED_VERSIONED_DIRS[@]}"; do
       if [[ -e "${_d}" ]]; then
-        echo "PREFLIGHT FAIL: v2 output dir already exists: '${_d}'. Aborting to protect existing artifacts (set RESUME_V2=1 or RESUME_RUN_DIR=<v2_run_dir> to resume an existing v2 run)." >&2
+        echo "PREFLIGHT FAIL: ${DATASET_VERSION} output dir already exists: '${_d}'. Aborting to protect existing artifacts (set RESUME_${DATASET_VERSION^^}=1 or RESUME_RUN_DIR=<${DATASET_VERSION}_run_dir> to resume)." >&2
         PREFLIGHT_FAIL=1
       fi
     done
   else
-    echo "  v2 resume mode active (RESUME_V2=${RESUME_V2}, RESUME_RUN_DIR='${RESUME_RUN_DIR:-}')."
+    echo "  ${DATASET_VERSION} resume mode active (RESUME_V2=${RESUME_V2}, RESUME_V3=${RESUME_V3}, RESUME_RUN_DIR='${RESUME_RUN_DIR:-}')."
     if [[ -n "${RESUME_RUN_DIR:-}" && ! -d "${RUN_DIR}" ]]; then
       echo "PREFLIGHT FAIL: RESUME_RUN_DIR='${RUN_DIR}' does not exist!" >&2
       PREFLIGHT_FAIL=1
     elif [[ -z "${RESUME_RUN_DIR:-}" && -d "${RUN_DIR}" ]]; then
       if compgen -G "${RUN_DIR}/checkpoints/step_*" >/dev/null 2>&1; then
-        echo "  Existing v2 run with checkpoints found at ${RUN_DIR}; will pass --resume to sft."
+        echo "  Existing ${DATASET_VERSION} run with checkpoints found at ${RUN_DIR}; will pass --resume to sft."
         SFT_EXTRA_ARGS+=(--resume)
       else
-        echo "PREFLIGHT FAIL: RESUME_V2=1 but ${RUN_DIR} has no checkpoints/step_* to resume from!" >&2
+        echo "PREFLIGHT FAIL: ${DATASET_VERSION} resume enabled but ${RUN_DIR} has no checkpoints/step_* to resume from!" >&2
         PREFLIGHT_FAIL=1
       fi
     fi
@@ -672,8 +686,10 @@ if actual_val_sha != expected_val_sha:
 if cfg.model.compile is not None:
     errors.append(f'model.compile must be None (eager), got {cfg.model.compile!r}')
 
-if dataset_version == 'v2':
-    forbidden_v1_names = {
+if dataset_version != 'v1':
+    v2_train_sha = '${V2_TRAIN_SHA256}'
+    v2_val_sha = '${V2_VAL_SHA256}'
+    forbidden_prior_names = {
         'cosmreg-v024-sft-qwen35-9b-lora',
         'sft_step80_bf16',
         'sft_step160_bf16',
@@ -682,6 +698,18 @@ if dataset_version == 'v2':
         'sft_step160_train30_fresh_k4',
         'sft_qwen35_reasoning',
     }
+    if dataset_version == 'v3':
+        forbidden_prior_names |= {
+            'cosmreg-v024-sft-qwen35-9b-lora-v2',
+            'sft_v2_step80_bf16',
+            'sft_v2_step160_bf16',
+            'sft_v2_step80_val_avg4',
+            'sft_v2_step160_val_avg4',
+            'sft_v2_step160_train30_fresh_k4',
+            'sft_qwen35_reasoning_v2',
+        }
+        if actual_train_sha == v2_train_sha or actual_val_sha == v2_val_sha:
+            errors.append('Dataset SHA-256 matches v2 hash while running v3!')
     if actual_train_sha == v1_train_sha or actual_val_sha == v1_val_sha:
         errors.append('Dataset SHA-256 matches v1 hash!')
     for label, path_str in [
@@ -693,22 +721,22 @@ if dataset_version == 'v2':
         ('dataset_dir', str(dataset_dir)),
         ('merge_val_jsonl', str(val_jsonl)),
     ] + [(f'merged_dir[{i}]', p) for i, p in enumerate(merged_dirs)] + [(f'result_dir[{i}]', p) for i, p in enumerate(result_dirs)]:
-        if 'v2' not in path_str:
-            errors.append(f'{label}={path_str!r} does not contain \"v2\"')
-        if Path(path_str).name in forbidden_v1_names:
-            errors.append(f'{label}={path_str!r} collides with protected v1 path!')
+        if dataset_version not in path_str:
+            errors.append(f'{label}={path_str!r} does not contain {dataset_version!r}')
+        if Path(path_str).name in forbidden_prior_names:
+            errors.append(f'{label}={path_str!r} collides with protected prior-version path!')
     for src_group, srcs in [('data.source', cfg.data.source), ('val.data.source', cfg.val.data.source)]:
         for i, src in enumerate(srcs):
-            if 'v2' not in str(src.dataset) or str(src.dataset).rstrip('/').endswith('/sft_qwen35_reasoning'):
-                errors.append(f'{src_group}[{i}].dataset={src.dataset!r} points at v1 or lacks \"v2\"!')
+            if dataset_version not in str(src.dataset) or str(src.dataset).rstrip('/').endswith('/sft_qwen35_reasoning'):
+                errors.append(f'{src_group}[{i}].dataset={src.dataset!r} points at prior version or lacks {dataset_version!r}!')
             if str(src.dataset) != str(dataset_dir):
                 errors.append(f'{src_group}[{i}].dataset={src.dataset!r} != exported DATASET_DIR={str(dataset_dir)!r}!')
 
 if errors:
     for err in errors:
-        print(f'ERROR: Pre-training v2/schema gate failed: {err}', file=sys.stderr)
+        print(f'ERROR: Pre-training {dataset_version}/schema gate failed: {err}', file=sys.stderr)
     raise SystemExit(1)
-print('OK: Pre-training SFTConfig schema, dataset SHA-256, and zero-v1-leakage gate PASSED.')
+print(f'OK: Pre-training SFTConfig schema, dataset SHA-256, and zero-prior-version-leakage gate PASSED ({dataset_version}).')
 "
 
 # ---------------------------------------------------------------------------
@@ -929,7 +957,7 @@ for STEP in "${STEPS_TO_MERGE[@]}"; do
 
   # On resume (e.g., fallback EVAL_STEPS=80), reuse already-verified merged dir if parity passed
   REUSE_EXISTING_MERGE=0
-  if [[ "${IS_RESUMING_V2}" == "1" && "${FORCE_REMERGE}" != "1" && -f "${MERGED_DIR}/model.safetensors.index.json" && -f "${MERGED_DIR}/merge_parity_report.json" ]]; then
+  if [[ "${IS_RESUMING_VERSIONED}" == "1" && "${FORCE_REMERGE}" != "1" && -f "${MERGED_DIR}/model.safetensors.index.json" && -f "${MERGED_DIR}/merge_parity_report.json" ]]; then
     if "${REPO_DIR}/.venv/bin/python" -c "
 import json, sys
 r = json.loads(open('${MERGED_DIR}/merge_parity_report.json').read())

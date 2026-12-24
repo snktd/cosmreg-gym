@@ -1,50 +1,122 @@
-# CosmReg-Gym Stage 3 (v0.3) — 5-Step GRPO Dry-Run Calibration Config
-# Purpose: Measure exact wall-clock seconds/step, peak VRAM, and dollar cost/step on Qwen/Qwen3.5-9B
-# at full 48k context (seq_len = 49152, max_tokens = 8192, G = 8) before committing to 50-100 steps.
+# CosmReg-Gym Stage 3 (Phase D) — 5-Step GRPO Dry-Run Gate Calibration Config (`prime-rl@ae84c92`)
 #
-# Pre-Flight Commands (Path B — Prime Intellect Hosted):
-# 1. Push environment: `prime env push --path environments/cosmreg_gym --visibility PUBLIC --runtime v1`
-# 2. Replace `<OWNER>` below with your Prime Hub owner slug (from `prime --plain whoami`).
-# 3. Validate config against live hosted runtime schema:
-#      prime --plain train validate configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml
-# 4. Launch 5-step dry run (ONLY after explicit GPU spend approval):
-#      prime train configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml
-#
-# For Path A (Lean Self-Hosted RunPod 2x H100 LoRA), match these exact hyperparameters
-# (`max_steps = 5`, `seq_len = 49152`, `max_tokens = 8192`, `rollouts_per_example = 8`) before
-# scaling to 50-60 steps.
+# Identical to `rl_grpo_qwen3_5_9b.toml` in every model/LoRA/sampling/loss/seed/GPU setting;
+# runs strictly `max_steps = 5` with `ckpt.interval = 1` (keeping step_1 and step_5 for post-update
+# logprob verification) to measure all 5 Part C dry-run gates before any 30-step GRPO spend:
+#   1. Step 1 (pre-update): trainer vs vLLM mismatch KL & masked-token fraction on model's own rollouts
+#   2. Post-step-1 update: vLLM logprobs change vs base and match trainer
+#   3. 0 rollouts dropped or truncated at seq_len = 32768
+#   4. 20 sampled rollouts replayed: trainer reward == frozen DeterministicVerifier reward
+#   5. Peak memory (trainer + inference GPUs), seconds/step, and exact $/step on 2x H100.
 
 mode = "rl"
-name = "cosmreg-v03-grpo-qwen35-9b-dryrun5"
-volume = "cosmreg-stage3"
-volume_size = "100Gi"
-
-# Strict 5-step dry run to benchmark throughput, VRAM headroom, and $/step
 max_steps = 5
-seq_len = 49152
+seq_len = 32768
+output_dir = "/workspace/runs/stage3"
+
+[run]
+name = "cosmreg-v024-grpo-qwen35-9b-lora-dryrun5"
+
+[deployment]
+type = "single_node"
+gpus_per_node = 2
+num_train_gpus = 1
+num_infer_gpus = 1
 
 [model]
-name = "Qwen/Qwen3.5-9B"
+name = "/workspace/merged/sft_v2_step160_bf16"
+
+[weight_broadcast]
+type = "filesystem"
+
+[trainer.model]
+compile = "None"
+fused_lm_head_token_chunk_size = 4096
+
+[trainer.model.ac]
+mode = "full"
+
+[trainer.model.lora]
+rank = 32
+alpha = 64.0
+dropout = 0.0
+merge_for_inference = false
+target_modules = [
+  "q_proj",
+  "k_proj",
+  "v_proj",
+  "o_proj",
+  "gate_proj",
+  "up_proj",
+  "down_proj",
+  "in_proj_qkv",
+  "in_proj_z",
+  "in_proj_a",
+  "in_proj_b",
+  "out_proj",
+]
+
+[trainer.optim]
+type = "adamw"
+lr = 2e-5
+weight_decay = 0.01
+max_norm = 1.0
+
+[trainer.scheduler]
+type = "constant"
+
+[trainer.loss]
+type = "icepop"
+ratio_low = 0.2
+ratio_high = 5.0
+adv_tau = 1.0
 
 [orchestrator]
 batch_size = 64
-rollouts_per_example = 8
+max_staleness = 1
+strict_staleness = true
 
-[orchestrator.sampling]
-max_tokens = 8192
-temperature = 0.7
+[orchestrator.renderer]
+name = "qwen3.5"
+enable_thinking = true
 
-# Strictly fresh `train` seeds starting at 3000 (3000..3999):
-#   - Disjoint from SFT train (0..517) and SFT val50 (2000..2104)
-#   - Disjoint from val (100000..109999), ood_test (200000..209999), and ood_heldout_only (300000..309999)
-#   - ZERO OOD_HOLDOUT_RULE_IDS leakage.
-[[orchestrator.env]]
-id = "<OWNER>/cosmreg-gym"
-args = { suite = "procedural", split = "train", difficulty = "messy_compound", regulation_mode = "raw_statute", max_schema_retries = 1, num_examples = 1000, start_index = 3000 }
+[orchestrator.train]
+group_size = 8
 
-[trainer.optim]
-lr = 1e-6
+[orchestrator.train.algo]
+type = "grpo"
+loss_aggregation = "token"
+
+[orchestrator.train.sampling]
+temperature = 0.6
+top_p = 0.95
+max_completion_tokens = 8192
+
+[[orchestrator.train.source]]
+name = "cosmreg-train-messy-compound"
+env.taskset.id = "cosmreg-gym"
+env.taskset.suite = "procedural"
+env.taskset.split = "train"
+env.taskset.difficulty = "messy_compound"
+env.taskset.regulation_mode = "raw_statute"
+env.taskset.max_schema_retries = 1
+env.taskset.start_index = 4000
+env.taskset.num_examples = 1000
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"
+
+[inference.vllm]
+max_model_len = 32768
+enable_prefix_caching = true
+mamba_cache_dtype = "float32"
+tool_call_parser = "qwen3_coder"
+reasoning_parser = "qwen3"
+gpu_memory_utilization = 0.9
+
+[inference.vllm.limit_mm_per_prompt]
+image = 0
+video = 0
 
 [ckpt]
-interval = 5
-keep_last = 1
+interval = 1
+keep_last = 5

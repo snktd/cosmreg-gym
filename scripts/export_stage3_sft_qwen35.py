@@ -85,8 +85,13 @@ EXPECTED_VAL_SHA256 = "a844127ca0767322f34d970edc815bcafc982b2409764f42e6993de86
 # v2: explicit cap comparisons at computation site + verdict-invariant benzoate keys & Sections 2/3
 EXPECTED_V2_TRAIN_SHA256 = "96f483aa24c9c02011e036d0db792be43adea4f8918310594b778e8384088b6b"
 EXPECTED_V2_VAL_SHA256 = "cd4f2de34f7776fcefbba7a981accd4a405cdf5590504d66fa91327b5e6191f9"
+# v3: verdict-invariant transition-date comparisons (cap + allergen legacy-26/expanded) + vendor-lot certificate audit
+EXPECTED_V3_TRAIN_SHA256 = "d27f8bf11dd3275170024f6735892c85e648a44c7f8d185b19b3f8b2604ac6ac"
+EXPECTED_V3_VAL_SHA256 = "c0029e05febb59e527bc3853290e11d3c41a077d179f57a44df28a086895c3fe"
 
 _VL_TOKEN_RE = re.compile(r"\bVL-\d{2}-\d{3}[A-Z]\b")
+_ANY_LOT_QUERY_RE = re.compile(r"^[A-Z]{2,4}-\d{2}-\d{3}[A-Z]$")
+_NON_CERT_DOC_PREFIXES: tuple[str, ...] = ("QMS-MF-", "QMS-RCV-", "QMS-EML-")
 _DRAFT_MARKERS: tuple[str, ...] = (
     "UNSIGNED DRAFT",
     "[UNSIGNED DRAFT]",
@@ -506,7 +511,7 @@ def collect_grounded_qwen35_oracle_trajectory(
     oracle_audit: ComplianceAuditOutput | None = None
     if not done:
         oracle_audit = _build_oracle_audit(scenario, env.rule_engine)
-        if dataset_version == "v2":
+        if dataset_version in ("v2", "v3"):
             oracle_audit = _normalize_oracle_audit_for_v2(oracle_audit, env.rule_engine, scenario)
         obs, _, done, _, step_info = env.step_tool_calls(
             [
@@ -536,26 +541,51 @@ def collect_grounded_qwen35_oracle_trajectory(
 
     if oracle_audit is None:
         oracle_audit = _build_oracle_audit(scenario, env.rule_engine)
-        if dataset_version == "v2":
+        if dataset_version in ("v2", "v3"):
             oracle_audit = _normalize_oracle_audit_for_v2(oracle_audit, env.rule_engine, scenario)
 
     turns: dict[int, list[ToolCallRecord]] = {}
     for rec in obs.tool_history:
         turns.setdefault(rec.turn, []).append(rec)
 
+    lot_audit_by_search_turn: dict[int, list[tuple[str, list[tuple[str, str]]]]] = {}
+    all_lot_audit_entries: list[tuple[str, list[tuple[str, str]]]] = []
+    if dataset_version == "v3":
+        lot_audit_by_search_turn, all_lot_audit_entries = _extract_lot_search_audit(turns)
+        missing_lots = [lot for lot, certs in all_lot_audit_entries if not certs]
+        if bool(missing_lots) != bool(oracle_audit.missing_blocking_documents):
+            raise AssertionError(
+                f"v3 lot-certificate audit mismatch on {scenario.scenario_id}: "
+                f"missing_lots={missing_lots}, oracle_missing={oracle_audit.missing_blocking_documents}"
+            )
+
+    sorted_turns = sorted(turns)
     turn_thoughts: dict[int, str] = {}
-    for turn_num in sorted(turns):
+    for idx_t, turn_num in enumerate(sorted_turns):
         recs = turns[turn_num]
+        prev_turn_num = sorted_turns[idx_t - 1] if idx_t > 0 else None
+        prev_lot_audit = (
+            lot_audit_by_search_turn.get(prev_turn_num, [])
+            if (dataset_version == "v3" and prev_turn_num is not None)
+            else []
+        )
         if any(r.tool_name == "submit_audit" for r in recs):
-            turn_thoughts[turn_num] = build_qwen35_submit_audit_reasoning(
+            submit_thought = build_qwen35_submit_audit_reasoning(
                 scenario=scenario,
                 rule_engine=env.rule_engine,
                 oracle_audit=oracle_audit,
                 tool_history=list(obs.tool_history),
                 dataset_version=dataset_version,
+                lot_audit_entries=all_lot_audit_entries if dataset_version == "v3" else None,
             )
+            if prev_lot_audit:
+                submit_thought = _format_v3_lot_audit_block(prev_lot_audit) + "\n\n" + submit_thought
+            turn_thoughts[turn_num] = submit_thought
         else:
-            turn_thoughts[turn_num] = _build_discovery_turn_reasoning(turn_num, recs)
+            disc_thought = _build_discovery_turn_reasoning(turn_num, recs)
+            if prev_lot_audit:
+                disc_thought = _format_v3_lot_audit_block(prev_lot_audit) + "\n" + disc_thought
+            turn_thoughts[turn_num] = disc_thought
 
     return CollectedTrajectory(
         scenario=scenario,
@@ -566,6 +596,83 @@ def collect_grounded_qwen35_oracle_trajectory(
         tool_history=list(obs.tool_history),
         verification=verification,
         turn_thoughts=turn_thoughts,
+    )
+
+
+def _is_active_signed_cert_match(doc_id: str, title: str) -> bool:
+    """Return True iff a `search_qms_text` hit is an active signed certificate/COA/GC-MS/QC doc."""
+    if not doc_id or doc_id.startswith(_NON_CERT_DOC_PREFIXES):
+        return False
+    if _is_draft_title(title):
+        return False
+    return not (doc_id.startswith("QMS-CC-") and "change control" in title.lower())
+
+
+def _extract_lot_search_audit(
+    turns: dict[int, list[ToolCallRecord]],
+) -> tuple[dict[int, list[tuple[str, list[tuple[str, str]]]]], list[tuple[str, list[tuple[str, str]]]]]:
+    """Extract causal `(lot_code, [(doc_id, title), ...])` entries from lot-query `search_qms_text` turns."""
+    by_turn: dict[int, list[tuple[str, list[tuple[str, str]]]]] = {}
+    all_entries: list[tuple[str, list[tuple[str, str]]]] = []
+    for turn_num in sorted(turns):
+        turn_entries: list[tuple[str, list[tuple[str, str]]]] = []
+        for rec in turns[turn_num]:
+            if rec.tool_name != "search_qms_text":
+                continue
+            q = str((rec.arguments or {}).get("query", "")).strip()
+            if not _ANY_LOT_QUERY_RE.match(q):
+                continue
+            matches = (rec.result or {}).get("matches") or []
+            active_certs: list[tuple[str, str]] = []
+            seen_ids: set[str] = set()
+            for m in matches:
+                did = str(m.get("doc_id", "")).strip()
+                title = str(m.get("title", "")).strip()
+                if _is_active_signed_cert_match(did, title) and did not in seen_ids:
+                    seen_ids.add(did)
+                    active_certs.append((did, title))
+            turn_entries.append((q, active_certs))
+        if turn_entries:
+            by_turn[turn_num] = turn_entries
+            all_entries.extend(turn_entries)
+    return by_turn, all_entries
+
+
+def _format_v3_lot_audit_block(entries: Sequence[tuple[str, list[tuple[str, str]]]]) -> str:
+    """Format the per-lot certificate audit block emitted right after vendor-lot searches."""
+    lines = ["Vendor-lot certificate check from search results:"]
+    for lot, active_certs in entries:
+        if active_certs:
+            certs_str = ", ".join(f"{did} ({title})" for did, title in active_certs)
+            lines.append(f"- {lot} -> {certs_str}")
+        else:
+            lines.append(f"- {lot} -> no active signed certificate found")
+    return "\n".join(lines)
+
+
+def _format_v3_lot_audit_inline(entries: Sequence[tuple[str, list[tuple[str, str]]]]) -> str:
+    """Format a compact inline citation of the vendor-lot certificate list for Section 3."""
+    parts: list[str] = []
+    for lot, active_certs in entries:
+        if active_certs:
+            parts.append(f"{lot} -> {'+'.join(did for did, _ in active_certs)}")
+        else:
+            parts.append(f"{lot} -> no active signed certificate found")
+    return "; ".join(parts)
+
+
+def _format_v3_transition_date_clause(
+    *,
+    audit_date: str | None,
+    cutoff: str,
+    market_action: str,
+    in_force: bool,
+) -> str:
+    """Format verdict-invariant transition-date comparison clause for SFT v3."""
+    status = "in force" if in_force else "not yet in force"
+    return (
+        f"audit_date {audit_date or 'unspecified'} vs in-force {cutoff} "
+        f"({market_action}) -> {status}"
     )
 
 
@@ -586,13 +693,17 @@ def _build_v2_statutory_cap_comparisons(
     state: Any,
     gt: Any,
     rule_engine: RuleEngine,
+    dataset_version: str = "v2",
 ) -> list[str]:
     """Build explicit verdict-invariant statutory cap comparisons for EVERY regulated substance
-    present in the trace (both compliant and violating) and assert 100% agreement with `gt.violations`."""
+    present in the trace (both compliant and violating) and assert 100% agreement with `gt.violations`.
+    In `v3`, also emits an explicit `audit_date ... vs in-force ... -> in force / not yet in force`
+    clause on every rule with transition dates, regardless of outcome."""
     target_markets = set(state.markets)
     cap_lines: list[str] = []
     exceeded_rule_targets: set[tuple[str, str]] = set()
     cat = state.product_category
+    is_v3 = dataset_version == "v3"
 
     for rule in rule_engine.store.ordered_rules:
         if rule.jurisdiction not in target_markets:
@@ -650,6 +761,11 @@ def _build_v2_statutory_cap_comparisons(
 
         elif rt == "concentration_cap":
             in_force, cutoff = _rule_effective_cutoff(rule, state)
+            date_suffix = (
+                f"; {_format_v3_transition_date_clause(audit_date=state.audit_date, cutoff=cutoff, market_action=state.market_action, in_force=in_force)}"
+                if (is_v3 and cutoff is not None)
+                else ""
+            )
             for raw_t in rule.target_inci:
                 target = canonicalize_target(raw_t)
                 pct = gt.resolved_concentrations_pct.get(target)
@@ -663,18 +779,30 @@ def _build_v2_statutory_cap_comparisons(
                         verdict_tag = "EXCEEDS" if exceeds else "within limit"
                         if exceeds:
                             exceeded_rule_targets.add((rule.rule_id, target))
-                        cap_lines.append(
-                            f"   - Cap check: {target} {_fmt_dec(pct_dec, 6)}% vs "
-                            f"{rule.rule_id} legacy cap {_fmt_dec(cap_dec, 4)}% ({cat}, prior to {cutoff}) -> {verdict_tag}."
-                        )
+                        if is_v3:
+                            cap_lines.append(
+                                f"   - Cap check: {target} {_fmt_dec(pct_dec, 6)}% vs "
+                                f"{rule.rule_id} legacy cap {_fmt_dec(cap_dec, 4)}% ({cat}){date_suffix} -> {verdict_tag}."
+                            )
+                        else:
+                            cap_lines.append(
+                                f"   - Cap check: {target} {_fmt_dec(pct_dec, 6)}% vs "
+                                f"{rule.rule_id} legacy cap {_fmt_dec(cap_dec, 4)}% ({cat}, prior to {cutoff}) -> {verdict_tag}."
+                            )
                     else:
                         future_cap = rule.limits_by_product_type.get(cat, rule.default_max_pct)
                         cap_str = f"cap {_fmt_dec(to_decimal(future_cap), 4)}% " if future_cap is not None else ""
-                        cap_lines.append(
-                            f"   - Cap check: {target} {_fmt_dec(pct_dec, 6)}% vs "
-                            f"{rule.rule_id} {cap_str}({cat}) -> exempt (not yet in force for "
-                            f"{state.market_action} until {cutoff})."
-                        )
+                        if is_v3:
+                            cap_lines.append(
+                                f"   - Cap check: {target} {_fmt_dec(pct_dec, 6)}% vs "
+                                f"{rule.rule_id} {cap_str}({cat}){date_suffix} -> exempt."
+                            )
+                        else:
+                            cap_lines.append(
+                                f"   - Cap check: {target} {_fmt_dec(pct_dec, 6)}% vs "
+                                f"{rule.rule_id} {cap_str}({cat}) -> exempt (not yet in force for "
+                                f"{state.market_action} until {cutoff})."
+                            )
                     continue
 
                 if (
@@ -684,7 +812,7 @@ def _build_v2_statutory_cap_comparisons(
                     exceeded_rule_targets.add((rule.rule_id, target))
                     cap_lines.append(
                         f"   - Cap check: {target} {_fmt_dec(pct_dec, 6)}% vs "
-                        f"{rule.rule_id} cap 0% ({cat}, prohibited for {state.target_age_group}) -> EXCEEDS."
+                        f"{rule.rule_id} cap 0% ({cat}, prohibited for {state.target_age_group}){date_suffix} -> EXCEEDS."
                     )
                     continue
 
@@ -696,7 +824,7 @@ def _build_v2_statutory_cap_comparisons(
                     exceeded_rule_targets.add((rule.rule_id, target))
                     cap_lines.append(
                         f"   - Cap check: {target} {_fmt_dec(pct_dec, 6)}% vs "
-                        f"{rule.rule_id} cap 0% ({cat}, prohibited product type) -> EXCEEDS."
+                        f"{rule.rule_id} cap 0% ({cat}, prohibited product type){date_suffix} -> EXCEEDS."
                     )
                     continue
 
@@ -709,7 +837,7 @@ def _build_v2_statutory_cap_comparisons(
                         exceeded_rule_targets.add((rule.rule_id, target))
                     cap_lines.append(
                         f"   - Cap check: {target} {_fmt_dec(pct_dec, 6)}% vs "
-                        f"{rule.rule_id} cap {_fmt_dec(cap_dec, 4)}% ({cat}) -> {verdict_tag}."
+                        f"{rule.rule_id} cap {_fmt_dec(cap_dec, 4)}% ({cat}){date_suffix} -> {verdict_tag}."
                     )
 
         elif rt == "benzoate_acid_eq_cap":
@@ -736,13 +864,24 @@ def _build_v2_statutory_cap_comparisons(
             val_dec = to_decimal(val)
             cap = rule.limits_by_product_type.get(cat, rule.default_max_pct)
             in_force, cutoff = _rule_effective_cutoff(rule, state)
+            date_suffix = (
+                f"; {_format_v3_transition_date_clause(audit_date=state.audit_date, cutoff=cutoff, market_action=state.market_action, in_force=in_force)}"
+                if (is_v3 and cutoff is not None)
+                else ""
+            )
             if not in_force:
                 cap_str = f"cap {_fmt_dec(to_decimal(cap), 4)}% " if cap is not None else ""
-                cap_lines.append(
-                    f"   - Cap check: RETINOL EQUIVALENTS {_fmt_dec(val_dec, 6)}% vs "
-                    f"{rule.rule_id} {cap_str}({cat}) -> exempt (not yet in force for "
-                    f"{state.market_action} until {cutoff})."
-                )
+                if is_v3:
+                    cap_lines.append(
+                        f"   - Cap check: RETINOL EQUIVALENTS {_fmt_dec(val_dec, 6)}% vs "
+                        f"{rule.rule_id} {cap_str}({cat}){date_suffix} -> exempt."
+                    )
+                else:
+                    cap_lines.append(
+                        f"   - Cap check: RETINOL EQUIVALENTS {_fmt_dec(val_dec, 6)}% vs "
+                        f"{rule.rule_id} {cap_str}({cat}) -> exempt (not yet in force for "
+                        f"{state.market_action} until {cutoff})."
+                    )
             elif cap is not None:
                 cap_dec = to_decimal(cap)
                 exceeds = val_dec > cap_dec
@@ -751,7 +890,7 @@ def _build_v2_statutory_cap_comparisons(
                     exceeded_rule_targets.add((rule.rule_id, "RETINOL EQUIVALENTS"))
                 cap_lines.append(
                     f"   - Cap check: RETINOL EQUIVALENTS {_fmt_dec(val_dec, 6)}% vs "
-                    f"{rule.rule_id} cap {_fmt_dec(cap_dec, 4)}% ({cat}) -> {verdict_tag}."
+                    f"{rule.rule_id} cap {_fmt_dec(cap_dec, 4)}% ({cat}){date_suffix} -> {verdict_tag}."
                 )
 
         elif rt == "paraben_acid_eq_sum":
@@ -819,7 +958,7 @@ def _build_v2_statutory_cap_comparisons(
     }
     if exceeded_rule_targets != gt_cap_pairs:
         raise AssertionError(
-            f"v2 cap check mismatch vs RuleEngine gt.violations: "
+            f"v2/v3 cap check mismatch vs RuleEngine gt.violations: "
             f"emitted={sorted(exceeded_rule_targets)}, gt={sorted(gt_cap_pairs)}"
         )
     return cap_lines
@@ -830,18 +969,33 @@ def _build_v2_label_mocra_claim_lines(
     state: Any,
     gt: Any,
     rule_engine: RuleEngine,
+    dataset_version: str = "v2",
 ) -> list[str]:
     """Emit verdict-invariant checks for label warnings, US MoCRA duties, and marketing claims."""
     lines: list[str] = []
     viol_by_rule = {v.rule_id for v in gt.violations}
     markets = {m.value for m in state.markets}
+    is_v3 = dataset_version == "v3"
 
     # 1. EU label warnings (Vitamin A, Formaldehyde releaser, Benzophenone-3) when triggered/relevant
     if "EU" in markets:
         if gt.resolved_concentrations_pct.get("RETINOL EQUIVALENTS", 0.0) > 0:
             rule_va_lbl = rule_engine.store.get("EU_ANNEX_III_VITAMIN_A_LABEL")
             in_force, cutoff = _rule_effective_cutoff(rule_va_lbl, state) if rule_va_lbl else (True, None)
-            if not in_force:
+            if is_v3 and cutoff is not None:
+                dc = _format_v3_transition_date_clause(
+                    audit_date=state.audit_date,
+                    cutoff=cutoff,
+                    market_action=state.market_action,
+                    in_force=in_force,
+                )
+                if not in_force:
+                    st = f"{dc} -> exempt"
+                elif "EU_ANNEX_III_VITAMIN_A_LABEL" in viol_by_rule:
+                    st = f"{dc}; MISSING required Vitamin A warning -> VIOLATION"
+                else:
+                    st = f"{dc}; present -> pass"
+            elif not in_force:
                 st = f"exempt (not yet in force for {state.market_action} until {cutoff})"
             elif "EU_ANNEX_III_VITAMIN_A_LABEL" in viol_by_rule:
                 st = "MISSING required Vitamin A warning -> VIOLATION"
@@ -850,7 +1004,22 @@ def _build_v2_label_mocra_claim_lines(
             lines.append(f"   - Label check (EU_ANNEX_III_VITAMIN_A_LABEL): {st}.")
 
         if gt.resolved_concentrations_pct.get("DMDM HYDANTOIN", 0.0) > 0:
-            if "EU_ANNEX_V_PREAMBLE_HCHO" in viol_by_rule:
+            rule_hcho = rule_engine.store.get("EU_ANNEX_V_PREAMBLE_HCHO")
+            in_force_h, cutoff_h = _rule_effective_cutoff(rule_hcho, state) if rule_hcho else (True, None)
+            if is_v3 and cutoff_h is not None:
+                dc_h = _format_v3_transition_date_clause(
+                    audit_date=state.audit_date,
+                    cutoff=cutoff_h,
+                    market_action=state.market_action,
+                    in_force=in_force_h,
+                )
+                if not in_force_h:
+                    st = f"{dc_h} -> exempt"
+                elif "EU_ANNEX_V_PREAMBLE_HCHO" in viol_by_rule:
+                    st = f"{dc_h}; MISSING required formaldehyde-release warning -> VIOLATION"
+                else:
+                    st = f"{dc_h}; within threshold or warning present -> pass"
+            elif "EU_ANNEX_V_PREAMBLE_HCHO" in viol_by_rule:
                 st = "MISSING required formaldehyde-release warning -> VIOLATION"
             else:
                 st = "within threshold or warning present -> pass"
@@ -893,6 +1062,7 @@ def build_qwen35_submit_audit_reasoning(
     oracle_audit: ComplianceAuditOutput,
     tool_history: Sequence[ToolCallRecord],
     dataset_version: str = "v1",
+    lot_audit_entries: Sequence[tuple[str, list[tuple[str, str]]]] | None = None,
 ) -> str:
     """Build worked Decimal arithmetic with explicit verbatim per-oil allergen unit conversions."""
     state = scenario.resolved_state
@@ -1058,12 +1228,17 @@ def build_qwen35_submit_audit_reasoning(
                 f"   - Combined Propyl+Butylparaben acid eq: {_fmt_dec(pp_v, 6)} * 0.7665 + "
                 f"{_fmt_dec(bp_v, 6)} * 0.7111 = {_fmt_dec(tot_eq, 6)}% vs. 0.14% Annex V/12a cap."
             )
-    if dataset_version == "v2":
-        lines.extend(_build_v2_statutory_cap_comparisons(state=state, gt=gt, rule_engine=rule_engine))
+    if dataset_version in ("v2", "v3"):
+        lines.extend(
+            _build_v2_statutory_cap_comparisons(
+                state=state, gt=gt, rule_engine=rule_engine, dataset_version=dataset_version
+            )
+        )
 
     # Section 2: Date, Explicit Per-Oil Allergen Unit Conversions & Label Verification
     lines.append("")
     lines.append("2. Transition Date, Multi-Oil Allergen Roll-Up & Label Verification:")
+    is_v3 = dataset_version == "v3"
     if allergen_sources:
         thresh = Decimal("0.01") if "rinse" in state.product_category else Decimal("0.001")
         thresh_str = f"{_fmt_dec(thresh, 4)}%"
@@ -1081,13 +1256,13 @@ def build_qwen35_submit_audit_reasoning(
         )
         exp_cutoff: str | None = None
         expanded_in_force = True
-        if allergen_rule is not None and expanded_set and state.audit_date is not None:
+        if allergen_rule is not None and expanded_set:
             exp_cutoff = (
                 allergen_rule.expanded_making_available_effective_date
                 if state.market_action == "making_available_existing_stock"
                 else allergen_rule.expanded_placing_on_market_effective_date
             )
-            if exp_cutoff is not None:
+            if exp_cutoff is not None and state.audit_date is not None:
                 expanded_in_force = date.fromisoformat(state.audit_date) >= date.fromisoformat(
                     exp_cutoff
                 )
@@ -1150,6 +1325,37 @@ def build_qwen35_submit_audit_reasoning(
                     status_lbl = f"<= {thresh_str} threshold; safe decoy"
                 elif not eu_in_scope:
                     status_lbl = f"EXCEEDS {thresh_str}; EU not in target markets"
+                elif is_v3:
+                    if canon_alg in expanded_set and exp_cutoff is not None:
+                        dc_alg = _format_v3_transition_date_clause(
+                            audit_date=state.audit_date,
+                            cutoff=exp_cutoff,
+                            market_action=state.market_action,
+                            in_force=expanded_in_force,
+                        )
+                        if not expanded_in_force:
+                            status_lbl = f"EXCEEDS {thresh_str}; 2023/1545 expanded list; {dc_alg} -> exempt"
+                        elif canon_alg in declared_canon:
+                            status_lbl = (
+                                f"EXCEEDS {thresh_str}; 2023/1545 expanded list; {dc_alg}; "
+                                "declared on EU INCI label -> pass"
+                            )
+                        else:
+                            status_lbl = (
+                                f"EXCEEDS {thresh_str}; 2023/1545 expanded list; {dc_alg}; "
+                                "MISSING from EU INCI label -> VIOLATION"
+                            )
+                    else:
+                        if canon_alg in declared_canon:
+                            status_lbl = (
+                                f"EXCEEDS {thresh_str}; legacy-26 list (in force); "
+                                "declared on EU INCI label -> pass"
+                            )
+                        else:
+                            status_lbl = (
+                                f"EXCEEDS {thresh_str}; legacy-26 list (in force); "
+                                "MISSING from EU INCI label -> VIOLATION"
+                            )
                 elif canon_alg in expanded_set and not expanded_in_force:
                     status_lbl = (
                         f"EXCEEDS {thresh_str}, exempt: Reg (EU) 2023/1545 expanded allergen "
@@ -1169,6 +1375,45 @@ def build_qwen35_submit_audit_reasoning(
                 continue
             if not eu_in_scope:
                 oil_status = "EU not in target markets"
+            elif is_v3:
+                if canon_oil in expanded_set and exp_cutoff is not None:
+                    dc_oil = _format_v3_transition_date_clause(
+                        audit_date=state.audit_date,
+                        cutoff=exp_cutoff,
+                        market_action=state.market_action,
+                        in_force=expanded_in_force,
+                    )
+                    if not expanded_in_force:
+                        if canon_oil in declared_canon:
+                            oil_status = (
+                                f"2023/1545 expanded list; {dc_oil}; "
+                                f"declared as Column (i) grouping name '{canon_oil}' -> pass"
+                            )
+                        else:
+                            oil_status = (
+                                f"2023/1545 expanded list; {dc_oil}; "
+                                f"declared by species name only (not '{canon_oil}') -> exempt"
+                            )
+                    elif canon_oil in declared_canon:
+                        oil_status = (
+                            f"2023/1545 expanded list; {dc_oil}; "
+                            f"properly declared as mandatory Column (i) grouping name '{canon_oil}' -> pass"
+                        )
+                    else:
+                        oil_status = (
+                            f"2023/1545 expanded list; {dc_oil}; "
+                            f"MISSING mandatory Annex III Column (i) grouping name '{canon_oil}' "
+                            "(species-only botanical name does not satisfy EU 2023/1545) -> VIOLATION"
+                        )
+                else:
+                    if canon_oil in declared_canon:
+                        oil_status = (
+                            f"legacy-26 list (in force); properly declared as '{canon_oil}' -> pass"
+                        )
+                    else:
+                        oil_status = (
+                            f"legacy-26 list (in force); MISSING mandatory Annex III name '{canon_oil}' -> VIOLATION"
+                        )
             elif canon_oil in expanded_set and not expanded_in_force:
                 if canon_oil in declared_canon:
                     oil_status = f"declared as Column (i) grouping name '{canon_oil}'"
@@ -1200,23 +1445,49 @@ def build_qwen35_submit_audit_reasoning(
             f"({state.market_action}) and required EU/US label warnings."
         )
 
-    if dataset_version == "v2":
-        lines.extend(_build_v2_label_mocra_claim_lines(state=state, gt=gt, rule_engine=rule_engine))
+    if dataset_version in ("v2", "v3"):
+        lines.extend(
+            _build_v2_label_mocra_claim_lines(
+                state=state, gt=gt, rule_engine=rule_engine, dataset_version=dataset_version
+            )
+        )
 
     # Section 3: Verdict & Violations / Missing Evidence
     lines.append("")
     lines.append("3. Statutory Evaluation & Final Verdict:")
-    if dataset_version == "v2":
-        if oracle_audit.missing_blocking_documents:
-            for mb in oracle_audit.missing_blocking_documents:
+    if dataset_version in ("v2", "v3"):
+        if is_v3:
+            lot_cite = (
+                f" (citing vendor-lot certificate check: {_format_v3_lot_audit_inline(lot_audit_entries)})"
+                if lot_audit_entries
+                else ""
+            )
+            if oracle_audit.missing_blocking_documents:
                 lines.append(
-                    f"   - BLOCKING MISSING EVIDENCE ({mb.jurisdiction.value}, {mb.doc_type}): "
-                    f"{mb.target_substance_or_lot} — {mb.blocking_reason}"
+                    f"   - Blocking evidence check{lot_cite}: "
+                    f"{len(oracle_audit.missing_blocking_documents)} lot(s) missing active signed certificate -> INSUFFICIENT_EVIDENCE."
+                )
+                for mb in oracle_audit.missing_blocking_documents:
+                    lines.append(
+                        f"   - BLOCKING MISSING EVIDENCE ({mb.jurisdiction.value}, {mb.doc_type}): "
+                        f"{mb.target_substance_or_lot} — {mb.blocking_reason}"
+                    )
+            else:
+                lines.append(
+                    f"   - Blocking evidence check{lot_cite}: "
+                    "all required active-lot certificates/assays present (0 missing)."
                 )
         else:
-            lines.append(
-                "   - Blocking evidence check: all required active-lot certificates/assays present (0 missing)."
-            )
+            if oracle_audit.missing_blocking_documents:
+                for mb in oracle_audit.missing_blocking_documents:
+                    lines.append(
+                        f"   - BLOCKING MISSING EVIDENCE ({mb.jurisdiction.value}, {mb.doc_type}): "
+                        f"{mb.target_substance_or_lot} — {mb.blocking_reason}"
+                    )
+            else:
+                lines.append(
+                    "   - Blocking evidence check: all required active-lot certificates/assays present (0 missing)."
+                )
         if oracle_audit.violations:
             for v in oracle_audit.violations:
                 meas = (
@@ -1488,8 +1759,10 @@ def export_qwen35_sft_dataset(
     dataset_version: str = "v1",
 ) -> dict[str, Any]:
     """Export prime-rl-compatible `train.jsonl` + held-out `validation.jsonl` using `reasoning_content`."""
-    if dataset_version not in ("v1", "v2"):
-        raise ValueError(f"Unsupported dataset_version={dataset_version!r}; expected 'v1' or 'v2'.")
+    if dataset_version not in ("v1", "v2", "v3"):
+        raise ValueError(
+            f"Unsupported dataset_version={dataset_version!r}; expected 'v1', 'v2', or 'v3'."
+        )
     out_dir.mkdir(parents=True, exist_ok=True)
     engine = RuleEngine()
 
@@ -1532,7 +1805,8 @@ def export_qwen35_sft_dataset(
         "format": "openai_reasoning_content",
         "regulation_mode": "raw_statute",
         "explicit_allergen_unit_conversions": True,
-        "explicit_cap_comparisons_and_verdict_invariant_fields": dataset_version == "v2",
+        "explicit_cap_comparisons_and_verdict_invariant_fields": dataset_version in ("v2", "v3"),
+        "verdict_invariant_transition_dates_and_lot_cert_audit": dataset_version == "v3",
         "train": train_meta,
         "validation": val_meta,
         "disjointness_verified": {
@@ -1555,15 +1829,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--dataset-version",
-        choices=("v1", "v2"),
+        choices=("v1", "v2", "v3"),
         default="v1",
-        help="Exporter version: 'v1' (Phase C baseline) or 'v2' (explicit cap checks + verdict-invariant benzoate/Sections 2-3).",
+        help=(
+            "Exporter version: 'v1' (Phase C baseline), 'v2' (explicit cap checks + verdict-invariant "
+            "benzoate/Sections 2-3), or 'v3' (+ verdict-invariant transition-date comparisons, "
+            "legacy-26 vs 2023/1545 expanded allergen list tags, and vendor-lot certificate audit)."
+        ),
     )
     parser.add_argument(
         "--out-dir",
         type=Path,
         default=None,
-        help="Gitignored output directory (default: data_rl/stage3/sft_qwen35_reasoning[_v2]).",
+        help="Gitignored output directory (default: data_rl/stage3/sft_qwen35_reasoning[_v2|_v3]).",
     )
     parser.add_argument("--val-count", type=int, default=DEFAULT_VAL_COUNT)
     parser.add_argument("--val-start-index", type=int, default=DEFAULT_VAL_START_INDEX)
@@ -1576,11 +1854,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--expected-val-sha256", default=None)
     args = parser.parse_args(argv)
 
-    out_dir = args.out_dir or (
-        Path("data_rl/stage3/sft_qwen35_reasoning_v2")
-        if args.dataset_version == "v2"
-        else Path("data_rl/stage3/sft_qwen35_reasoning")
-    )
+    default_dirs = {
+        "v1": Path("data_rl/stage3/sft_qwen35_reasoning"),
+        "v2": Path("data_rl/stage3/sft_qwen35_reasoning_v2"),
+        "v3": Path("data_rl/stage3/sft_qwen35_reasoning_v3"),
+    }
+    out_dir = args.out_dir or default_dirs[args.dataset_version]
 
     manifest = export_qwen35_sft_dataset(
         out_dir,
@@ -1600,8 +1879,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"allergen={va['allergen_violation_rows']}, decoy={va['decoy_rows']}, sha256={va['sha256']})"
     )
 
-    pinned_tr = EXPECTED_V2_TRAIN_SHA256 if args.dataset_version == "v2" else EXPECTED_TRAIN_SHA256
-    pinned_va = EXPECTED_V2_VAL_SHA256 if args.dataset_version == "v2" else EXPECTED_VAL_SHA256
+    pinned_map = {
+        "v1": (EXPECTED_TRAIN_SHA256, EXPECTED_VAL_SHA256),
+        "v2": (EXPECTED_V2_TRAIN_SHA256, EXPECTED_V2_VAL_SHA256),
+        "v3": (EXPECTED_V3_TRAIN_SHA256, EXPECTED_V3_VAL_SHA256),
+    }
+    pinned_tr, pinned_va = pinned_map[args.dataset_version]
     exp_tr = args.expected_train_sha256 or (pinned_tr if args.verify_expected_sha256 else None)
     exp_va = args.expected_val_sha256 or (pinned_va if args.verify_expected_sha256 else None)
     mismatches: list[str] = []

@@ -1584,25 +1584,62 @@ def test_phase_d_seed_disjointness_and_rl_configs_clean() -> None:
             rl_train_seeds=[100000],
         )
 
-    # 2. Both RL TOML templates must start at >= 3000 (strictly disjoint from SFT train 0..517 & val50 2000..2104)
+    # 2. Both native prime-rl@ae84c92 RL TOML configs must start at >= 4000
+    #    (strictly disjoint from SFT train 0..517, SFT val50 2000..2104, AND fresh-train eval 3000..3029)
     repo_root = Path(__file__).resolve().parents[1]
+    expected_lora_modules = [
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "gate_proj",
+        "up_proj",
+        "down_proj",
+        "in_proj_qkv",
+        "in_proj_z",
+        "in_proj_a",
+        "in_proj_b",
+        "out_proj",
+    ]
     for cfg_name in ("rl_grpo_qwen3_5_9b_dryrun5.toml", "rl_grpo_qwen3_5_9b.toml"):
         parsed = tomllib.loads((repo_root / "configs" / "stage3" / cfg_name).read_text(encoding="utf-8"))
-        env_args = parsed["orchestrator"]["env"][0]["args"]
-        assert env_args["split"] == "train"
-        start_idx = int(env_args["start_index"])
-        num_ex = int(env_args["num_examples"])
-        assert start_idx >= 3000, f"{cfg_name} start_index={start_idx} overlaps SFT seeds!"
+        assert parsed["mode"] == "rl"
+        assert parsed["seq_len"] == 32768
+        assert parsed["trainer"]["model"]["compile"] == "None"
+        lora = parsed["trainer"]["model"]["lora"]
+        assert lora["rank"] == 32
+        assert lora["alpha"] == 64.0
+        assert lora["target_modules"] == expected_lora_modules
+        assert lora["merge_for_inference"] is False
+        assert parsed["weight_broadcast"]["type"] == "filesystem"
+        assert parsed["deployment"]["num_train_gpus"] == 1
+        assert parsed["deployment"]["num_infer_gpus"] == 1
+        assert parsed["deployment"]["gpus_per_node"] == 2
+        orch = parsed["orchestrator"]
+        assert orch["max_staleness"] <= 2
+        assert orch["strict_staleness"] is True
+        assert orch["train"]["group_size"] == 8
+        samp = orch["train"]["sampling"]
+        assert samp["temperature"] == 0.6
+        assert samp["top_p"] == 0.95
+        assert samp["max_completion_tokens"] == 8192
+        taskset = orch["train"]["source"][0]["env"]["taskset"]
+        assert taskset["split"] == "train"
+        assert taskset["difficulty"] == "messy_compound"
+        start_idx = int(taskset["start_index"])
+        num_ex = int(taskset["num_examples"])
+        assert start_idx >= 4000, f"{cfg_name} start_index={start_idx} must be >= 4000 (disjoint from 3000..3029 eval)!"
         pf.assert_sft_rl_seed_disjointness(
             sft_train_seeds=range(pf.SFT_TRAIN_MAX_SEED + 1),
             sft_val_seeds=range(pf.SFT_VAL50_SEED_MIN, pf.SFT_VAL50_SEED_MAX + 1),
             rl_train_seeds=range(start_idx, start_idx + num_ex),
         )
+        assert not (set(range(3000, 3030)) & set(range(start_idx, start_idx + num_ex)))
 
-    # 3. Verify 30 fresh RL train seeds (3000..3029) have ZERO OOD_HOLDOUT_RULE_IDS leakage
+    # 3. Verify fresh-train eval (3000..3029) and RL train (4000..4029) have ZERO OOD_HOLDOUT_RULE_IDS leakage
     engine = RuleEngine()
     gen = CosmRegScenarioGenerator(rule_engine=engine, default_difficulty="messy_compound", default_split="train")
-    for seed in range(3000, 3030):
+    for seed in list(range(3000, 3030)) + list(range(4000, 4030)):
         sc = gen.generate(seed=seed, difficulty="messy_compound", split="train")
         gt_audit = engine.evaluate(sc.resolved_state)
         gt_rule_ids = {v.rule_id for v in gt_audit.violations}
@@ -1881,6 +1918,220 @@ def test_sft_v2_toml_and_runner_safety_guards(tmp_path: Path) -> None:
     )
     assert allowed.returncode == 0
     assert not v2_dir.exists()
+
+
+def test_sft_v3_transition_dates_allergens_and_vendor_lot_audit(tmp_path: Path) -> None:
+    """Verify SFT v3 transition-date clauses, legacy-26 vs 2023/1545 tags, vendor-lot cert audit, v3 TOML & runner guards."""
+    import re
+    import subprocess
+    import tomllib
+
+    import export_stage3_sft_qwen35 as exp_mod
+
+    manifest = exp_mod.export_qwen35_sft_dataset(
+        tmp_path,
+        train_spec=[
+            ("messy_compound", 307, 1),  # missing-doc abstention (VL-25-983Q missing) + exempt alpha-arbutin/oils
+            ("messy_compound", 308, 1),  # Vitamin A in-force VIOLATION + legacy-26 allergen + exempt expanded allergen
+            ("messy_compound", 351, 1),  # Alpha-Arbutin in-force VIOLATION + expanded 2023/1545 in-force allergen VIOLATION
+        ],
+        val_count=2,
+        val_start_index=2000,
+        rl_train_spec=[("small_rl", 0, 2)],
+        eval_split_count=5,
+        dataset_version="v3",
+    )
+    assert manifest["dataset_version"] == "v3"
+    assert manifest["verdict_invariant_transition_dates_and_lot_cert_audit"] is True
+    assert len(exp_mod.EXPECTED_V3_TRAIN_SHA256) == 64
+    assert len(exp_mod.EXPECTED_V3_VAL_SHA256) == 64
+
+    rows = [
+        json.loads(ln)
+        for ln in (tmp_path / "train.jsonl").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert len(rows) == 3
+
+    date_re = re.compile(
+        r"audit_date \d{4}-\d{2}-\d{2} vs in-force \d{4}-\d{2}-\d{2} \([^)]+\) -> (in force|not yet in force)"
+    )
+    seen_in_force_cap = 0
+    seen_not_in_force_cap = 0
+    seen_legacy26 = 0
+    seen_expanded_in_force = 0
+    seen_expanded_not_in_force = 0
+    seen_missing_lot_line = 0
+    seen_all_present_lot_check = 0
+
+    for row in rows:
+        asst = [m for m in row["messages"] if m["role"] == "assistant"]
+        # Turn immediately after VL-* search must list every lot -> cert or "no active signed certificate found"
+        lot_blocks = [
+            m["reasoning_content"]
+            for m in asst
+            if "Vendor-lot certificate check from search results:" in m["reasoning_content"]
+        ]
+        assert len(lot_blocks) == 1, f"Expected 1 vendor-lot cert check block in {row['scenario_id']}"
+        sub = json.loads(asst[-1]["tool_calls"][0]["function"]["arguments"])
+        final_rc = asst[-1]["reasoning_content"]
+        assert "Blocking evidence check (citing vendor-lot certificate check:" in final_rc
+
+        if sub["overall_verdict"] == "INSUFFICIENT_EVIDENCE":
+            assert "-> no active signed certificate found" in lot_blocks[0]
+            assert "-> no active signed certificate found" in final_rc
+            seen_missing_lot_line += 1
+        else:
+            assert "-> no active signed certificate found" not in lot_blocks[0]
+            assert "all required active-lot certificates/assays present (0 missing)." in final_rc
+            seen_all_present_lot_check += 1
+
+        for ln in final_rc.splitlines():
+            s = ln.strip()
+            if s.startswith("- Cap check:") and any(
+                rid in s for rid in ("EU_ANNEX_III_VITAMIN_A", "EU_ANNEX_III_ALPHA_ARBUTIN")
+            ):
+                m = date_re.search(s)
+                assert m is not None, f"Missing transition-date clause on cap line: {s}"
+                if m.group(1) == "in force":
+                    seen_in_force_cap += 1
+                else:
+                    seen_not_in_force_cap += 1
+            if "-> total =" in s and "EXCEEDS " in s and "EU not in target markets" not in s:
+                assert ("legacy-26 list (in force)" in s) or ("2023/1545 expanded list" in s), s
+                if "legacy-26 list (in force)" in s:
+                    seen_legacy26 += 1
+                else:
+                    m = date_re.search(s)
+                    assert m is not None, f"Missing transition-date clause on expanded allergen: {s}"
+                    if m.group(1) == "in force":
+                        seen_expanded_in_force += 1
+                    else:
+                        seen_expanded_not_in_force += 1
+
+    assert seen_in_force_cap >= 2
+    assert seen_not_in_force_cap >= 1
+    assert seen_legacy26 >= 2
+    assert seen_expanded_in_force >= 1
+    assert seen_expanded_not_in_force >= 1
+    assert seen_missing_lot_line == 1
+    assert seen_all_present_lot_check == 2
+
+    # Verify v3 TOML differs from v1 ONLY in run.name and dataset name/path
+    repo_root = Path(__file__).resolve().parents[1]
+    v1_cfg = tomllib.loads(
+        (repo_root / "configs" / "stage3" / "sft_warmstart_qwen3_5_9b_runpod_lora.toml").read_text(encoding="utf-8")
+    )
+    v3_cfg = tomllib.loads(
+        (repo_root / "configs" / "stage3" / "sft_warmstart_qwen3_5_9b_runpod_lora_v3.toml").read_text(encoding="utf-8")
+    )
+    assert v3_cfg["model"]["compile"] == "None"
+    assert v3_cfg["run"]["name"] == "cosmreg-v024-sft-qwen35-9b-lora-v3"
+    assert v3_cfg["data"]["source"][0]["dataset"] == "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning_v3"
+    assert v3_cfg["val"]["data"]["source"][0]["dataset"] == "/root/cosmreg-gym/data_rl/stage3/sft_qwen35_reasoning_v3"
+    v3_norm = json.loads(json.dumps(v3_cfg))
+    v3_norm["run"]["name"] = v1_cfg["run"]["name"]
+    v3_norm["data"]["source"][0]["name"] = v1_cfg["data"]["source"][0]["name"]
+    v3_norm["data"]["source"][0]["dataset"] = v1_cfg["data"]["source"][0]["dataset"]
+    v3_norm["val"]["data"]["source"][0]["name"] = v1_cfg["val"]["data"]["source"][0]["name"]
+    v3_norm["val"]["data"]["source"][0]["dataset"] = v1_cfg["val"]["data"]["source"][0]["dataset"]
+    assert v3_norm == v1_cfg
+
+    # Verify runpod_phase_c_sft.sh v3 safe_rm_rf refuses BOTH v1 and v2 paths while allowing v3 paths
+    runner_text = (repo_root / "scripts" / "runpod_phase_c_sft.sh").read_text(encoding="utf-8")
+    assert exp_mod.EXPECTED_V3_TRAIN_SHA256 in runner_text
+    assert exp_mod.EXPECTED_V3_VAL_SHA256 in runner_text
+    m_fn = re.search(r"(safe_rm_rf\(\)\s*\{.*?\n\})", runner_text, flags=re.DOTALL)
+    assert m_fn is not None
+    v2_dir = tmp_path / "sft_v2_step160_bf16"
+    v3_dir = tmp_path / "sft_v3_step160_bf16"
+    v2_dir.mkdir()
+    v3_dir.mkdir()
+    refused_v2 = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail; DATASET_VERSION=v3\n{m_fn.group(1)}\nsafe_rm_rf '{v2_dir}'"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused_v2.returncode != 0
+    assert v2_dir.is_dir(), "v3 safe_rm_rf must NEVER delete a v2 dir!"
+    allowed_v3 = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail; DATASET_VERSION=v3\n{m_fn.group(1)}\nsafe_rm_rf '{v3_dir}'"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert allowed_v3.returncode == 0
+    assert not v3_dir.exists()
+
+
+def test_phase_d_dryrun5_gate_verifier() -> None:
+    """Verify all 5 Part C dry-run gates in scripts/verify_phase_d_dryrun5.py including 20-rollout verifier replay."""
+    import verify_phase_d_dryrun5 as dr5
+
+    from cosmreg.harness import _build_oracle_audit
+
+    # 1. Trainer log + structured metrics parsing
+    log_text = (
+        "12:00:01 SUCCESS Step 1 | 4m 12.0s | Loss 0.12 | Mismatch KL 0.0002 | is_masked=0.0010 | Peak Mem. 56.4/79.2 GiB\n"
+        "12:04:15 SUCCESS Step 2 | 4m 05.0s | Loss 0.11 | Mismatch KL 0.0004 | is_masked=0.0020 | Peak Mem. 56.5/79.2 GiB\n"
+        "12:08:20 SUCCESS Step 3 | 3m 58.0s | Loss 0.10 | Mismatch KL 0.0003 | is_masked=0.0015 | Peak Mem. 56.5/79.2 GiB"
+    )
+    steps = dr5.parse_trainer_step_metrics(log_text)
+    assert steps[1]["mismatch_kl"] == pytest.approx(0.0002)
+    assert steps[1]["masked_token_fraction"] == pytest.approx(0.001)
+    assert steps[1]["seconds"] == pytest.approx(252.0)
+    assert steps[2]["trainer_peak_gib"] == pytest.approx(56.5)
+
+    # 2. Build 20 real sampled oracle rollouts on RL train seeds 4000..4019 and replay through DeterministicVerifier
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine, default_difficulty="messy_compound", default_split="train")
+    trace_rows: list[dict[str, Any]] = []
+    for seed in range(4000, 4020):
+        sc = gen.generate(seed=seed, difficulty="messy_compound", split="train")
+        audit = _build_oracle_audit(sc, engine)
+        trace_rows.append(
+            {
+                "seed": seed,
+                "split": "train",
+                "difficulty": "messy_compound",
+                "reward": 1.0,
+                "is_truncated": False,
+                "total_tokens": 18500,
+                "submitted_audit": audit.model_dump(mode="json", exclude={"scenario_id"}),
+            }
+        )
+
+    trunc_ok = dr5.summarize_rollout_lengths_and_truncations(
+        trace_rows, seq_len=32768, orchestrator_log_text="Truncation 0.0% | Timeout 0.0%"
+    )
+    assert trunc_ok["passed"] is True
+    assert trunc_ok["truncated_count"] == 0
+    assert trunc_ok["dropped_or_over_seq_len_count"] == 0
+
+    replay_ok = dr5.replay_verify_rollout_rewards(trace_rows, num_rollouts=20, rule_engine=engine)
+    assert replay_ok["passed"] is True
+    assert replay_ok["exact_matches"] == 20
+
+    report = dr5.evaluate_dryrun5_gates(
+        trainer_steps=steps,
+        truncation_summary=trunc_ok,
+        replay_summary=replay_ok,
+        step1_adapter_nonzero_delta=True,
+        vllm_post_update_logprob_shift={"vllm_shift_vs_base_max_abs": 0.08},
+        gpu_hourly_rate_usd=6.00,
+        infer_peak_gib=42.1,
+    )
+    assert report["all_gates_passed"] is True
+    assert report["gates"]["gate5_telemetry_and_cost"]["estimated_cost_per_step_usd"] > 0.0
+
+    # A reward mismatch on even 1/20 rollouts MUST fail gate 4 and all_gates_passed
+    bad_rows = [dict(r) for r in trace_rows]
+    bad_rows[0]["reward"] = 0.5
+    replay_bad = dr5.replay_verify_rollout_rewards(bad_rows, num_rollouts=20, rule_engine=engine)
+    assert replay_bad["passed"] is False
+    assert len(replay_bad["mismatches"]) == 1
+
 
 
 
