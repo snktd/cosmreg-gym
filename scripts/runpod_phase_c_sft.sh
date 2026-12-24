@@ -37,6 +37,8 @@ MODE="${MODE:-smoke}"
 DATASET_VERSION="${DATASET_VERSION:-v1}"
 RESUME_V2="${RESUME_V2:-0}"
 RESUME_V3="${RESUME_V3:-0}"
+EVAL_ONLY_RESUME="${EVAL_ONLY_RESUME:-0}"
+REQUIRE_RESUME_VAL_LINES="${REQUIRE_RESUME_VAL_LINES:-0}"
 EVAL_STEPS="${EVAL_STEPS:-}"
 RUN_TRAIN30_EVAL="${RUN_TRAIN30_EVAL:-}"
 FORCE_REMERGE="${FORCE_REMERGE:-0}"
@@ -67,6 +69,10 @@ while [[ $# -gt 0 ]]; do
       RESUME_V3="1"
       shift
       ;;
+    --eval-only-resume)
+      EVAL_ONLY_RESUME="1"
+      shift
+      ;;
     --eval-steps)
       EVAL_STEPS="${2:?--eval-steps requires step numbers (e.g. '160' or '80 160')}"
       shift 2
@@ -76,7 +82,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     *)
-      echo "ERROR: Unknown argument: $1 (expected --mode smoke|full --dataset-version v1|v2|v3 [--resume-v2|--resume-v3] [--eval-steps ...])" >&2
+      echo "ERROR: Unknown argument: $1 (expected --mode smoke|full --dataset-version v1|v2|v3 [--resume-v2|--resume-v3] [--eval-only-resume] [--eval-steps ...])" >&2
       exit 2
       ;;
   esac
@@ -92,6 +98,10 @@ if [[ "${DATASET_VERSION}" != "v1" && "${DATASET_VERSION}" != "v2" && "${DATASET
 fi
 if [[ "${DATASET_VERSION}" != "v1" && "${MODE}" == "smoke" ]]; then
   echo "ERROR: MODE=smoke is not defined for DATASET_VERSION=${DATASET_VERSION} (smoke2 TOML points at v1). Use MODE=full DATASET_VERSION=${DATASET_VERSION}." >&2
+  exit 2
+fi
+if [[ "${EVAL_ONLY_RESUME}" == "1" && "${FORCE_REMERGE}" == "1" ]]; then
+  echo "ERROR: EVAL_ONLY_RESUME=1 cannot be combined with FORCE_REMERGE=1 (prime-rl is skipped in eval-only resume)." >&2
   exit 2
 fi
 
@@ -125,6 +135,13 @@ AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
 TRAINER_LOSS_TOL="${TRAINER_LOSS_TOL:-0.01}"
 LOSS_TOL="${LOSS_TOL:-0.005}"
 EXPECTED_CHAT_TEMPLATE_SHA256="${EXPECTED_CHAT_TEMPLATE_SHA256:-a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}"
+
+# Eval-only resume defaults (skips prime-rl/mamba-ssm build + training + re-merging; finishes vLLM evals only)
+if [[ "${EVAL_ONLY_RESUME}" == "1" ]]; then
+  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-3600}"  # 1.0h hard watchdog (~$3 max; ~25-30m typical)
+  MIN_ROOT_FREE_GB="${MIN_ROOT_FREE_GB:-25}"          # No prime-rl venv or base HF weights needed
+  MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-5}" # Merged BF16 dirs already exist on /workspace
+fi
 
 # Version-scoped dataset paths, expected hashes, watchdog, and eval defaults
 if [[ "${DATASET_VERSION}" == "v2" || "${DATASET_VERSION}" == "v3" ]]; then
@@ -232,9 +249,9 @@ ckpt_label_for_step() {
 RUN_STAMP="$(date -u +%Y%m%d_%H%M%S)"
 SFT_EXTRA_ARGS=()
 IS_RESUMING_VERSIONED=0
-if [[ "${DATASET_VERSION}" == "v2" && ( "${RESUME_V2}" == "1" || -n "${RESUME_RUN_DIR:-}" ) ]]; then
+if [[ "${DATASET_VERSION}" == "v2" && ( "${RESUME_V2}" == "1" || "${EVAL_ONLY_RESUME}" == "1" || -n "${RESUME_RUN_DIR:-}" ) ]]; then
   IS_RESUMING_VERSIONED=1
-elif [[ "${DATASET_VERSION}" == "v3" && ( "${RESUME_V3}" == "1" || -n "${RESUME_RUN_DIR:-}" ) ]]; then
+elif [[ "${DATASET_VERSION}" == "v3" && ( "${RESUME_V3}" == "1" || "${EVAL_ONLY_RESUME}" == "1" || -n "${RESUME_RUN_DIR:-}" ) ]]; then
   IS_RESUMING_VERSIONED=1
 fi
 
@@ -365,16 +382,16 @@ if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
   WATCHDOG_PID=$!
 fi
 
-echo "=== CosmReg-Gym Stage 3 Phase C Runner (mode=${MODE}, dataset_version=${DATASET_VERSION}) ==="
+echo "=== CosmReg-Gym Stage 3 Phase C Runner (mode=${MODE}, dataset_version=${DATASET_VERSION}, eval_only_resume=${EVAL_ONLY_RESUME}) ==="
 echo "cosmreg-gym branch=${REPO_BRANCH} | prime-rl commit=${PRIME_RL_COMMIT} | vLLM==${VLLM_VERSION}"
 echo "HF_HOME=${HF_HOME} | RUN_DIR=${RUN_DIR} | MERGED_ROOT=${MERGED_ROOT} | RESULTS_ROOT=${RESULTS_ROOT}"
 echo "STEPS_TO_MERGE=(${STEPS_TO_MERGE[*]}) | STEPS_TO_EVAL=(${STEPS_TO_EVAL[*]}) | RUN_TRAIN30_EVAL=${RUN_TRAIN30_EVAL}"
-echo "MAX_RUNTIME_SECONDS=${MAX_RUNTIME_SECONDS}s | AUTO_STOP_POD=${AUTO_STOP_POD} | RESUME_V2=${RESUME_V2}"
+echo "MAX_RUNTIME_SECONDS=${MAX_RUNTIME_SECONDS}s | AUTO_STOP_POD=${AUTO_STOP_POD} | RESUME_V2=${RESUME_V2} | RESUME_V3=${RESUME_V3} | EVAL_ONLY_RESUME=${EVAL_ONLY_RESUME}"
 
 # ---------------------------------------------------------------------------
 # [0/7] Preflight checks BEFORE any install, clone, or model download
 # ---------------------------------------------------------------------------
-echo "[0/7] Running preflight checks (driver/CUDA 13.0, nvcc, gcc/g++, disk, v2 collision guards)..."
+echo "[0/7] Running preflight checks (driver/CUDA 13.0, build tools, disk, path/resume guards)..."
 PREFLIGHT_FAIL=0
 
 # 0a. nvidia-smi driver version vs. torch 2.14.0+cu130
@@ -398,23 +415,27 @@ else
   fi
 fi
 
-# 0b. nvcc + gcc + g++ (mamba-ssm builds from source in uv sync --extra train)
-if [[ -x "/usr/local/cuda/bin/nvcc" ]]; then
-  export CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
-fi
-if ! command -v nvcc >/dev/null 2>&1; then
-  echo "PREFLIGHT FAIL: nvcc not found (required to build mamba-ssm from source). Use a CUDA toolkit image (e.g. CUDA 13.2 devel/PyTorch)." >&2
-  PREFLIGHT_FAIL=1
+# 0b. nvcc + gcc + g++ (mamba-ssm builds from source in uv sync --extra train; not needed in EVAL_ONLY_RESUME=1)
+if [[ "${EVAL_ONLY_RESUME}" == "1" ]]; then
+  echo "  nvcc/gcc: skipped (EVAL_ONLY_RESUME=1; no prime-rl / mamba-ssm source build)"
 else
-  NVCC_VER="$(nvcc --version | tail -n 1 || true)"
-  echo "  nvcc: $(command -v nvcc) (${NVCC_VER})"
-fi
+  if [[ -x "/usr/local/cuda/bin/nvcc" ]]; then
+    export CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
+  fi
+  if ! command -v nvcc >/dev/null 2>&1; then
+    echo "PREFLIGHT FAIL: nvcc not found (required to build mamba-ssm from source). Use a CUDA toolkit image (e.g. CUDA 13.2 devel/PyTorch)." >&2
+    PREFLIGHT_FAIL=1
+  else
+    NVCC_VER="$(nvcc --version | tail -n 1 || true)"
+    echo "  nvcc: $(command -v nvcc) (${NVCC_VER})"
+  fi
 
-if ! command -v gcc >/dev/null 2>&1 || ! command -v g++ >/dev/null 2>&1; then
-  echo "PREFLIGHT FAIL: gcc/g++ not found (required to build mamba-ssm from source)." >&2
-  PREFLIGHT_FAIL=1
-else
-  echo "  gcc:  $(gcc --version | head -n 1)"
+  if ! command -v gcc >/dev/null 2>&1 || ! command -v g++ >/dev/null 2>&1; then
+    echo "PREFLIGHT FAIL: gcc/g++ not found (required to build mamba-ssm from source)." >&2
+    PREFLIGHT_FAIL=1
+  else
+    echo "  gcc:  $(gcc --version | head -n 1)"
+  fi
 fi
 
 # 0c. Free disk space on /root and /workspace
@@ -463,8 +484,13 @@ if [[ "${DATASET_VERSION}" != "v1" ]]; then
       fi
     done
   else
-    echo "  ${DATASET_VERSION} resume mode active (RESUME_V2=${RESUME_V2}, RESUME_V3=${RESUME_V3}, RESUME_RUN_DIR='${RESUME_RUN_DIR:-}')."
-    if [[ -n "${RESUME_RUN_DIR:-}" && ! -d "${RUN_DIR}" ]]; then
+    echo "  ${DATASET_VERSION} resume mode active (RESUME_V2=${RESUME_V2}, RESUME_V3=${RESUME_V3}, EVAL_ONLY_RESUME=${EVAL_ONLY_RESUME}, RESUME_RUN_DIR='${RESUME_RUN_DIR:-}')."
+    if [[ "${EVAL_ONLY_RESUME}" == "1" ]]; then
+      if [[ ! -d "${RUN_DIR}" ]]; then
+        echo "PREFLIGHT FAIL: EVAL_ONLY_RESUME=1 requires existing RUN_DIR='${RUN_DIR}' (is your RunPod Network Volume / Object Store mounted at /workspace?)." >&2
+        PREFLIGHT_FAIL=1
+      fi
+    elif [[ -n "${RESUME_RUN_DIR:-}" && ! -d "${RUN_DIR}" ]]; then
       echo "PREFLIGHT FAIL: RESUME_RUN_DIR='${RUN_DIR}' does not exist!" >&2
       PREFLIGHT_FAIL=1
     elif [[ -z "${RESUME_RUN_DIR:-}" && -d "${RUN_DIR}" ]]; then
@@ -477,6 +503,32 @@ if [[ "${DATASET_VERSION}" != "v1" ]]; then
       fi
     fi
   fi
+fi
+
+# 0e. Eval-only resume preflight: assert pre-merged BF16 dirs + parity reports exist BEFORE any install!
+if [[ "${EVAL_ONLY_RESUME}" == "1" ]]; then
+  for _s in "${STEPS_TO_MERGE[@]}"; do
+    _md="$(merged_dir_for_step "${_s}")"
+    if [[ ! -f "${_md}/model.safetensors.index.json" || ! -f "${_md}/merge_parity_report.json" ]]; then
+      echo "PREFLIGHT FAIL: EVAL_ONLY_RESUME=1 requires pre-merged checkpoint + merge_parity_report.json at '${_md}'!" >&2
+      PREFLIGHT_FAIL=1
+    else
+      echo "  Found pre-merged checkpoint + parity report: ${_md}"
+    fi
+  done
+  for _s in "${STEPS_TO_EVAL[@]}"; do
+    _od="$(val_out_dir_for_step "${_s}")"
+    _ckpt_file="$(ls -1 "${_od}"/*.checkpoint.jsonl 2>/dev/null | head -n 1 || true)"
+    _ckpt_lines=0
+    if [[ -n "${_ckpt_file}" && -f "${_ckpt_file}" ]]; then
+      _ckpt_lines="$(wc -l < "${_ckpt_file}" | tr -dc '0-9')"
+    fi
+    echo "  Existing val checkpoint for step_${_s}: ${_ckpt_lines} lines (${_ckpt_file:-none yet})"
+    if [[ "${REQUIRE_RESUME_VAL_LINES}" -gt 0 && "${_ckpt_lines}" -lt "${REQUIRE_RESUME_VAL_LINES}" ]]; then
+      echo "PREFLIGHT FAIL: REQUIRE_RESUME_VAL_LINES=${REQUIRE_RESUME_VAL_LINES} set, but step_${_s} val checkpoint has only ${_ckpt_lines} lines in '${_od}'! Check that /workspace is mounted." >&2
+      PREFLIGHT_FAIL=1
+    fi
+  done
 fi
 
 if [[ "${PREFLIGHT_FAIL}" != "0" ]]; then
@@ -525,33 +577,37 @@ echo "[2/7] Exporting & SHA-256 verifying Qwen3.5 SFT dataset (${DATASET_VERSION
 # ---------------------------------------------------------------------------
 # [3/7] Install prime-rl pinned to exact commit ae84c92 in isolated venv
 # ---------------------------------------------------------------------------
-echo "[3/7] Setting up isolated prime-rl (${PRIME_RL_DIR} @ ${PRIME_RL_COMMIT})..."
-if [[ ! -d "${PRIME_RL_DIR}/.git" ]]; then
-  git clone "${PRIME_RL_REPO}" "${PRIME_RL_DIR}"
+if [[ "${EVAL_ONLY_RESUME}" == "1" ]]; then
+  echo "[3/7] EVAL_ONLY_RESUME=1: skipping prime-rl clone and mamba-ssm source build (merges already verified on /workspace)."
+else
+  echo "[3/7] Setting up isolated prime-rl (${PRIME_RL_DIR} @ ${PRIME_RL_COMMIT})..."
+  if [[ ! -d "${PRIME_RL_DIR}/.git" ]]; then
+    git clone "${PRIME_RL_REPO}" "${PRIME_RL_DIR}"
+  fi
+  git -C "${PRIME_RL_DIR}" fetch --all --tags
+  git -C "${PRIME_RL_DIR}" checkout "${PRIME_RL_COMMIT}"
+
+  ACTUAL_PRIME_HEAD="$(git -C "${PRIME_RL_DIR}" rev-parse HEAD)"
+  if [[ "${ACTUAL_PRIME_HEAD}" != "${PRIME_RL_COMMIT}"* ]]; then
+    echo "ERROR: prime-rl HEAD '${ACTUAL_PRIME_HEAD}' does not match pinned commit '${PRIME_RL_COMMIT}'!" >&2
+    exit 1
+  fi
+  echo "Verified prime-rl HEAD=${ACTUAL_PRIME_HEAD}"
+
+  # Rewrite SSH submodule URLs to HTTPS so fresh pods without GitHub SSH keys initialize cleanly
+  (
+    cd "${PRIME_RL_DIR}"
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf" \
+    GIT_CONFIG_VALUE_0="git@github.com:" \
+    git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config
+    uv sync --extra train --extra flash-attn-3 --extra flash-attn
+  )
+  safe_rm_rf "${UV_CACHE_DIR}"
+
+  # Sanity-verify isolated prime-rl venv imports (torch, transformers, safetensors, datasets, renderers)
+  "${PRIME_RL_DIR}/.venv/bin/python" -c "import torch, transformers, safetensors, datasets, renderers, prime_rl; print('prime-rl venv OK:', torch.__version__, transformers.__version__)"
 fi
-git -C "${PRIME_RL_DIR}" fetch --all --tags
-git -C "${PRIME_RL_DIR}" checkout "${PRIME_RL_COMMIT}"
-
-ACTUAL_PRIME_HEAD="$(git -C "${PRIME_RL_DIR}" rev-parse HEAD)"
-if [[ "${ACTUAL_PRIME_HEAD}" != "${PRIME_RL_COMMIT}"* ]]; then
-  echo "ERROR: prime-rl HEAD '${ACTUAL_PRIME_HEAD}' does not match pinned commit '${PRIME_RL_COMMIT}'!" >&2
-  exit 1
-fi
-echo "Verified prime-rl HEAD=${ACTUAL_PRIME_HEAD}"
-
-# Rewrite SSH submodule URLs to HTTPS so fresh pods without GitHub SSH keys initialize cleanly
-(
-  cd "${PRIME_RL_DIR}"
-  GIT_CONFIG_COUNT=1 \
-  GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf" \
-  GIT_CONFIG_VALUE_0="git@github.com:" \
-  git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config
-  uv sync --extra train --extra flash-attn-3 --extra flash-attn
-)
-safe_rm_rf "${UV_CACHE_DIR}"
-
-# Sanity-verify isolated prime-rl venv imports (torch, transformers, safetensors, datasets, renderers)
-"${PRIME_RL_DIR}/.venv/bin/python" -c "import torch, transformers, safetensors, datasets, renderers, prime_rl; print('prime-rl venv OK:', torch.__version__, transformers.__version__)"
 
 # ---------------------------------------------------------------------------
 # [4/7] Prepare isolated vLLM==0.35.0 venv (/root/vllm-env)
@@ -569,7 +625,7 @@ fi
 safe_rm_rf "${UV_CACHE_DIR}"
 
 # Legacy v1 full-run resume behavior (preserved untouched for DATASET_VERSION=v1)
-if [[ "${DATASET_VERSION}" == "v1" && "${MODE}" == "full" && -z "${RESUME_RUN_DIR:-}" ]]; then
+if [[ "${DATASET_VERSION}" == "v1" && "${MODE}" == "full" && "${EVAL_ONLY_RESUME}" != "1" && -z "${RESUME_RUN_DIR:-}" ]]; then
   if [[ -d "${RUN_ROOT}/${RUN_NAME}" ]]; then
     if compgen -G "${RUN_ROOT}/${RUN_NAME}/checkpoints/step_*" >/dev/null 2>&1; then
       echo "Existing full run with checkpoints found at ${RUN_ROOT}/${RUN_NAME}; resuming..."
@@ -608,8 +664,61 @@ for _s in "${STEPS_TO_EVAL[@]}"; do
   fi
 done
 
-echo "=== Pre-Training Resolved Config, Dataset SHA-256 & v1-Leakage Verification ==="
-"${PRIME_RL_DIR}/.venv/bin/python" -c "
+if [[ "${EVAL_ONLY_RESUME}" == "1" ]]; then
+  echo "=== Eval-Only Resume Verification (Dataset SHA-256, Zero Prior-Version Leakage & Pre-Merged Parity) ==="
+  "${REPO_DIR}/.venv/bin/python" -c "
+import hashlib, json, sys
+from pathlib import Path
+
+dataset_version = '${DATASET_VERSION}'
+run_name = '${RUN_NAME}'
+run_dir = '${RUN_DIR}'
+dataset_dir = Path('${DATASET_DIR}')
+val_jsonl = Path('${VAL_JSONL_PATH}')
+expected_train_sha = '${EXPECTED_TRAIN_SHA256}'
+expected_val_sha = '${EXPECTED_VAL_SHA256}'
+merged_dirs = [p for p in '${PLANNED_MERGE_CSV}'.split(',') if p]
+result_dirs = [p for p in '${PLANNED_EVAL_CSV}'.split(',') if p]
+
+def sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open('rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+actual_train_sha = sha256_file(dataset_dir / 'train.jsonl')
+actual_val_sha = sha256_file(val_jsonl)
+errors = []
+if actual_train_sha != expected_train_sha:
+    errors.append(f'train.jsonl sha256={actual_train_sha} != expected={expected_train_sha}')
+if actual_val_sha != expected_val_sha:
+    errors.append(f'validation.jsonl sha256={actual_val_sha} != expected={expected_val_sha}')
+if dataset_version != 'v1':
+    for label, path_str in [
+        ('run_name', run_name),
+        ('run_dir', run_dir),
+        ('dataset_dir', str(dataset_dir)),
+    ] + [(f'merged_dir[{i}]', p) for i, p in enumerate(merged_dirs)] + [(f'result_dir[{i}]', p) for i, p in enumerate(result_dirs)]:
+        if dataset_version not in path_str:
+            errors.append(f'{label}={path_str!r} does not contain {dataset_version!r}')
+for md in merged_dirs:
+    rpt_path = Path(md) / 'merge_parity_report.json'
+    if not rpt_path.is_file():
+        errors.append(f'Missing merge_parity_report.json at {rpt_path}')
+        continue
+    rpt = json.loads(rpt_path.read_text(encoding='utf-8'))
+    if (rpt.get('parity_gate') or {}).get('passed') is not True:
+        errors.append(f'merge_parity_report.json parity_gate.passed is not True at {rpt_path}')
+if errors:
+    for err in errors:
+        print(f'ERROR: Eval-only resume gate failed: {err}', file=sys.stderr)
+    raise SystemExit(1)
+print(f'OK: Eval-only resume dataset SHA-256, path isolation, and pre-merged parity gate PASSED ({dataset_version}).')
+"
+else
+  echo "=== Pre-Training Resolved Config, Dataset SHA-256 & v1-Leakage Verification ==="
+  "${PRIME_RL_DIR}/.venv/bin/python" -c "
 import hashlib, json, sys
 from pathlib import Path
 from pydantic_config import cli
@@ -738,6 +847,7 @@ if errors:
     raise SystemExit(1)
 print(f'OK: Pre-training SFTConfig schema, dataset SHA-256, and zero-prior-version-leakage gate PASSED ({dataset_version}).')
 "
+fi
 
 # ---------------------------------------------------------------------------
 # [5/7] Run LoRA SFT (smoke=2 steps | full=160 steps) + monitor peak VRAM
@@ -765,10 +875,10 @@ print(cands[-1][2])
 "
 }
 
-if [[ -n "${RESUME_RUN_DIR:-}" ]]; then
-  echo "[5/7] RESUME_RUN_DIR set (${RUN_DIR}); skipping SFT training and resuming at merge parity + vLLM eval..."
+if [[ -n "${RESUME_RUN_DIR:-}" || "${EVAL_ONLY_RESUME}" == "1" ]]; then
+  echo "[5/7] Resume mode set (${RUN_DIR}, EVAL_ONLY_RESUME=${EVAL_ONLY_RESUME}); skipping SFT training..."
   if [[ ! -d "${RUN_DIR}" ]]; then
-    echo "ERROR: RESUME_RUN_DIR='${RUN_DIR}' does not exist!" >&2
+    echo "ERROR: RUN_DIR='${RUN_DIR}' does not exist!" >&2
     exit 1
   fi
   TRAINER_LOG_FILE="$(latest_trainer_log 0 2>/dev/null || true)"
@@ -862,11 +972,16 @@ sys.exit(1)
 "
 }
 
-VAL_LOSS_BASE="$(extract_trainer_val_loss 1)" || {
-  echo "ERROR: Could not parse untrained base loss 'Validation | Step 1 | Loss <X>' from ${TRAINER_LOG_FILE:-$SFT_LOG}!" >&2
-  exit 1
-}
-echo "Parsed trainer Step 1 (untrained base) validation loss: ${VAL_LOSS_BASE}"
+if [[ "${EVAL_ONLY_RESUME}" == "1" ]]; then
+  VAL_LOSS_BASE="$(extract_trainer_val_loss 1 || true)"
+  echo "EVAL_ONLY_RESUME=1: skipping mandatory Step 1 trainer-loss gate (parsed=${VAL_LOSS_BASE:-n/a}; using verified merge_parity_report.json)."
+else
+  VAL_LOSS_BASE="$(extract_trainer_val_loss 1)" || {
+    echo "ERROR: Could not parse untrained base loss 'Validation | Step 1 | Loss <X>' from ${TRAINER_LOG_FILE:-$SFT_LOG}!" >&2
+    exit 1
+  }
+  echo "Parsed trainer Step 1 (untrained base) validation loss: ${VAL_LOSS_BASE}"
+fi
 
 # Helper to verify serving assets (chat_template SHA-256 & generation_config.json == base)
 verify_merged_serving_assets() {
@@ -955,9 +1070,9 @@ for STEP in "${STEPS_TO_MERGE[@]}"; do
 
   MERGED_DIR="$(merged_dir_for_step "${STEP}")"
 
-  # On resume (e.g., fallback EVAL_STEPS=80), reuse already-verified merged dir if parity passed
+  # On resume (e.g., fallback EVAL_STEPS=80 or EVAL_ONLY_RESUME=1), reuse already-verified merged dir if parity passed
   REUSE_EXISTING_MERGE=0
-  if [[ "${IS_RESUMING_VERSIONED}" == "1" && "${FORCE_REMERGE}" != "1" && -f "${MERGED_DIR}/model.safetensors.index.json" && -f "${MERGED_DIR}/merge_parity_report.json" ]]; then
+  if [[ ( "${IS_RESUMING_VERSIONED}" == "1" || "${EVAL_ONLY_RESUME}" == "1" ) && "${FORCE_REMERGE}" != "1" && -f "${MERGED_DIR}/model.safetensors.index.json" && -f "${MERGED_DIR}/merge_parity_report.json" ]]; then
     if "${REPO_DIR}/.venv/bin/python" -c "
 import json, sys
 r = json.loads(open('${MERGED_DIR}/merge_parity_report.json').read())
@@ -969,6 +1084,10 @@ sys.exit(0 if (r.get('parity_gate') or {}).get('passed') is True else 1)
   fi
 
   if [[ "${REUSE_EXISTING_MERGE}" == "0" ]]; then
+    if [[ "${EVAL_ONLY_RESUME}" == "1" ]]; then
+      echo "ERROR: EVAL_ONLY_RESUME=1 requires already-verified merge_parity_report.json (passed=true) at ${MERGED_DIR}; refusing to re-merge without prime-rl!" >&2
+      exit 1
+    fi
     TRAINER_LOSS_ARGS=()
     if [[ "${MODE}" == "smoke" ]]; then
       VAL_STEP_FOR_CKPT=$((STEP + 1))

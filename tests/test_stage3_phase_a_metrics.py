@@ -2064,6 +2064,21 @@ def test_sft_v3_transition_dates_allergens_and_vendor_lot_audit(tmp_path: Path) 
     assert allowed_v3.returncode == 0
     assert not v3_dir.exists()
 
+    # Verify EVAL_ONLY_RESUME=1 fast-path guards (skips prime-rl, defaults to 3600s watchdog, rejects FORCE_REMERGE=1)
+    assert 'EVAL_ONLY_RESUME="${EVAL_ONLY_RESUME:-0}"' in runner_text
+    assert 'MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-3600}"' in runner_text
+    assert "skipping prime-rl clone and mamba-ssm source build" in runner_text
+    assert "REQUIRE_RESUME_VAL_LINES" in runner_text
+    bad_combo = subprocess.run(
+        ["bash", str(repo_root / "scripts" / "runpod_phase_c_sft.sh"), "--mode", "full", "--dataset-version", "v3", "--eval-only-resume"],
+        env={**dict(__import__("os").environ), "FORCE_REMERGE": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_combo.returncode == 2
+    assert "cannot be combined with FORCE_REMERGE=1" in bad_combo.stderr
+
 
 def test_phase_d_dryrun5_gate_verifier() -> None:
     """Verify all 5 Part C dry-run gates in scripts/verify_phase_d_dryrun5.py including 20-rollout verifier replay."""
