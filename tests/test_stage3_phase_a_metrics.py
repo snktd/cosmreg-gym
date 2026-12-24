@@ -2149,6 +2149,165 @@ def test_phase_d_dryrun5_gate_verifier() -> None:
     assert len(replay_bad["mismatches"]) == 1
 
 
+def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> None:
+    """Verify real prime-rl@ae84c92 trainer.log + FileMonitor metrics/Episode traces, tokens/s, and dryrun5 launcher."""
+    import subprocess
+
+    import verify_phase_d_dryrun5 as dr5
+
+    from cosmreg.harness import _build_oracle_audit
+
+    # 1. Exact prime-rl@ae84c92 trainer/rl/train.py log format (`Peak Mem. X GiB (allocated Y)` + `Throughput N tokens/s`)
+    #    paired with separate FileMonitor metrics.jsonl rows (`producer="trainer"`, `is_masked/mean`, `perf/throughput`).
+    rl_log = (
+        "09:10:01 SUCCESS Step 1 | 3m 45.2s | Loss 0.0812 | Entropy 0.2104 | Mismatch KL 0.0003 "
+        "| Grad. Norm 0.4210 | LR 2.00e-05 | Throughput 4120 tokens/s | MFU 16.5% | MFU 6DN 20.1% "
+        "| Peak Mem. 56.6 GiB (allocated 51.3)\n"
+        "09:13:50 SUCCESS Step 2 | 3m 49.0s | Loss 0.0741 | Entropy 0.2088 | Mismatch KL 0.0005 "
+        "| Grad. Norm 0.3890 | LR 2.00e-05 | Throughput 4280 tokens/s | MFU 17.1% | MFU 6DN 20.8% "
+        "| Peak Mem. 56.8 GiB (allocated 51.5)\n"
+    )
+    metrics_rows = [
+        {"step": 1, "producer": "trainer", "perf/throughput": 4125.5, "perf/peak_memory": 56.6},
+        {"step": 1, "producer": "trainer", "mismatch_kl/all/mean": 0.00031, "is_masked/mean": 0.0012},
+        {"step": 1, "producer": "trainer", "time/step": 225.2, "payload/dropped_micro_batches": 0},
+        {"step": 1, "producer": "orchestrator", "time/step": 999.0},  # must be ignored by trainer parser
+        {"step": 2, "producer": "trainer", "perf/throughput": 4285.5, "perf/peak_memory": 56.8},
+        {"step": 2, "producer": "trainer", "mismatch_kl/all/mean": 0.00049, "is_masked/mean": 0.0018},
+        {"step": 2, "producer": "trainer", "time/step": 229.0, "payload/dropped_micro_batches": 0},
+    ]
+    steps = dr5.parse_trainer_step_metrics(rl_log, metrics_jsonl_rows=metrics_rows)
+    assert steps[1]["seconds"] == pytest.approx(225.2)
+    assert steps[1]["tokens_per_sec"] == pytest.approx(4125.5)
+    assert steps[1]["mismatch_kl"] == pytest.approx(0.00031)
+    assert steps[1]["masked_token_fraction"] == pytest.approx(0.0012)
+    assert steps[2]["trainer_peak_gib"] == pytest.approx(56.8)
+    assert steps[2]["tokens_per_sec"] == pytest.approx(4285.5)
+
+    # 2. Parse GPU VRAM monitor log (GPU 0 = infer, GPU 1 = trainer)
+    vram_log = tmp_path / "vram.log"
+    vram_log.write_text("0, 41984, 81559\n1, 57958, 81559\n0, 45056, 81559\n1, 58163, 81559\n", encoding="utf-8")
+    peaks = dr5.parse_gpu_vram_log(vram_log)
+    assert peaks["0"] == pytest.approx(44.0, abs=0.05)
+    assert peaks["1"] == pytest.approx(56.8, abs=0.05)
+
+    # 3. Parse nested prime-rl@ae84c92 FileMonitor vf.Episode JSONL chunks
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine, default_difficulty="messy_compound", default_split="train")
+    stream_dir = tmp_path / "stream"
+    stream_dir.mkdir()
+    ep_lines: list[str] = []
+    for seed in range(4000, 4020):
+        sc = gen.generate(seed=seed, difficulty="messy_compound", split="train")
+        audit = _build_oracle_audit(sc, engine)
+        ep = {
+            "id": f"ep_{seed}",
+            "num_input_tokens": 12000,
+            "num_output_tokens": 4500,
+            "num_turns": 7,
+            "is_timeout": False,
+            "task": {
+                "type": "CosmRegTask",
+                "data": {
+                    "seed": seed,
+                    "split": "train",
+                    "difficulty": "messy_compound",
+                    "scenario_id": sc.scenario_id,
+                    "optimal_turns": sc.optimal_turns,
+                },
+            },
+            "traces": [
+                {
+                    "id": f"tr_{seed}",
+                    "reward": 1.0,
+                    "is_truncated": False,
+                    "stop_condition": "episode_terminated",
+                    "num_turns": 7,
+                    "info": {
+                        "dispatch": {"step": 1},
+                        "cosmreg_trajectory_penalty": 0.0,
+                    },
+                    "nodes": [
+                        {
+                            "parent": None,
+                            "sampled": False,
+                            "token_ids": [1, 2, 3],
+                            "message": {"role": "user", "content": "audit"},
+                        },
+                        {
+                            "parent": 0,
+                            "sampled": True,
+                            "token_ids": [4, 5, 6],
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "call_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "submit_audit",
+                                            "arguments": json.dumps(
+                                                audit.model_dump(mode="json", exclude={"scenario_id"})
+                                            ),
+                                        },
+                                    }
+                                ],
+                            },
+                        },
+                    ],
+                }
+            ],
+        }
+        ep_lines.append(json.dumps(ep))
+    (stream_dir / "00000.jsonl").write_text("\n".join(ep_lines) + "\n", encoding="utf-8")
+
+    loaded = dr5.load_trace_records(stream_dir)
+    assert len(loaded) == 20
+    trunc = dr5.summarize_rollout_lengths_and_truncations(loaded, seq_len=32768)
+    assert trunc["passed"] is True
+    assert trunc["token_length_max"] == 6
+    replay = dr5.replay_verify_rollout_rewards(loaded, num_rollouts=20, rule_engine=engine)
+    assert replay["passed"] is True
+    assert replay["seeds_replayed_min"] == 4000
+    assert replay["seeds_replayed_max"] == 4019
+
+    report = dr5.evaluate_dryrun5_gates(
+        trainer_steps=steps,
+        truncation_summary=trunc,
+        replay_summary=replay,
+        step1_adapter_nonzero_delta=True,
+        vllm_post_update_logprob_shift={"vllm_shift_vs_base_max_abs": 0.04},
+        gpu_hourly_rate_usd=6.00,
+        infer_peak_gib=peaks["0"],
+        gpu_peaks_gib=peaks,
+    )
+    assert report["all_gates_passed"] is True
+    g5 = report["gates"]["gate5_telemetry_and_cost"]
+    assert g5["mean_trainer_tokens_per_sec"] == pytest.approx(4205.5)
+    assert g5["infer_peak_gib"] == pytest.approx(44.0, abs=0.05)
+
+    # 4. Verify scripts/runpod_phase_d_grpo_dryrun5.sh syntax & mandatory launcher guarantees
+    repo_root = Path(__file__).resolve().parents[1]
+    launcher = repo_root / "scripts" / "runpod_phase_d_grpo_dryrun5.sh"
+    launcher_text = launcher.read_text(encoding="utf-8")
+    syntax = subprocess.run(["bash", "-n", str(launcher)], capture_output=True, text=True, check=False)
+    assert syntax.returncode == 0, f"bash -n failed: {syntax.stderr}"
+    assert 'MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-3600}"' in launcher_text
+    assert 'AUTO_STOP_POD="${AUTO_STOP_POD:-1}"' in launcher_text
+    assert 'MIN_GPUS="${MIN_GPUS:-2}"' in launcher_text
+    assert 'MODEL_DIR="${MODEL_DIR:-/workspace/merged/sft_v3_step160_bf16}"' in launcher_text
+    assert "merge_parity_report.json" in launcher_text
+    assert "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715" in launcher_text
+    assert 'PRIME_RL_COMMIT="${PRIME_RL_COMMIT:-ae84c92}"' in launcher_text
+    assert 'VLLM_VERSION="${VLLM_VERSION:-0.35.0}"' in launcher_text
+    assert 'runpodctl stop pod "${RUNPOD_POD_ID}"' in launcher_text
+    assert 'kill -TERM -"${MAIN_PGID}"' in launcher_text
+    assert "vllm-shift-check" in launcher_text
+    assert "verify_phase_d_dryrun5.py" in launcher_text
+
+
+
 
 
 

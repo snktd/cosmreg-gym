@@ -46,27 +46,42 @@ def test_stage3_prime_toml_configs_and_runbook_validity() -> None:
     assert sft_cfg["data"]["name"].startswith("datasets/")
     assert sft_cfg["data"]["seq_len"] >= 32768
 
-    # 2. RL GRPO configs: strictly train split, raw_statute, max_schema_retries=1, 48k seq_len, 8k max_tokens
-    for rl_file, expected_model, min_steps, max_steps in (
-        ("rl_grpo_qwen3_5_9b.toml", "Qwen/Qwen3.5-9B", 80, 120),
-        ("rl_grpo_qwen3_5_9b_dryrun5.toml", "Qwen/Qwen3.5-9B", 5, 5),
-        ("rl_grpo_qwen3_6_35b_a3b.toml", "Qwen/Qwen3.6-35B-A3B", 80, 120),
+    # 2a. Self-hosted native prime-rl@ae84c92 RL GRPO configs (Qwen3.5-9B): train split only, seeds 4000+, raw_statute
+    for rl_file, expected_steps in (
+        ("rl_grpo_qwen3_5_9b.toml", 30),
+        ("rl_grpo_qwen3_5_9b_dryrun5.toml", 5),
     ):
         rl_cfg = tomllib.loads((cfg_dir / rl_file).read_text(encoding="utf-8"))
         assert rl_cfg["mode"] == "rl"
-        assert rl_cfg["volume"] == "cosmreg-stage3"
-        assert rl_cfg["model"]["name"] == expected_model
-        assert min_steps <= rl_cfg["max_steps"] <= max_steps
-        assert rl_cfg["seq_len"] == 49152
-        assert rl_cfg["orchestrator"]["rollouts_per_example"] == 8
-        assert rl_cfg["orchestrator"]["sampling"]["max_tokens"] == 8192
-        envs = rl_cfg["orchestrator"]["env"]
-        assert len(envs) >= 1
-        for env_entry in envs:
-            args = env_entry["args"]
-            assert args["split"] == "train", f"{rl_file}: RL training MUST use split='train' only!"
-            assert args["regulation_mode"] == "raw_statute"
-            assert args["max_schema_retries"] == 1
+        assert rl_cfg["max_steps"] == expected_steps
+        assert rl_cfg["seq_len"] == 32768
+        assert rl_cfg["orchestrator"]["train"]["group_size"] == 8
+        assert rl_cfg["orchestrator"]["train"]["sampling"]["max_completion_tokens"] == 8192
+        sources = rl_cfg["orchestrator"]["train"]["source"]
+        assert len(sources) >= 1
+        for src in sources:
+            ts = src["env"]["taskset"]
+            assert ts["split"] == "train", f"{rl_file}: RL training MUST use split='train' only!"
+            assert ts["start_index"] >= 4000
+            assert ts["regulation_mode"] == "raw_statute"
+            assert ts["max_schema_retries"] == 1
+
+    # 2b. Hosted Prime RL template (Qwen3.6-35B-A3B): strictly train split, raw_statute, max_schema_retries=1
+    rl_cfg = tomllib.loads((cfg_dir / "rl_grpo_qwen3_6_35b_a3b.toml").read_text(encoding="utf-8"))
+    assert rl_cfg["mode"] == "rl"
+    assert rl_cfg["volume"] == "cosmreg-stage3"
+    assert rl_cfg["model"]["name"] == "Qwen/Qwen3.6-35B-A3B"
+    assert 80 <= rl_cfg["max_steps"] <= 120
+    assert rl_cfg["seq_len"] == 49152
+    assert rl_cfg["orchestrator"]["rollouts_per_example"] == 8
+    assert rl_cfg["orchestrator"]["sampling"]["max_tokens"] == 8192
+    envs = rl_cfg["orchestrator"]["env"]
+    assert len(envs) >= 1
+    for env_entry in envs:
+        args = env_entry["args"]
+        assert args["split"] == "train", "rl_grpo_qwen3_6_35b_a3b.toml: RL training MUST use split='train' only!"
+        assert args["regulation_mode"] == "raw_statute"
+        assert args["max_schema_retries"] == 1
 
     # 3. Hosted eval TOML matches prime_cli/utils/eval_config.py TOML_VALID_FIELDS + 8k max_tokens
     valid_eval_fields = {

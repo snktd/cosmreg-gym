@@ -136,24 +136,46 @@ class CosmRegToolset(vf.Toolset[vf.ToolsetConfig, CosmRegState]):
         super().__init__(config)
         self._env: CosmRegEnv | None = None
         self._call_counter: int = 0
+        self._truncated: bool = False
+        self._submitted_via_tool: bool = False
+        self._verification_summary: dict[str, Any] | None = None
 
     async def setup_task(self, task: CosmRegTaskData) -> None:
         self._env, _, _, _ = build_episode_env(task)
+        # MCP invokes one tool call per request (parallel tool calls in a single assistant
+        # turn arrive as separate _dispatch calls). Enforce max_tool_calls here, while real
+        # assistant turn limits and excess_turn_penalty are enforced in CosmRegTask using
+        # trace.num_turns for exact parity with MultiTurnHarness / CosmRegEnv.
+        self._env.max_turns = max(int(task.max_turns), int(task.max_tool_calls) + 5)
+        self._env.excess_turn_penalty = 0.0
         self._call_counter = 0
+        self._truncated = False
+        self._submitted_via_tool = False
+        self._verification_summary = None
 
     def _ensure_env(self) -> CosmRegEnv:
         if self._env is None:
             raise RuntimeError("CosmRegToolset has not been initialized via setup_task().")
         return self._env
 
+    def _sync_state(self) -> None:
+        env = self._ensure_env()
+        self.state.tool_calls_used = self._call_counter
+        self.state.terminated = bool(env._done)
+        self.state.truncated = bool(self._truncated)
+        self.state.submitted_via_tool = bool(self._submitted_via_tool)
+        if self._verification_summary is not None:
+            self.state.verification_summary = dict(self._verification_summary)
+
     def _dispatch(self, tool_name: str, arguments: dict[str, Any]) -> str:
-        if self.state.terminated:
+        env = self._ensure_env()
+        if env._done or self.state.terminated:
+            self._sync_state()
             return json.dumps(
                 {"error": "Episode already terminated; no further tool calls accepted."}
             )
-        env = self._ensure_env()
         self._call_counter += 1
-        _, _, done, trunc, info = env.step_tool_calls(
+        _, _, _done, trunc, info = env.step_tool_calls(
             [
                 {
                     "id": f"vf_{self._call_counter}",
@@ -162,15 +184,20 @@ class CosmRegToolset(vf.Toolset[vf.ToolsetConfig, CosmRegState]):
                 }
             ]
         )
-        self.state.tool_calls_used += 1
-        self.state.terminated = bool(done)
-        self.state.truncated = bool(trunc)
+        self._truncated = bool(trunc)
         if "verification" in info:
-            self.state.verification_summary = CosmRegVerifiersRubric.score_verification(
-                info["verification"]
-            )
+            ver = info["verification"]
+            summary = CosmRegVerifiersRubric.score_verification(ver)
+            tm = getattr(ver, "trajectory_metrics", None)
+            if tm is not None:
+                summary["outcome_reward"] = float(tm.outcome_reward)
+                summary["base_trajectory_penalty"] = float(tm.trajectory_penalty)
+                summary["invalid_tool_calls"] = int(tm.invalid_tool_calls)
+            summary["turn_penalty_applied"] = False
+            self._verification_summary = summary
             if tool_name == "submit_audit":
-                self.state.submitted_via_tool = True
+                self._submitted_via_tool = True
+        self._sync_state()
         results = info.get("tool_results") or []
         if results:
             return json.dumps(results[0]["result"])

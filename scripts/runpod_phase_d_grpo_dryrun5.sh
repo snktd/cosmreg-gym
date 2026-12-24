@@ -1,0 +1,530 @@
+#!/usr/bin/env bash
+# CosmReg-Gym Stage 3 (Phase D) — 5-Step GRPO Dry-Run Launcher (`prime-rl@ae84c92`, 2x H100 80GB)
+#
+# Budget / Safety Guarantees:
+# - Designed for 2x H100 80GB (`num_infer_gpus=1`, `num_train_gpus=1`), cap $6 / 60 min:
+#   `MAX_RUNTIME_SECONDS=3600`, `AUTO_STOP_POD=1`.
+# - Watchdog kills all descendant processes + the process group and calls `runpodctl stop pod`
+#   directly (since bash defers TERM traps until foreground commands return).
+# - Preflight BEFORE any install:
+#     1. Confirms >= 2 GPUs visible via nvidia-smi, driver >= 580, CUDA >= 13.0.
+#     2. Confirms nvcc + gcc + g++ present (mamba-ssm builds from source).
+#     3. Confirms free disk on /root (>= 50 GiB) and /workspace (>= 20 GiB).
+#     4. Confirms /workspace/merged/sft_v3_step160_bf16 exists AND its merge_parity_report.json
+#        has `parity_gate.passed == true`.
+# - Pinned stack verified BEFORE launching RL:
+#     * `prime-rl@ae84c92` (`uv sync --extra gpu --extra flash-attn-3 --extra flash-attn`)
+#     * `vllm==0.35.0` and `transformers==5.22.2`
+#     * Phase B chat_template SHA-256 (`a4aee8af...f715`) & generation_config parity
+#     * `cosmreg-gym` native verifiers.v1 taskset installed editable (`--no-deps`)
+#     * RLConfig schema validated: seeds 4000+ (`split="train"`), ZERO `ood_test`
+# - Post-run:
+#     * Runs Gate 2 live vLLM==0.35.0 logprob shift check on real step-1 rollouts (`step_0` vs `broadcasts/step_1`)
+#     * Reports ALL 5 Part C gates + trainer tokens/s (`phase_d_dryrun5_gate_report.json`)
+#     * Copies compact (<10 MB each) verification bundle to `/workspace/phase_d_dryrun5_upload/`
+#     * Auto-stops pod (`STOPPED`, NOT terminated — click TERMINATE after downloading artifacts).
+#
+# Usage (2x H100 80GB pod, CUDA 13.2 PyTorch template, Container Disk >= 80 GB, /workspace mounted):
+#   nohup bash -c 'curl -sSL https://raw.githubusercontent.com/snktd/cosmreg-gym/<COMMIT_SHA>/scripts/runpod_phase_d_grpo_dryrun5.sh | bash' > /workspace/phase_d_dryrun5.log 2>&1 &
+#   tail -f /workspace/phase_d_dryrun5.log
+
+set -euo pipefail
+
+# Pinned revisions & invariants
+PRIME_RL_REPO="${PRIME_RL_REPO:-https://github.com/PrimeIntellect-ai/prime-rl.git}"
+PRIME_RL_COMMIT="${PRIME_RL_COMMIT:-ae84c92}"
+COSMREG_REPO="${COSMREG_REPO:-https://github.com/snktd/cosmreg-gym.git}"
+REPO_BRANCH="${REPO_BRANCH:-stage3-phase34}"
+VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
+TRANSFORMERS_VERSION="${TRANSFORMERS_VERSION:-5.22.2}"
+EXPECTED_CHAT_TEMPLATE_SHA256="${EXPECTED_CHAT_TEMPLATE_SHA256:-a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}"
+
+# Paths
+REPO_DIR="${REPO_DIR:-/root/cosmreg-gym}"
+PRIME_RL_DIR="${PRIME_RL_DIR:-/root/prime-rl}"
+HF_HOME="${HF_HOME_OVERRIDE:-/root/hf_cache}"
+UV_CACHE_DIR="${UV_CACHE_DIR:-/root/.cache/uv_phase_d}"
+MODEL_DIR="${MODEL_DIR:-/workspace/merged/sft_v3_step160_bf16}"
+RUN_ROOT="${RUN_ROOT:-/workspace/runs/stage3}"
+RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-grpo-qwen35-9b-lora-dryrun5}"
+RUN_DIR="${RUN_ROOT}/${RUN_NAME}"
+RL_TOML_REL="configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml"
+RL_LOG="${RUN_ROOT}/${RUN_NAME}_rl.log"
+REPORT_JSON="${RUN_ROOT}/phase_d_dryrun5_gate_report.json"
+SHIFT_JSON="${RUN_DIR}/step1_vllm_shift.json"
+UPLOAD_DIR="${UPLOAD_DIR:-/workspace/phase_d_dryrun5_upload}"
+VRAM_LOG="/tmp/phase_d_dryrun5_vram.log"
+
+# Cap & preflight thresholds ($6 / 60 min on 2x H100)
+MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-3600}"
+AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
+GPU_HOURLY_RATE_USD="${GPU_HOURLY_RATE_USD:-6.00}"
+MIN_GPUS="${MIN_GPUS:-2}"
+MIN_DRIVER_MAJOR="${MIN_DRIVER_MAJOR:-580}"
+MIN_CUDA_MAJOR="${MIN_CUDA_MAJOR:-13}"
+MIN_ROOT_FREE_GB="${MIN_ROOT_FREE_GB:-50}"
+MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-20}"
+ALLOW_EXISTING_RUN_DIR="${ALLOW_EXISTING_RUN_DIR:-0}"
+
+export PATH="$HOME/.local/bin:/usr/local/cuda/bin:$PATH"
+export UV_CACHE_DIR
+export UV_LINK_MODE="copy"
+export HF_HOME
+export WANDB_MODE="disabled"
+
+WATCHDOG_PID=""
+VRAM_MON_PID=""
+CLEANUP_RAN=0
+
+cleanup() {
+  local exit_code=$?
+  if [[ "${CLEANUP_RAN}" == "1" ]]; then
+    return
+  fi
+  CLEANUP_RAN=1
+
+  if [[ -n "${WATCHDOG_PID}" ]] && kill -0 "${WATCHDOG_PID}" 2>/dev/null; then
+    kill -TERM "${WATCHDOG_PID}" 2>/dev/null || true
+    wait "${WATCHDOG_PID}" 2>/dev/null || true
+  fi
+  if [[ -n "${VRAM_MON_PID}" ]] && kill -0 "${VRAM_MON_PID}" 2>/dev/null; then
+    kill "${VRAM_MON_PID}" 2>/dev/null || true
+    wait "${VRAM_MON_PID}" 2>/dev/null || true
+  fi
+  echo "=== Final /workspace disk usage ==="
+  df -h /workspace || true
+  if [[ "${AUTO_STOP_POD}" == "1" && -n "${RUNPOD_POD_ID:-}" ]]; then
+    echo "AUTO_STOP_POD=1 (exit=${exit_code}): stopping RunPod pod ${RUNPOD_POD_ID}..."
+    if command -v runpodctl >/dev/null 2>&1; then
+      runpodctl stop pod "${RUNPOD_POD_ID}" || true
+      echo "IMPORTANT: Pod ${RUNPOD_POD_ID} has been STOPPED (GPU compute billing paused), NOT terminated."
+      echo "           After retrieving ${UPLOAD_DIR}, click TERMINATE in the RunPod console to release storage."
+    else
+      echo "WARNING: runpodctl not found; please STOP/TERMINATE pod ${RUNPOD_POD_ID} manually!" >&2
+    fi
+  else
+    echo "NOTE: AUTO_STOP_POD=${AUTO_STOP_POD} (RUNPOD_POD_ID='${RUNPOD_POD_ID:-unset}'). Remember to stop/terminate the pod manually."
+  fi
+  exit "${exit_code}"
+}
+trap 'echo "Received termination signal; triggering cleanup..." >&2; exit 124' TERM INT
+trap cleanup EXIT
+
+# Launch max-runtime watchdog immediately so even a hung foreground trainer/engine cannot burn idle GPU hours.
+# Bash defers TERM traps until foreground commands exit, so the watchdog directly kills descendants +
+# the process group and calls runpodctl stop pod itself.
+if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
+  MAIN_PID="$$"
+  MAIN_PGID="$(ps -o pgid= -p "${MAIN_PID}" 2>/dev/null | tr -d ' ' || true)"
+  (
+    sleep "${MAX_RUNTIME_SECONDS}" &
+    SLEEP_PID=$!
+    trap 'kill -TERM "${SLEEP_PID}" 2>/dev/null || true; exit 0' TERM INT
+    wait "${SLEEP_PID}" || exit 0
+
+    trap '' TERM INT HUP
+    WD_PID="${BASHPID}"
+    echo "ERROR: Max-runtime watchdog (${MAX_RUNTIME_SECONDS}s) exceeded! Killing process group and stopping pod..." >&2
+
+    _kill_descendants() {
+      local sig="$1"
+      local parent="$2"
+      local child
+      for child in $(ps -o pid= --ppid "${parent}" 2>/dev/null || true); do
+        [[ "${child}" == "${WD_PID}" ]] && continue
+        _kill_descendants "${sig}" "${child}"
+        kill "-${sig}" "${child}" 2>/dev/null || true
+      done
+    }
+
+    _kill_descendants TERM "${MAIN_PID}"
+    if [[ -n "${MAIN_PGID}" && "${MAIN_PGID}" =~ ^[0-9]+$ && "${MAIN_PGID}" -gt 1 ]]; then
+      kill -TERM -"${MAIN_PGID}" 2>/dev/null || true
+    fi
+    kill -TERM "${MAIN_PID}" 2>/dev/null || true
+    sleep 5
+    _kill_descendants KILL "${MAIN_PID}"
+
+    if [[ "${AUTO_STOP_POD}" == "1" && -n "${RUNPOD_POD_ID:-}" ]] && command -v runpodctl >/dev/null 2>&1; then
+      echo "WATCHDOG: Calling runpodctl stop pod ${RUNPOD_POD_ID} directly..." >&2
+      runpodctl stop pod "${RUNPOD_POD_ID}" || true
+      echo "IMPORTANT: Pod ${RUNPOD_POD_ID} has been STOPPED (GPU compute billing paused), NOT terminated." >&2
+    fi
+
+    kill -KILL "${MAIN_PID}" 2>/dev/null || true
+    if [[ -n "${MAIN_PGID}" && "${MAIN_PGID}" =~ ^[0-9]+$ && "${MAIN_PGID}" -gt 1 ]]; then
+      kill -KILL -"${MAIN_PGID}" 2>/dev/null || true
+    fi
+  ) &
+  WATCHDOG_PID=$!
+fi
+
+echo "=== CosmReg-Gym Stage 3 Phase D — 5-Step GRPO Dry-Run Launcher ==="
+echo "cosmreg-gym branch=${REPO_BRANCH} | prime-rl commit=${PRIME_RL_COMMIT} | vLLM==${VLLM_VERSION}"
+echo "MODEL_DIR=${MODEL_DIR} | RUN_DIR=${RUN_DIR} | MAX_RUNTIME_SECONDS=${MAX_RUNTIME_SECONDS}s | AUTO_STOP_POD=${AUTO_STOP_POD}"
+
+# ---------------------------------------------------------------------------
+# [0/5] Preflight checks BEFORE any install, clone, or model download
+# ---------------------------------------------------------------------------
+echo "[0/5] Running preflight checks (2 GPUs, driver/CUDA 13.0, nvcc/gcc, disk, sft_v3_step160_bf16 parity)..."
+PREFLIGHT_FAIL=0
+
+# 0a. Confirm >= 2 GPUs visible + driver/CUDA compatibility
+if ! command -v nvidia-smi >/dev/null 2>&1; then
+  echo "PREFLIGHT FAIL: nvidia-smi not found on PATH." >&2
+  PREFLIGHT_FAIL=1
+else
+  GPU_LINES="$(nvidia-smi --query-gpu=index,name,driver_version,memory.total --format=csv,noheader || true)"
+  GPU_COUNT="$(printf '%s\n' "${GPU_LINES}" | grep -c '[^[:space:]]' || true)"
+  echo "  Detected GPUs (${GPU_COUNT}, min ${MIN_GPUS}):"
+  printf '%s\n' "${GPU_LINES}" | sed 's/^/    /'
+  if [[ -z "${GPU_COUNT}" || "${GPU_COUNT}" -lt "${MIN_GPUS}" ]]; then
+    echo "PREFLIGHT FAIL: Expected >= ${MIN_GPUS} visible GPUs for 2x H100 RL (1 infer + 1 train), found ${GPU_COUNT:-0}!" >&2
+    PREFLIGHT_FAIL=1
+  fi
+  DRIVER_VER="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n 1 | tr -d ' ' || true)"
+  CUDA_HEADER_VER="$(nvidia-smi | sed -n 's/.*CUDA Version: \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
+  echo "  Driver: ${DRIVER_VER:-unknown} | nvidia-smi CUDA Version: ${CUDA_HEADER_VER:-unknown}"
+  DRIVER_MAJOR="${DRIVER_VER%%.*}"
+  CUDA_MAJOR="${CUDA_HEADER_VER%%.*}"
+  if [[ -z "${DRIVER_MAJOR}" || ! "${DRIVER_MAJOR}" =~ ^[0-9]+$ || "${DRIVER_MAJOR}" -lt "${MIN_DRIVER_MAJOR}" ]]; then
+    echo "PREFLIGHT FAIL: NVIDIA driver '${DRIVER_VER:-missing}' < ${MIN_DRIVER_MAJOR}.x required for torch 2.14.0+cu130." >&2
+    PREFLIGHT_FAIL=1
+  fi
+  if [[ -z "${CUDA_MAJOR}" || ! "${CUDA_MAJOR}" =~ ^[0-9]+$ || "${CUDA_MAJOR}" -lt "${MIN_CUDA_MAJOR}" ]]; then
+    echo "PREFLIGHT FAIL: nvidia-smi CUDA Version '${CUDA_HEADER_VER:-missing}' < ${MIN_CUDA_MAJOR}.0 required for torch 2.14.0+cu130." >&2
+    PREFLIGHT_FAIL=1
+  fi
+fi
+
+# 0b. nvcc + gcc + g++ (mamba-ssm builds from source)
+if [[ -x "/usr/local/cuda/bin/nvcc" ]]; then
+  export CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
+fi
+if ! command -v nvcc >/dev/null 2>&1; then
+  echo "PREFLIGHT FAIL: nvcc not found (required to build mamba-ssm from source). Use CUDA 13.2 PyTorch image." >&2
+  PREFLIGHT_FAIL=1
+else
+  echo "  nvcc: $(command -v nvcc) ($(nvcc --version | tail -n 1 || true))"
+fi
+if ! command -v gcc >/dev/null 2>&1 || ! command -v g++ >/dev/null 2>&1; then
+  echo "PREFLIGHT FAIL: gcc/g++ not found (required to build mamba-ssm from source)." >&2
+  PREFLIGHT_FAIL=1
+else
+  echo "  gcc:  $(gcc --version | head -n 1)"
+fi
+
+# 0c. Disk space on /root and /workspace
+if [[ ! -d "/workspace" ]]; then
+  echo "PREFLIGHT FAIL: /workspace does not exist (mount your RunPod Network Volume / Object Store at /workspace)." >&2
+  PREFLIGHT_FAIL=1
+else
+  ROOT_FREE_GB="$(df -BG --output=avail /root | tail -n 1 | tr -dc '0-9')"
+  WS_FREE_GB="$(df -BG --output=avail /workspace | tail -n 1 | tr -dc '0-9')"
+  echo "  Disk free: /root=${ROOT_FREE_GB:-0} GiB (min ${MIN_ROOT_FREE_GB} GiB) | /workspace=${WS_FREE_GB:-0} GiB (min ${MIN_WORKSPACE_FREE_GB} GiB)"
+  if [[ -z "${ROOT_FREE_GB}" || "${ROOT_FREE_GB}" -lt "${MIN_ROOT_FREE_GB}" ]]; then
+    echo "PREFLIGHT FAIL: /root has ${ROOT_FREE_GB:-0} GiB free (< ${MIN_ROOT_FREE_GB} GiB; set Container Disk >= 80 GB)." >&2
+    PREFLIGHT_FAIL=1
+  fi
+  if [[ -z "${WS_FREE_GB}" || "${WS_FREE_GB}" -lt "${MIN_WORKSPACE_FREE_GB}" ]]; then
+    echo "PREFLIGHT FAIL: /workspace has ${WS_FREE_GB:-0} GiB free (< ${MIN_WORKSPACE_FREE_GB} GiB)." >&2
+    PREFLIGHT_FAIL=1
+  fi
+fi
+
+# 0d. Confirm /workspace/merged/sft_v3_step160_bf16 exists AND merge_parity_report.json passed == true
+if [[ ! -f "${MODEL_DIR}/model.safetensors.index.json" ]]; then
+  echo "PREFLIGHT FAIL: Missing ${MODEL_DIR}/model.safetensors.index.json!" >&2
+  PREFLIGHT_FAIL=1
+fi
+if [[ ! -f "${MODEL_DIR}/merge_parity_report.json" ]]; then
+  echo "PREFLIGHT FAIL: Missing ${MODEL_DIR}/merge_parity_report.json!" >&2
+  PREFLIGHT_FAIL=1
+else
+  if ! python3 -c "
+import json, sys
+p = '${MODEL_DIR}/merge_parity_report.json'
+r = json.loads(open(p, encoding='utf-8').read())
+pg = r.get('parity_gate') or {}
+if pg.get('passed') is not True:
+    print(f'PREFLIGHT FAIL: {p} parity_gate.passed={pg.get(\"passed\")!r} (must be True)!', file=sys.stderr)
+    sys.exit(1)
+print(f'  Verified {p}: passed=True, merged_val_loss={pg.get(\"merged_val_loss\")}, penalty_ratio={pg.get(\"merge_penalty_ratio\")}')
+"; then
+    PREFLIGHT_FAIL=1
+  fi
+fi
+
+# 0e. Collision guard on dry-run output directory
+if [[ -e "${RUN_DIR}" && "${ALLOW_EXISTING_RUN_DIR}" != "1" ]]; then
+  echo "PREFLIGHT FAIL: Target run dir '${RUN_DIR}' already exists! Set RUN_NAME_OVERRIDE=... or ALLOW_EXISTING_RUN_DIR=1." >&2
+  PREFLIGHT_FAIL=1
+fi
+
+if [[ "${PREFLIGHT_FAIL}" != "0" ]]; then
+  echo "ERROR: Preflight failed before installing any packages. Aborting cleanly." >&2
+  exit 1
+fi
+echo "Preflight PASSED."
+
+mkdir -p "${HF_HOME}" "${RUN_ROOT}" "${UPLOAD_DIR}"
+
+# ---------------------------------------------------------------------------
+# [1/5] Setup uv & cosmreg-gym (@ stage3-phase34)
+# ---------------------------------------------------------------------------
+echo "[1/5] Setting up uv & cosmreg-gym (${REPO_DIR} @ ${REPO_BRANCH})..."
+if ! command -v uv >/dev/null 2>&1; then
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+
+if [[ ! -d "${REPO_DIR}/.git" ]]; then
+  git clone --branch "${REPO_BRANCH}" "${COSMREG_REPO}" "${REPO_DIR}"
+else
+  git -C "${REPO_DIR}" fetch origin "${REPO_BRANCH}"
+  git -C "${REPO_DIR}" checkout "${REPO_BRANCH}"
+  git -C "${REPO_DIR}" reset --hard "origin/${REPO_BRANCH}"
+fi
+(cd "${REPO_DIR}" && uv sync)
+rm -rf "${UV_CACHE_DIR}"
+
+# ---------------------------------------------------------------------------
+# [2/5] Setup isolated prime-rl@ae84c92 (train + inference = vllm==0.35.0)
+#       + editable cosmreg-gym & verifiers.v1 cosmreg_gym taskset
+# ---------------------------------------------------------------------------
+echo "[2/5] Setting up isolated prime-rl (${PRIME_RL_DIR} @ ${PRIME_RL_COMMIT}, --extra gpu)..."
+if [[ ! -d "${PRIME_RL_DIR}/.git" ]]; then
+  git clone "${PRIME_RL_REPO}" "${PRIME_RL_DIR}"
+fi
+git -C "${PRIME_RL_DIR}" fetch --all --tags
+git -C "${PRIME_RL_DIR}" checkout "${PRIME_RL_COMMIT}"
+
+ACTUAL_PRIME_HEAD="$(git -C "${PRIME_RL_DIR}" rev-parse HEAD)"
+if [[ "${ACTUAL_PRIME_HEAD}" != "${PRIME_RL_COMMIT}"* ]]; then
+  echo "ERROR: prime-rl HEAD '${ACTUAL_PRIME_HEAD}' does not match pinned commit '${PRIME_RL_COMMIT}'!" >&2
+  exit 1
+fi
+echo "Verified prime-rl HEAD=${ACTUAL_PRIME_HEAD}"
+
+(
+  cd "${PRIME_RL_DIR}"
+  GIT_CONFIG_COUNT=1 \
+  GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf" \
+  GIT_CONFIG_VALUE_0="git@github.com:" \
+  git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config
+  uv sync --extra gpu --extra flash-attn-3 --extra flash-attn
+)
+
+# Install current cosmreg + environments/cosmreg_gym editable (--no-deps preserves prime-rl's exact pins)
+uv pip install --python "${PRIME_RL_DIR}/.venv/bin/python" --no-deps -e "${REPO_DIR}" -e "${REPO_DIR}/environments/cosmreg_gym"
+rm -rf "${UV_CACHE_DIR}"
+
+# ---------------------------------------------------------------------------
+# [3/5] Pre-Launch Assertions: vllm==0.35.0, chat_template SHA, RLConfig schema,
+#       seeds >= 4000 (no ood_test), and cosmreg-gym taskset discovery
+# ---------------------------------------------------------------------------
+RL_TOML="${REPO_DIR}/${RL_TOML_REL}"
+echo "[3/5] Verifying vllm==${VLLM_VERSION}, Phase B chat_template SHA, cosmreg-gym taskset, and RLConfig (${RL_TOML})..."
+PYTHONPATH="${REPO_DIR}/scripts" "${PRIME_RL_DIR}/.venv/bin/python" -c "
+import hashlib, json, sys
+from pathlib import Path
+import torch, transformers, vllm
+from transformers import AutoTokenizer
+from pydantic_config import cli
+from prime_rl.configs.entrypoints.rl import RLConfig
+from verifiers.v1.utils.loaders import import_taskset
+import merge_and_verify_lora as mvl
+import verify_phase_d_preflight as pf
+
+assert vllm.__version__ == '${VLLM_VERSION}', f'Expected vllm==${VLLM_VERSION}, got {vllm.__version__}'
+assert transformers.__version__ == '${TRANSFORMERS_VERSION}', f'Expected transformers==${TRANSFORMERS_VERSION}, got {transformers.__version__}'
+print(f'Pinned stack OK: torch={torch.__version__}, transformers={transformers.__version__}, vllm={vllm.__version__}')
+
+# 1. Assert Phase B chat_template SHA-256 and generation_config parity on MODEL_DIR
+merged_dir = Path('${MODEL_DIR}')
+tok = AutoTokenizer.from_pretrained(str(merged_dir))
+actual_sha = hashlib.sha256((tok.chat_template or '').encode('utf-8')).hexdigest()
+base_gen_path = mvl.resolve_base_generation_config_path('Qwen/Qwen3.5-9B')
+parity = mvl.verify_serving_parity_assets(
+    merged_dir=merged_dir,
+    base_generation_config_path=base_gen_path,
+    actual_chat_template_sha=actual_sha,
+    expected_chat_template_sha='${EXPECTED_CHAT_TEMPLATE_SHA256}',
+)
+print('Verified serving parity assets:', json.dumps(parity))
+
+# 2. Assert verifiers.v1 discovers cosmreg-gym taskset cleanly
+ts_cls = import_taskset('cosmreg-gym')
+print('Verified verifiers.v1 taskset plugin:', ts_cls)
+
+# 3. Parse RLConfig under prime-rl@ae84c92 schema & enforce strict seed / model / GPU invariants
+toml_path = Path('${RL_TOML}')
+assert toml_path.is_file(), f'Missing RL TOML: {toml_path}'
+sys.argv = ['rl', '@', str(toml_path), '--run.name', '${RUN_NAME}', '--no-dashboard']
+rc = cli(RLConfig)
+assert rc.mode == 'rl', f'Expected mode=rl, got {rc.mode}'
+assert rc.max_steps == 5, f'Expected max_steps=5 for dryrun5, got {rc.max_steps}'
+assert rc.model.name == '${MODEL_DIR}', f'Expected model.name=${MODEL_DIR}, got {rc.model.name}'
+assert rc.deployment.gpus_per_node == 2 and rc.deployment.num_train_gpus == 1 and rc.deployment.num_infer_gpus == 1
+assert rc.trainer.model.compile is None, f'Expected compile=None, got {rc.trainer.model.compile!r}'
+assert rc.trainer.model.lora is not None and rc.trainer.model.lora.merge_for_inference is False
+assert rc.weight_broadcast.type == 'filesystem'
+assert not rc.orchestrator.eval, 'Dry-run must not run evals (no ood_test)!'
+src = rc.orchestrator.train.source[0]
+ts_cfg = src.env.taskset
+assert ts_cfg.split == 'train', f'Expected split=train (no ood_test), got {ts_cfg.split}'
+assert ts_cfg.difficulty == 'messy_compound'
+assert ts_cfg.start_index >= 4000, f'Expected start_index>=4000, got {ts_cfg.start_index}'
+disjoint = pf.assert_sft_rl_seed_disjointness(
+    sft_train_seeds=range(pf.SFT_TRAIN_MAX_SEED + 1),
+    sft_val_seeds=range(pf.SFT_VAL50_SEED_MIN, pf.SFT_VAL50_SEED_MAX + 1),
+    rl_train_seeds=range(ts_cfg.start_index, ts_cfg.start_index + ts_cfg.num_examples),
+)
+assert not (set(range(3000, 3030)) & set(range(ts_cfg.start_index, ts_cfg.start_index + ts_cfg.num_examples)))
+inf_cfg = rc.resolved_inference()
+print('Resolved RLConfig verified:', json.dumps({
+    'run_name': rc.run.name,
+    'run_dir': str(rc.run_dir),
+    'model_name': rc.model.name,
+    'max_steps': rc.max_steps,
+    'seq_len': rc.seq_len,
+    'batch_size': rc.orchestrator.batch_size,
+    'group_size': rc.orchestrator.train.group_size,
+    'max_staleness': rc.orchestrator.max_staleness,
+    'strict_staleness': rc.orchestrator.strict_staleness,
+    'lr': rc.trainer.optim.lr,
+    'loss': rc.trainer.loss.type,
+    'seed_start': ts_cfg.start_index,
+    'num_examples': ts_cfg.num_examples,
+    'split': ts_cfg.split,
+    'infer_enable_lora': inf_cfg.vllm.enable_lora,
+    'disjoint': disjoint,
+}, indent=2))
+"
+
+# ---------------------------------------------------------------------------
+# [4/5] Launch 5-Step GRPO Dry Run + Continuous Per-GPU VRAM Monitor
+# ---------------------------------------------------------------------------
+echo "[4/5] Launching prime-rl 5-step GRPO dry run (${RL_TOML}, run.name=${RUN_NAME}) -> ${RL_LOG}..."
+rm -f "${VRAM_LOG}"
+(
+  while true; do
+    nvidia-smi --query-gpu=index,memory.used,memory.total --format=csv,noheader,nounits >> "${VRAM_LOG}" 2>/dev/null || true
+    sleep 2
+  done
+) &
+VRAM_MON_PID=$!
+
+RL_RC=0
+(
+  cd "${PRIME_RL_DIR}"
+  export VIRTUAL_ENV="${PRIME_RL_DIR}/.venv"
+  export PATH="${PRIME_RL_DIR}/.venv/bin:${PATH}"
+  for bin_name in rl torchrun engine router orchestrator env-worker-pool; do
+    RESOLVED_BIN="$(command -v "${bin_name}")"
+    if [[ "${RESOLVED_BIN}" != "${PRIME_RL_DIR}/.venv/bin/${bin_name}" ]]; then
+      echo "ERROR: ${bin_name} resolved to '${RESOLVED_BIN}', expected '${PRIME_RL_DIR}/.venv/bin/${bin_name}'!" >&2
+      exit 1
+    fi
+  done
+  echo "Verified all prime-rl CLI binaries resolve inside ${PRIME_RL_DIR}/.venv/bin."
+  set +e
+  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --run.name "${RUN_NAME}" --no-dashboard 2>&1 | tee "${RL_LOG}"
+  exit "${PIPESTATUS[0]}"
+) || RL_RC=$?
+
+if [[ -n "${VRAM_MON_PID}" ]] && kill -0 "${VRAM_MON_PID}" 2>/dev/null; then
+  kill "${VRAM_MON_PID}" 2>/dev/null || true
+  wait "${VRAM_MON_PID}" 2>/dev/null || true
+  VRAM_MON_PID=""
+fi
+
+echo "=== prime-rl dryrun5 exited with code ${RL_RC} ==="
+LATEST_ATTEMPT="$(ls -dt "${RUN_DIR}"/logs/attempt_* 2>/dev/null | head -n 1 || true)"
+if [[ -n "${LATEST_ATTEMPT}" ]]; then
+  echo "Attempt log dir: ${LATEST_ATTEMPT}"
+  for lf in trainer.log orchestrator.log inference.log router.log; do
+    if [[ -f "${LATEST_ATTEMPT}/${lf}" ]]; then
+      echo "--- Tail of ${lf} ---"
+      if [[ "${RL_RC}" != "0" ]]; then
+        tail -n 60 "${LATEST_ATTEMPT}/${lf}" || true
+      else
+        tail -n 20 "${LATEST_ATTEMPT}/${lf}" || true
+      fi
+    fi
+  done
+fi
+
+if [[ "${RL_RC}" != "0" ]]; then
+  echo "ERROR: prime-rl 5-step GRPO dry run failed (exit=${RL_RC})." >&2
+  exit "${RL_RC}"
+fi
+
+# Give GPU processes a few seconds to release memory before live Gate 2 vLLM shift check
+sleep 5
+
+# ---------------------------------------------------------------------------
+# [5/5] Gate 2 Live vLLM Shift Check + Full 5-Gate Report (+ Trainer Tokens/s)
+# ---------------------------------------------------------------------------
+echo "[5/5] Running Gate 2 live vLLM==${VLLM_VERSION} step_1 logprob shift check & all 5 Part C dry-run gates..."
+STEP1_BROADCAST_DIR="${RUN_DIR}/broadcasts/step_1"
+TRACES_STREAM_DIR="${RUN_DIR}/monitors/file/traces/stream"
+SHIFT_ARGS=()
+if [[ -f "${STEP1_BROADCAST_DIR}/adapter_model.safetensors" ]]; then
+  echo "Found step_1 broadcast adapter: ${STEP1_BROADCAST_DIR}/adapter_model.safetensors"
+  if CUDA_VISIBLE_DEVICES=0 PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
+    "${PRIME_RL_DIR}/.venv/bin/python" "${REPO_DIR}/scripts/verify_phase_d_dryrun5.py" vllm-shift-check \
+      --base-model "${MODEL_DIR}" \
+      --adapter-dir "${STEP1_BROADCAST_DIR}" \
+      --traces-path "${TRACES_STREAM_DIR}" \
+      --out-json "${SHIFT_JSON}" \
+      --num-rollouts 2 \
+      --max-model-len 32768; then
+    SHIFT_ARGS=(--vllm-shift-json "${SHIFT_JSON}")
+  else
+    echo "WARNING: vllm-shift-check exited non-zero; continuing to assemble full gate report." >&2
+  fi
+else
+  echo "WARNING: ${STEP1_BROADCAST_DIR}/adapter_model.safetensors not found; Gate 2 will inspect checkpoints/step_1." >&2
+fi
+
+VERIFY_RC=0
+PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
+  "${PRIME_RL_DIR}/.venv/bin/python" "${REPO_DIR}/scripts/verify_phase_d_dryrun5.py" \
+    --run-dir "${RUN_DIR}" \
+    --vram-log "${VRAM_LOG}" \
+    --gpu-hourly-rate-usd "${GPU_HOURLY_RATE_USD}" \
+    --out-json "${REPORT_JSON}" \
+    "${SHIFT_ARGS[@]}" || VERIFY_RC=$?
+
+# Stage clean individual (<10 MB) artifacts for upload/external audit
+echo "Staging compact (<10 MB) dry-run artifacts into ${UPLOAD_DIR}..."
+cp -f "${REPORT_JSON}" "${UPLOAD_DIR}/phase_d_dryrun5_gate_report.json" 2>/dev/null || true
+cp -f "${SHIFT_JSON}" "${UPLOAD_DIR}/step1_vllm_shift.json" 2>/dev/null || true
+cp -f "${RUN_DIR}/monitors/file/metrics.jsonl" "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
+if [[ -n "${LATEST_ATTEMPT}" ]]; then
+  cp -f "${LATEST_ATTEMPT}/trainer.log" "${UPLOAD_DIR}/trainer.log" 2>/dev/null || true
+  cp -f "${LATEST_ATTEMPT}/orchestrator.log" "${UPLOAD_DIR}/orchestrator.log" 2>/dev/null || true
+  cp -f "${LATEST_ATTEMPT}/inference.log" "${UPLOAD_DIR}/inference.log" 2>/dev/null || true
+fi
+# Save a compact gzipped 20-rollout sample from traces/stream so reviewer can independently replay Gate 4
+PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" "${PRIME_RL_DIR}/.venv/bin/python" -c "
+import gzip, json
+from pathlib import Path
+import verify_phase_d_dryrun5 as dr5
+rows = dr5.load_trace_records(Path('${TRACES_STREAM_DIR}'))
+out_p = Path('${UPLOAD_DIR}/traces_sample20.jsonl.gz')
+with gzip.open(out_p, 'wt', encoding='utf-8') as fh:
+    for r in rows[:20]:
+        fh.write(json.dumps(r) + '\n')
+print(f'Staged {min(20, len(rows))} traces (of {len(rows)} total) -> {out_p} ({out_p.stat().st_size / 1024:.1f} KB)')
+" || true
+
+echo "=== Phase D 5-Step GRPO Dry-Run Artifacts (${UPLOAD_DIR}) ==="
+ls -lh "${UPLOAD_DIR}" || true
+
+if [[ "${VERIFY_RC}" != "0" ]]; then
+  echo "ERROR: One or more Part C dry-run gates FAILED (verify exit=${VERIFY_RC}). Inspect ${REPORT_JSON}." >&2
+  exit "${VERIFY_RC}"
+fi
+echo "=== ALL 5 PART C DRY-RUN GATES PASSED! ==="

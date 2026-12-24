@@ -8,7 +8,7 @@ from typing import Any
 import verifiers.v1 as vf
 from pydantic import Field
 
-from cosmreg.env import DEFAULT_MAX_SCHEMA_RETRIES
+from cosmreg.env import DEFAULT_MAX_SCHEMA_RETRIES, EXCESS_TURN_PENALTY
 from cosmreg.generator.config import GeneratorDifficulty, SplitName
 from cosmreg.generator.engine import CosmRegScenarioGenerator
 from cosmreg.generator.splits import SplitManager
@@ -59,7 +59,23 @@ class CosmRegTasksetConfig(vf.TasksetConfig):
 
 
 def _extract_last_assistant_text(trace: vf.Trace) -> str | None:
-    """Extract final non-empty assistant text from a Verifiers trace if present."""
+    """Extract final non-empty assistant text from a Verifiers v1 trace if present."""
+    for node in reversed(getattr(trace, "nodes", []) or []):
+        msg = getattr(node, "message", None)
+        role = getattr(msg, "role", None) if msg is not None else None
+        if role != "assistant":
+            continue
+        content = getattr(msg, "content", None)
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+        if isinstance(content, list):
+            parts = [
+                getattr(p, "text", None) or (p.get("text") if isinstance(p, dict) else None)
+                for p in content
+            ]
+            joined = "".join(str(p) for p in parts if p).strip()
+            if joined:
+                return joined
     for turn in reversed(getattr(trace, "turns", []) or []):
         response = getattr(turn, "response", None)
         if response is None:
@@ -87,7 +103,8 @@ class CosmRegTask(vf.Task[CosmRegTaskData, CosmRegState, CosmRegTaskConfig]):
     def toolsets(cls, config: CosmRegTaskConfig) -> list[vf.Toolset]:
         return [CosmRegToolset(config.tools)]
 
-    async def setup(self, trace: vf.Trace) -> None:
+    async def setup(self, trace: vf.Trace, runtime: Any = None) -> None:
+        del runtime
         state = trace.state
         state.suite = self.data.suite
         state.seed = self.data.seed
@@ -109,9 +126,33 @@ class CosmRegTask(vf.Task[CosmRegTaskData, CosmRegState, CosmRegTaskConfig]):
         """Stop the rollout immediately once submit_audit finishes or a tool-call budget truncates."""
         return bool(trace.state.terminated)
 
+    @vf.stop
+    def max_turns_reached(self, trace: vf.Trace) -> bool:
+        """Stop the rollout once real assistant turns reach max_turns (matching MultiTurnHarness)."""
+        num_turns = int(getattr(trace, "num_turns", 0) or 0)
+        return num_turns >= int(self.data.max_turns)
+
     def _ensure_scored(self, trace: vf.Trace) -> dict[str, Any]:
+        num_turns = int(getattr(trace, "num_turns", 0) or 0)
         if trace.state.verification_summary is not None:
-            return trace.state.verification_summary
+            summary = dict(trace.state.verification_summary)
+            if summary.get("turn_penalty_applied") is False and "outcome_reward" in summary:
+                excess_turns = max(0, num_turns - int(self.data.optimal_turns))
+                base_pen = float(summary.get("base_trajectory_penalty", 0.0))
+                total_pen = round(base_pen + EXCESS_TURN_PENALTY * excess_turns, 4)
+                outcome_rew = float(summary["outcome_reward"])
+                summary["trajectory_penalty"] = total_pen
+                summary["turns_used"] = num_turns
+                summary["reward"] = round(max(-1.0, min(1.0, outcome_rew - total_pen)), 4)
+                summary["turn_penalty_applied"] = True
+                trace.state.verification_summary = summary
+            trace.info["cosmreg_turns_used"] = num_turns
+            trace.info["cosmreg_trajectory_penalty"] = float(
+                summary.get("trajectory_penalty", summary.get("base_trajectory_penalty", 0.0))
+            )
+            if "outcome_reward" in summary:
+                trace.info["cosmreg_outcome_reward"] = float(summary["outcome_reward"])
+            return summary
 
         # Fallback: if the model replied with raw ComplianceAuditOutput JSON instead of calling
         # submit_audit, grade it deterministically against a freshly constructed episode verifier.
