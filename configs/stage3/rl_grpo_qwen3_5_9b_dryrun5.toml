@@ -24,7 +24,7 @@ num_train_gpus = 1
 num_infer_gpus = 1
 
 [model]
-name = "/workspace/merged/sft_v2_step160_bf16"
+name = "/workspace/merged/sft_v3_step160_bf16"
 
 [weight_broadcast]
 type = "filesystem"

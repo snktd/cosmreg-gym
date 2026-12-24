@@ -3,9 +3,9 @@
 # Native `prime-rl@ae84c92` RLConfig verified directly under `prime_rl.configs.entrypoints.rl.RLConfig`.
 #
 # Starting checkpoint:
-# - Default points at signed-off SFT v2 merged BF16 weights (`/workspace/merged/sft_v2_step160_bf16`).
-# - If SFT v3 runs first and clears its gate, override `--model.name /workspace/merged/sft_v3_step160_bf16`
-#   (or update `[model].name` before launch).
+# - Points at gate-passed SFT v3 merged BF16 weights (`/workspace/merged/sft_v3_step160_bf16`),
+#   which cleared all 3 v3-vs-v2 gates on val k=4 (real pass@1 +25.28 pp CI [+16.94, +33.89],
+#   decoy pass@1 95.8% >= 85%, lazy-abstention FPs 1 <= 18).
 #
 # Hyperparameter & GPU Topology Rationale:
 # - GPU plan: 2x H100 80GB (`num_train_gpus = 1`, `num_infer_gpus = 1`, `gpus_per_node = 2`).
@@ -47,7 +47,7 @@ num_train_gpus = 1
 num_infer_gpus = 1
 
 [model]
-name = "/workspace/merged/sft_v2_step160_bf16"
+name = "/workspace/merged/sft_v3_step160_bf16"
 
 [weight_broadcast]
 type = "filesystem"

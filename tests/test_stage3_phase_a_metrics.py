@@ -1604,6 +1604,7 @@ def test_phase_d_seed_disjointness_and_rl_configs_clean() -> None:
     for cfg_name in ("rl_grpo_qwen3_5_9b_dryrun5.toml", "rl_grpo_qwen3_5_9b.toml"):
         parsed = tomllib.loads((repo_root / "configs" / "stage3" / cfg_name).read_text(encoding="utf-8"))
         assert parsed["mode"] == "rl"
+        assert parsed["model"]["name"] == "/workspace/merged/sft_v3_step160_bf16"
         assert parsed["seq_len"] == 32768
         assert parsed["trainer"]["model"]["compile"] == "None"
         lora = parsed["trainer"]["model"]["lora"]
