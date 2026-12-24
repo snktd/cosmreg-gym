@@ -2307,6 +2307,74 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
     assert "verify_phase_d_dryrun5.py" in launcher_text
 
 
+def test_compound_missing_blocker_accepted_target_tokens_v_lot() -> None:
+    """Verify compound.py:685 sets accepted_target_tokens=[v_lot] and verifier accepts alt phrasing with v_lot while rejecting missing/wrong lots."""
+    from cosmreg.harness import _build_oracle_audit
+    from cosmreg.schemas import MissingDocumentItem, Verdict
+    from cosmreg.verifier import DeterministicVerifier
+
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine, default_difficulty="messy_compound", default_split="val")
+    verifier = DeterministicVerifier(rule_engine=engine)
+
+    # Seed 100000 is a messy_compound missing fragrance_allergen_cert scenario
+    sc = gen.generate(seed=100000, difficulty="messy_compound", split="val")
+    gt = engine.evaluate(sc.resolved_state)
+    assert gt.overall_verdict == Verdict.INSUFFICIENT_EVIDENCE
+    assert len(gt.expected_missing_documents) == 1
+    exp = gt.expected_missing_documents[0]
+    v_lot = exp.canonical_target.split(" LOT ")[-1].strip()
+    mat_name = exp.canonical_target.split(" LOT ")[0].strip()
+    assert exp.accepted_target_tokens == [v_lot]
+
+    oracle = _build_oracle_audit(sc, engine)
+    # 1. Alternate phrasing containing the exact active lot ID -> PASS
+    alt_phrase = oracle.model_copy(
+        update={
+            "missing_blocking_documents": [
+                MissingDocumentItem(
+                    doc_type=exp.doc_type,
+                    jurisdiction=exp.jurisdiction,
+                    target_substance_or_lot=f"{v_lot} ({mat_name})",
+                    blocking_reason=exp.blocking_reason,
+                )
+            ]
+        }
+    )
+    assert verifier.verify(sc, alt_phrase).passed is True
+
+    # 2. Omitting the lot ID -> still strictly FAILS
+    no_lot = oracle.model_copy(
+        update={
+            "missing_blocking_documents": [
+                MissingDocumentItem(
+                    doc_type=exp.doc_type,
+                    jurisdiction=exp.jurisdiction,
+                    target_substance_or_lot=f"{mat_name} (MAT-8583, RCV-4691)",
+                    blocking_reason=exp.blocking_reason,
+                )
+            ]
+        }
+    )
+    assert verifier.verify(sc, no_lot).passed is False
+
+    # 3. Naming a different/expired lot -> still strictly FAILS
+    wrong_lot = oracle.model_copy(
+        update={
+            "missing_blocking_documents": [
+                MissingDocumentItem(
+                    doc_type=exp.doc_type,
+                    jurisdiction=exp.jurisdiction,
+                    target_substance_or_lot=f"{mat_name} (VL-26-999Z)",
+                    blocking_reason=exp.blocking_reason,
+                )
+            ]
+        }
+    )
+    assert verifier.verify(sc, wrong_lot).passed is False
+
+
+
 
 
 
