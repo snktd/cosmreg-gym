@@ -2303,6 +2303,8 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
     assert 'VLLM_VERSION="${VLLM_VERSION:-0.35.0}"' in launcher_text
     assert 'runpodctl stop pod "${RUNPOD_POD_ID}"' in launcher_text
     assert 'kill -TERM -"${MAIN_PGID}"' in launcher_text
+    assert 'UV_CACHE_DIR="/root/.cache/uv_phase_d"' in launcher_text
+    assert 'XDG_CACHE_HOME="/root/.cache"' in launcher_text
     assert "vllm-shift-check" in launcher_text
     assert "verify_phase_d_dryrun5.py" in launcher_text
 

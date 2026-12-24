@@ -39,11 +39,17 @@ VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
 TRANSFORMERS_VERSION="${TRANSFORMERS_VERSION:-5.22.2}"
 EXPECTED_CHAT_TEMPLATE_SHA256="${EXPECTED_CHAT_TEMPLATE_SHA256:-a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}"
 
-# Paths
+# Paths (force all cache dirs onto fast local /root disk; RunPod templates sometimes pre-set
+# UV_CACHE_DIR=/workspace/.cache/uv on an Object Store FUSE mount where chmod fails with EPERM)
 REPO_DIR="${REPO_DIR:-/root/cosmreg-gym}"
 PRIME_RL_DIR="${PRIME_RL_DIR:-/root/prime-rl}"
 HF_HOME="${HF_HOME_OVERRIDE:-/root/hf_cache}"
-UV_CACHE_DIR="${UV_CACHE_DIR:-/root/.cache/uv_phase_d}"
+UV_CACHE_DIR="/root/.cache/uv_phase_d"
+XDG_CACHE_HOME="/root/.cache"
+TRITON_CACHE_DIR="/root/.cache/triton"
+TORCH_EXTENSIONS_DIR="/root/.cache/torch_extensions"
+FLASHINFER_WORKSPACE_BASE="/root/.cache/flashinfer"
+TMPDIR="/tmp"
 MODEL_DIR="${MODEL_DIR:-/workspace/merged/sft_v3_step160_bf16}"
 RUN_ROOT="${RUN_ROOT:-/workspace/runs/stage3}"
 RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-grpo-qwen35-9b-lora-dryrun5}"
@@ -69,6 +75,11 @@ ALLOW_EXISTING_RUN_DIR="${ALLOW_EXISTING_RUN_DIR:-0}"
 export PATH="$HOME/.local/bin:/usr/local/cuda/bin:$PATH"
 export UV_CACHE_DIR
 export UV_LINK_MODE="copy"
+export XDG_CACHE_HOME
+export TRITON_CACHE_DIR
+export TORCH_EXTENSIONS_DIR
+export FLASHINFER_WORKSPACE_BASE
+export TMPDIR
 export HF_HOME
 export WANDB_MODE="disabled"
 
