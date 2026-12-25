@@ -1,36 +1,20 @@
-# CosmReg-Gym Stage 3 (Phase D) — Self-Hosted RunPod GRPO LoRA RL Config (`prime-rl@ae84c92`)
+# CosmReg-Gym Stage 3 (Phase D) — 30-Step GRPO LoRA Pilot Config (`prime-rl@ae84c92`)
 #
-# Native `prime-rl@ae84c92` RLConfig verified directly under `prime_rl.configs.entrypoints.rl.RLConfig`.
+# Identical to the signed-off 5-step dry-run config (`rl_grpo_qwen3_5_9b_dryrun5.toml`,
+# 656/656 verifier replay exact matches, all 5 Part C gates passed, mismatch KL 2.73e-5..1.73e-4)
+# in every model/LoRA/sampling/loss/seed/GPU/batch/concurrency/ckpt setting, differing ONLY in:
+#   - `max_steps = 30` (was `5`)
+#   - `[run] name = "cosmreg-v025-grpo-qwen35-9b-lora-pilot30"` (reflects v0.2.5 with 5552445 merged)
 #
 # Starting checkpoint:
-# - Points at gate-passed SFT v3 merged BF16 weights (`/workspace/merged/sft_v3_step160_bf16`),
-#   which cleared all 3 v3-vs-v2 gates on val k=4 (real pass@1 +25.28 pp CI [+16.94, +33.89],
-#   decoy pass@1 95.8% >= 85%, lazy-abstention FPs 1 <= 18).
-#
-# Hyperparameter & GPU Topology Rationale:
-# - GPU plan: 2x H100 80GB (`num_train_gpus = 1`, `num_infer_gpus = 1`, `gpus_per_node = 2`).
-#   * `prime-rl@ae84c92` (`entrypoints/rl.py:104-105`) strictly partitions inference and trainer GPUs.
-#   * Measured Qwen3.5-9B LoRA r=32 training VRAM at `seq_len=32768` (`compile="None"`, full AC,
-#     `fused_lm_head_token_chunk_size=4096`) is 56.60 GiB; vLLM BF16 + 32K KV + FP32 Mamba cache
-#     needs ~28-45 GiB (~85-102 GiB combined > 80 GiB), so single-GPU co-location does not fit.
-# - Fresh LoRA r=32, alpha=64.0 on all 12 Qwen3.5 linear projections (248 layers: full-attn + Gated
-#   DeltaNet + SwiGLU MLP) with `merge_for_inference = false` -> native `filesystem` PEFT adapter
-#   hot-swap into vLLM (`KL(vLLM || trainer) = 4.33e-6` verified in Part 1 pre-flight).
-# - `compile = "None"` so trainer eager forward matches vLLM (eliminating the -0.0125 compile shift).
-# - Sampling identical to eval (`temp = 0.6`, `top_p = 0.95`, `max_completion_tokens = 8192`);
-#   `prime-rl@ae84c92` auto-enables vLLM `enable_return_sampling_mask = true` for `top_p < 1.0`.
-# - `group_size = 8` (`rollouts_per_example = 8`), `batch_size = 64` (8 distinct seeds x 8 rollouts,
-#   ~1.1-1.4M tokens/step -> ~4-6 min/step on 2x H100 vs ~12 min/step at 128, halving step cost).
-# - `lr = 2e-5` (AdamW, constant): 20x prime-rl's full-FT Qwen3.5-9B RL lr (`1e-6`), 5x below our
-#   SFT LoRA peak (`1e-4`) — conservative without a KL-to-reference term, responsive on LoRA r=32.
-# - Loss `icepop` (`ratio_low = 0.2`, `ratio_high = 5.0`, `adv_tau = 1.0`): masks tokens whose
-#   multiplicative importance ratio exits `[0.2, 5.0]`, preventing gradient spikes on low-prob
-#   reasoning/tool-call tokens (safer than `ipo`'s additive probability bound `|p-q| > 0.3`).
-# - `max_staleness = 1`, `strict_staleness = true` (`<= 2`): bounds off-policy drift to <=1 step
-#   while overlapping vLLM rollout generation and trainer updates across the 2 H100s.
-# - Train seeds `4000..4999` (`split = "train"`, `messy_compound`, `raw_statute`): strictly disjoint
-#   from SFT train (`0..517`), SFT val50 (`2000..2104`), fresh-train eval (`3000..3029`), `val`
-#   (`100000+`), and `ood_test` (`200000+`); ZERO `OOD_HOLDOUT_RULE_IDS` leakage. No `ood_test`.
+# - Gate-passed SFT v3 merged BF16 weights (`/workspace/merged/sft_v3_step160_bf16`), staged to
+#   `/dev/shm` by `scripts/runpod_phase_d_grpo_dryrun5.sh` (`RUN_MODE=pilot30`).
+# - Train seeds `4000..4999` (`split = "train"`, `messy_compound`, `raw_statute`), strictly
+#   disjoint from SFT (`0..517`, `2000..2104`), fresh-train30 (`3000..3029`), pilot eval
+#   (`5000..5199`), `val` (`100000..100119`), and `ood_test` (`200000+`). No `ood_test`.
+# - LoRA adapters for steps 10, 20, and 30 are persisted to `/workspace` immediately as each
+#   `broadcasts/step_N/.finished` appears (verified by byte size + SHA-256); 18 GB RAM DCP
+#   checkpoints are NEVER copied to `/workspace`.
 
 mode = "rl"
 max_steps = 30
@@ -38,7 +22,7 @@ seq_len = 32768
 output_dir = "/workspace/runs/stage3"
 
 [run]
-name = "cosmreg-v024-grpo-qwen35-9b-lora"
+name = "cosmreg-v025-grpo-qwen35-9b-lora-pilot30"
 
 [deployment]
 type = "single_node"
@@ -95,9 +79,12 @@ ratio_high = 5.0
 adv_tau = 1.0
 
 [orchestrator]
-batch_size = 64
+batch_size = 32
 max_staleness = 1
 strict_staleness = true
+
+[orchestrator.concurrency]
+max_inflight = 64
 
 [orchestrator.renderer]
 name = "qwen3.5"
@@ -141,5 +128,5 @@ image = 0
 video = 0
 
 [ckpt]
-interval = 10
-keep_last = 3
+interval = 1
+keep_last = 1

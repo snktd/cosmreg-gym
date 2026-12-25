@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
-# CosmReg-Gym Stage 3 (Phase D) — 5-Step GRPO Dry-Run Launcher (`prime-rl@ae84c92`, 2x H100 80GB)
+# CosmReg-Gym Stage 3 (Phase D) — GRPO Launcher (`prime-rl@ae84c92`, 2x H100 80GB)
+# Supports both:
+#   - `RUN_MODE=dryrun5` (default): 5-step dry run (`MAX_RUNTIME_SECONDS=2460`, $6 cap at $8.75/hr)
+#   - `RUN_MODE=pilot30`: 30-step GRPO pilot (`configs/stage3/rl_grpo_qwen3_5_9b.toml`,
+#     `MAX_RUNTIME_SECONDS=9000` = 150 min, `STEP1_START_DEADLINE_SECONDS=1200` = 20-min step-1 abort,
+#     copies & SHA-256-verifies LoRA adapters for steps 10, 20, 30 to `/workspace` immediately as each
+#     is written; watchdog & crash paths also save the newest adapter; NEVER copies 18 GB checkpoints).
 #
 # Budget / Safety Guarantees:
-# - Designed for 2x H100 80GB (`num_infer_gpus=1`, `num_train_gpus=1`), strict $6 cap at $8.75/hr:
-#   `MAX_RUNTIME_SECONDS=2460` (41 min -> $5.98), `GPU_HOURLY_RATE_USD=8.75`,
+# - Designed for 2x H100 80GB (`num_infer_gpus=1`, `num_train_gpus=1`), `GPU_HOURLY_RATE_USD=8.75`,
 #   `STEP1_START_DEADLINE_SECONDS=1200` (abort + stop pod if trainer step 1 hasn't started by min 20),
 #   `AUTO_STOP_POD=1`.
-# - Watchdog kills all descendant processes + the process group and calls `runpodctl stop pod`
+# - Watchdog kills all descendant processes + the process group, saves the newest LoRA adapter to
+#   `/workspace` (verified size + SHA-256), preserves logs/metrics/traces, and calls `runpodctl stop pod`
 #   directly (since bash defers TERM traps until foreground commands return).
-# - Single-instance `flock` lock (`/tmp/phase_d_dryrun5.lock`): accidental duplicate launches exit
-#   immediately WITHOUT stopping the live pod.
+# - Crash/exit cleanup trap also saves the newest LoRA adapter to `/workspace` (verified size + SHA-256),
+#   never copies 18 GB `checkpoints/`, and stops the pod.
+# - Single-instance `flock` lock: accidental duplicate launches exit immediately WITHOUT stopping pod.
 # - Repo checkout is pinned to exact commit SHA (`REPO_COMMIT`, NOT branch tip).
 # - Preflight BEFORE any install:
 #     1. Confirms `REPO_COMMIT` is pinned (7-40 hex SHA).
@@ -20,29 +27,34 @@
 #        has `parity_gate.passed == true`.
 # - Pinned stack verified BEFORE launching RL:
 #     * `prime-rl@ae84c92` (`uv sync --extra gpu --extra flash-attn-3 --extra flash-attn --extra disagg`)
-#     * `vllm==0.35.0`, `vllm-router==0.2.9`, and `transformers==5.22.2`
+#     * `vllm==0.35.0`, `vllm-router==0.2.9`, `transformers==5.22.2`, and `cosmreg==0.2.5`
 #     * Phase B chat_template SHA-256 (`a4aee8af...f715`) & generation_config parity
 #     * `cosmreg-gym` native verifiers.v1 taskset installed editable (`--no-deps`)
 #     * Exact tool-schema parity: tools advertised by `CosmRegToolset` == `env.get_tool_definitions()`
-#     * RLConfig schema validated: `batch_size=32`, `group_size=8`, `max_inflight=64`, `keep_last=1`,
-#       seeds 4000+ (`split="train"`), ZERO `ood_test`
-# - Post-run:
-#     * Runs Gate 2 live vLLM==0.35.0 logprob shift check on real step-1 rollouts (`step_0` vs `broadcasts/step_1`)
-#     * Reports ALL 5 Part C gates (incl. prime-rl 2e-4 mismatch-KL reference) + trainer tokens/s + phase timings
-#     * Uploads ALL traces (gzipped <10 MB each), logs, metrics, timings, and reports to `/workspace/phase_d_dryrun5_upload/`
-#     * Auto-stops pod (`STOPPED`, NOT terminated — click TERMINATE after downloading artifacts).
+#     * RLConfig schema validated: `batch_size=32`, `group_size=8`, `max_staleness=1`,
+#       `max_inflight=64`, `lr=2e-5`, `compile="None"`, `keep_last=1`, seeds 4000..4999 (`split="train"`),
+#       ZERO `ood_test`
 #
 # Usage (download to a file and execute — never `curl | bash`):
 #   SHA="<EXACT_COMMIT_SHA>"
-#   curl -fsSL "https://raw.githubusercontent.com/snktd/cosmreg-gym/${SHA}/scripts/runpod_phase_d_grpo_dryrun5.sh" -o /tmp/runpod_phase_d_grpo_dryrun5.sh
-#   chmod +x /tmp/runpod_phase_d_grpo_dryrun5.sh
-#   nohup env REPO_COMMIT="${SHA}" GPU_HOURLY_RATE_USD=8.75 MAX_RUNTIME_SECONDS=2460 STEP1_START_DEADLINE_SECONDS=1200 AUTO_STOP_POD=1 \
-#     bash /tmp/runpod_phase_d_grpo_dryrun5.sh > /workspace/phase_d_dryrun5.log 2>&1 &
-#   tail -f /workspace/phase_d_dryrun5.log
+#   curl -fsSL "https://raw.githubusercontent.com/snktd/cosmreg-gym/${SHA}/scripts/runpod_phase_d_grpo_dryrun5.sh" -o /tmp/runpod_phase_d_grpo.sh
+#   chmod +x /tmp/runpod_phase_d_grpo.sh
+#   # 30-step pilot (DO NOT LAUNCH until approved):
+#   nohup env RUN_MODE=pilot30 REPO_COMMIT="${SHA}" GPU_HOURLY_RATE_USD=8.75 MAX_RUNTIME_SECONDS=9000 STEP1_START_DEADLINE_SECONDS=1200 AUTO_STOP_POD=1 \
+#     bash /tmp/runpod_phase_d_grpo.sh > /workspace/phase_d_pilot30.log 2>&1 &
+#   tail -f /workspace/phase_d_pilot30.log
 
 set -euo pipefail
 
 T_SCRIPT_START="$(date +%s)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Run mode (`dryrun5` | `pilot30`)
+RUN_MODE="${RUN_MODE:-dryrun5}"
+if [[ "${RUN_MODE}" != "dryrun5" && "${RUN_MODE}" != "pilot30" ]]; then
+  echo "ERROR: Invalid RUN_MODE='${RUN_MODE}' (expected 'dryrun5' or 'pilot30')." >&2
+  exit 2
+fi
 
 # Pinned revisions & invariants
 PRIME_RL_REPO="${PRIME_RL_REPO:-https://github.com/PrimeIntellect-ai/prime-rl.git}"
@@ -53,10 +65,12 @@ REPO_COMMIT="${REPO_COMMIT:-}"
 ALLOW_UNPINNED_BRANCH="${ALLOW_UNPINNED_BRANCH:-0}"
 VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
 TRANSFORMERS_VERSION="${TRANSFORMERS_VERSION:-5.22.2}"
+EXPECTED_COSMREG_VERSION="${EXPECTED_COSMREG_VERSION:-0.2.5}"
 EXPECTED_CHAT_TEMPLATE_SHA256="${EXPECTED_CHAT_TEMPLATE_SHA256:-a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}"
 
 # Paths (force all cache dirs onto fast local /root disk; RunPod templates sometimes pre-set
 # UV_CACHE_DIR=/workspace/.cache/uv on an Object Store FUSE mount where chmod fails with EPERM)
+WORKSPACE_ROOT="${WORKSPACE_ROOT:-/workspace}"
 REPO_DIR="${REPO_DIR:-/root/cosmreg-gym}"
 PRIME_RL_DIR="${PRIME_RL_DIR:-/root/prime-rl}"
 HF_HOME="${HF_HOME_OVERRIDE:-/root/hf_cache}"
@@ -67,29 +81,52 @@ TORCH_EXTENSIONS_DIR="/root/.cache/torch_extensions"
 FLASHINFER_WORKSPACE_BASE="/root/.cache/flashinfer"
 TMPDIR="/tmp"
 MODEL_DIR="${MODEL_DIR:-/workspace/merged/sft_v3_step160_bf16}"
-PERSIST_RUN_ROOT="${RUN_ROOT:-/workspace/runs/stage3}"
+PERSIST_RUN_ROOT="${RUN_ROOT:-${WORKSPACE_ROOT}/runs/stage3}"
 USE_LOCAL_RUN_DIR="${USE_LOCAL_RUN_DIR:-1}"
 SHM_INIT_FREE_GB="$(df -BG --output=avail /dev/shm 2>/dev/null | tail -n 1 | tr -dc '0-9' || echo 0)"
-if [[ "${USE_LOCAL_RUN_DIR}" == "1" && -n "${SHM_INIT_FREE_GB}" && "${SHM_INIT_FREE_GB}" -ge 70 ]]; then
+if [[ -n "${RUN_ROOT_OVERRIDE:-}" ]]; then
+  RUN_ROOT="${RUN_ROOT_OVERRIDE}"
+elif [[ "${USE_LOCAL_RUN_DIR}" == "1" && -n "${SHM_INIT_FREE_GB}" && "${SHM_INIT_FREE_GB}" -ge 70 ]]; then
   # On RunPod Object Store (FUSE.GEESEFS), writing one 18 GiB DCP checkpoint takes ~7 min.
-  # With dryrun5 TOML `ckpt.keep_last = 1`, peak /dev/shm usage is ~17.5 GiB staged model +
-  # ~37 GiB checkpoint swap = ~55 GiB (leaving >175 GiB free on a 234 GiB /dev/shm 2x H100 pod).
+  # With `ckpt.keep_last = 1`, peak /dev/shm usage is ~17.5 GiB staged model + ~37 GiB checkpoint
+  # swap = ~55 GiB (leaving >175 GiB free on a 234 GiB /dev/shm 2x H100 pod).
+  # Compact LoRA adapters (~173 MB each) are persisted to /workspace immediately as written;
+  # 18 GiB RAM checkpoints are NEVER copied to /workspace.
   RUN_ROOT="/dev/shm/phase_d_runs"
 else
   RUN_ROOT="${PERSIST_RUN_ROOT}"
 fi
-RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-grpo-qwen35-9b-lora-dryrun5}"
-RUN_DIR="${RUN_ROOT}/${RUN_NAME}"
-RL_TOML_REL="configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml"
-RL_LOG="${PERSIST_RUN_ROOT}/${RUN_NAME}_rl.log"
-REPORT_JSON="${PERSIST_RUN_ROOT}/phase_d_dryrun5_gate_report.json"
-SHIFT_JSON="${RUN_DIR}/step1_vllm_shift.json"
-UPLOAD_DIR="${UPLOAD_DIR:-/workspace/phase_d_dryrun5_upload}"
-TIMINGS_JSON="${UPLOAD_DIR}/timings.json"
-VRAM_LOG="/tmp/phase_d_dryrun5_vram.log"
 
-# Cap & preflight thresholds (strict $6 cap at $8.75/hr on 2x H100 -> 41 min = 2460s)
-MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-2460}"
+if [[ "${RUN_MODE}" == "pilot30" ]]; then
+  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v025-grpo-qwen35-9b-lora-pilot30}"
+  RL_TOML_REL="${RL_TOML_REL:-configs/stage3/rl_grpo_qwen3_5_9b.toml}"
+  EXPECTED_MAX_STEPS="${EXPECTED_MAX_STEPS:-30}"
+  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-9000}"
+  UPLOAD_DIR="${UPLOAD_DIR:-${WORKSPACE_ROOT}/phase_d_pilot30_upload}"
+  ADAPTER_SAVE_DIR="${ADAPTER_SAVE_DIR:-${WORKSPACE_ROOT}/adapters/${RUN_NAME}}"
+  ADAPTER_SAVE_STEPS="${ADAPTER_SAVE_STEPS:-10,20,30}"
+  REPORT_JSON="${PERSIST_RUN_ROOT}/phase_d_pilot30_gate_report.json"
+  VRAM_LOG="/tmp/phase_d_pilot30_vram.log"
+  LOCK_FILE="/tmp/phase_d_pilot30.lock"
+else
+  RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-grpo-qwen35-9b-lora-dryrun5}"
+  RL_TOML_REL="${RL_TOML_REL:-configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml}"
+  EXPECTED_MAX_STEPS="${EXPECTED_MAX_STEPS:-5}"
+  MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-2460}"
+  UPLOAD_DIR="${UPLOAD_DIR:-${WORKSPACE_ROOT}/phase_d_dryrun5_upload}"
+  ADAPTER_SAVE_DIR="${ADAPTER_SAVE_DIR:-${WORKSPACE_ROOT}/adapters/${RUN_NAME}}"
+  ADAPTER_SAVE_STEPS="${ADAPTER_SAVE_STEPS:-}"
+  REPORT_JSON="${PERSIST_RUN_ROOT}/phase_d_dryrun5_gate_report.json"
+  VRAM_LOG="/tmp/phase_d_dryrun5_vram.log"
+  LOCK_FILE="/tmp/phase_d_dryrun5.lock"
+fi
+
+RUN_DIR="${RUN_ROOT}/${RUN_NAME}"
+RL_LOG="${PERSIST_RUN_ROOT}/${RUN_NAME}_rl.log"
+SHIFT_JSON="${RUN_DIR}/step1_vllm_shift.json"
+TIMINGS_JSON="${UPLOAD_DIR}/timings.json"
+
+# Cap & preflight thresholds (keep 20-min step-1 abort across both modes)
 STEP1_START_DEADLINE_SECONDS="${STEP1_START_DEADLINE_SECONDS:-1200}"
 AUTO_STOP_POD="${AUTO_STOP_POD:-1}"
 GPU_HOURLY_RATE_USD="${GPU_HOURLY_RATE_USD:-8.75}"
@@ -101,6 +138,7 @@ MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-20}"
 ALLOW_EXISTING_RUN_DIR="${ALLOW_EXISTING_RUN_DIR:-0}"
 STAGE_MODEL_LOCAL="${STAGE_MODEL_LOCAL:-1}"
 SKIP_INSTALL="${SKIP_INSTALL:-0}"
+ADAPTER_POLL_INTERVAL_S="${ADAPTER_POLL_INTERVAL_S:-1.0}"
 
 # Phase timing accumulators (seconds; empty until phase finishes)
 DUR_COSMREG_INSTALL_S=""
@@ -125,7 +163,70 @@ export WANDB_MODE="disabled"
 WATCHDOG_PID=""
 VRAM_MON_PID=""
 STEP1_SNAP_PID=""
+ADAPTER_WATCH_PID=""
 CLEANUP_RAN=0
+
+resolve_adapter_helper() {
+  if [[ -f "${REPO_DIR}/scripts/persist_grpo_adapters.py" ]]; then
+    echo "${REPO_DIR}/scripts/persist_grpo_adapters.py"
+  elif [[ -f "${SCRIPT_DIR}/persist_grpo_adapters.py" ]]; then
+    echo "${SCRIPT_DIR}/persist_grpo_adapters.py"
+  else
+    echo ""
+  fi
+}
+
+persist_newest_adapter_to_workspace() {
+  local trigger="${1:-crash}"
+  local target_run_dir="${2:-${RUN_DIR}}"
+  local helper
+  helper="$(resolve_adapter_helper)"
+  if [[ -z "${helper}" || -z "${ADAPTER_SAVE_DIR}" || ! -d "${target_run_dir}/broadcasts" ]]; then
+    return 0
+  fi
+  mkdir -p "${ADAPTER_SAVE_DIR}" "${UPLOAD_DIR}" 2>/dev/null || true
+  python3 "${helper}" save-newest \
+    --run-dir "${target_run_dir}" \
+    --dest-dir "${ADAPTER_SAVE_DIR}" \
+    --target-steps "${ADAPTER_SAVE_STEPS}" \
+    --trigger "${trigger}" || true
+  if [[ -f "${ADAPTER_SAVE_DIR}/adapter_manifest.json" ]]; then
+    cp -f "${ADAPTER_SAVE_DIR}/adapter_manifest.json" "${UPLOAD_DIR}/adapter_manifest.json" 2>/dev/null || true
+  fi
+}
+
+start_adapter_watcher() {
+  local helper
+  helper="$(resolve_adapter_helper)"
+  if [[ -z "${helper}" || -z "${ADAPTER_SAVE_STEPS}" || -z "${ADAPTER_SAVE_DIR}" ]]; then
+    return 0
+  fi
+  mkdir -p "${ADAPTER_SAVE_DIR}" 2>/dev/null || true
+  (
+    exec 9>&- 2>/dev/null || true
+    exec python3 "${helper}" watch \
+      --run-dir "${RUN_DIR}" \
+      --dest-dir "${ADAPTER_SAVE_DIR}" \
+      --target-steps "${ADAPTER_SAVE_STEPS}" \
+      --poll-interval "${ADAPTER_POLL_INTERVAL_S}"
+  ) &
+  ADAPTER_WATCH_PID=$!
+}
+
+stop_adapter_watcher() {
+  if [[ -z "${ADAPTER_WATCH_PID}" ]]; then
+    return 0
+  fi
+  local child
+  for child in $(ps -o pid= --ppid "${ADAPTER_WATCH_PID}" 2>/dev/null || true); do
+    kill -TERM "${child}" 2>/dev/null || true
+  done
+  if kill -0 "${ADAPTER_WATCH_PID}" 2>/dev/null; then
+    kill -TERM "${ADAPTER_WATCH_PID}" 2>/dev/null || true
+    wait "${ADAPTER_WATCH_PID}" 2>/dev/null || true
+  fi
+  ADAPTER_WATCH_PID=""
+}
 
 write_timings_json() {
   local out_file="${1:-${TIMINGS_JSON}}"
@@ -231,11 +332,16 @@ cleanup() {
     kill "${STEP1_SNAP_PID}" 2>/dev/null || true
     wait "${STEP1_SNAP_PID}" 2>/dev/null || true
   fi
-  # Always persist compact logs, metrics, timings, and any traces onto /workspace before pod stop
-  if [[ -d "/workspace" ]]; then
+  stop_adapter_watcher
+  # Always persist newest LoRA adapter (NEVER 18 GB checkpoints) + compact logs/metrics/timings/traces
+  if [[ -d "${WORKSPACE_ROOT}" ]]; then
     mkdir -p "${UPLOAD_DIR}" 2>/dev/null || true
-    write_timings_json "${TIMINGS_JSON}"
     if [[ -d "${RUN_DIR}" ]]; then
+      local trigger_name="crash"
+      if [[ "${exit_code}" == "0" ]]; then
+        trigger_name="exit_ok"
+      fi
+      persist_newest_adapter_to_workspace "${trigger_name}" "${RUN_DIR}"
       local latest_att
       latest_att="$(ls -dt "${RUN_DIR}"/logs/attempt_* 2>/dev/null | head -n 1 || true)"
       if [[ -n "${latest_att}" ]]; then
@@ -244,6 +350,9 @@ cleanup() {
         done
       fi
       cp -f "${RUN_DIR}/monitors/file/metrics.jsonl" "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
+      if [[ -f "${UPLOAD_DIR}/metrics.jsonl" ]]; then
+        gzip -kf "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
+      fi
       cp -f "${SHIFT_JSON}" "${UPLOAD_DIR}/step1_vllm_shift.json" 2>/dev/null || true
       cp -f "${RL_LOG}" "${UPLOAD_DIR}/rl_launch.log" 2>/dev/null || true
       if [[ -d "${RUN_DIR}/monitors/file/traces/stream" && ! -f "${UPLOAD_DIR}/traces_all.jsonl.gz" && ! -f "${UPLOAD_DIR}/traces_all_part00.jsonl.gz" && -x "${PRIME_RL_DIR}/.venv/bin/python" ]]; then
@@ -254,15 +363,16 @@ dr5.stage_all_traces_gzip(Path('${RUN_DIR}/monitors/file/traces/stream'), Path('
 " 2>/dev/null || true
       fi
     fi
+    write_timings_json "${TIMINGS_JSON}"
   fi
-  echo "=== Final /workspace & /dev/shm disk usage ==="
-  df -h /workspace /dev/shm || true
+  echo "=== Final ${WORKSPACE_ROOT} & /dev/shm disk usage ==="
+  df -h "${WORKSPACE_ROOT}" /dev/shm || true
   if [[ "${AUTO_STOP_POD}" == "1" && -n "${RUNPOD_POD_ID:-}" ]]; then
     echo "AUTO_STOP_POD=1 (exit=${exit_code}): stopping RunPod pod ${RUNPOD_POD_ID}..."
     if command -v runpodctl >/dev/null 2>&1; then
       runpodctl stop pod "${RUNPOD_POD_ID}" || true
       echo "IMPORTANT: Pod ${RUNPOD_POD_ID} has been STOPPED (GPU compute billing paused), NOT terminated."
-      echo "           After retrieving ${UPLOAD_DIR}, click TERMINATE in the RunPod console to release storage."
+      echo "           After retrieving ${UPLOAD_DIR} and ${ADAPTER_SAVE_DIR}, click TERMINATE in the RunPod console to release storage."
     else
       echo "WARNING: runpodctl not found; please STOP/TERMINATE pod ${RUNPOD_POD_ID} manually!" >&2
     fi
@@ -271,27 +381,16 @@ dr5.stage_all_traces_gzip(Path('${RUN_DIR}/monitors/file/traces/stream'), Path('
   fi
   exit "${exit_code}"
 }
-trap 'echo "Received termination signal; triggering cleanup..." >&2; exit 124' TERM INT
-trap cleanup EXIT
 
-# Prevent two copies of this launcher from colliding on /dev/shm or /root installs.
-# On lock contention, disable AUTO_STOP_POD before exiting so the duplicate never stops the live run.
-LOCK_FILE="/tmp/phase_d_dryrun5.lock"
-if command -v flock >/dev/null 2>&1; then
-  exec 9>"${LOCK_FILE}"
-  if ! flock -n 9; then
-    echo "ERROR: Another instance of runpod_phase_d_grpo_dryrun5.sh is already running (lock: ${LOCK_FILE}). Exiting duplicate without stopping pod." >&2
-    AUTO_STOP_POD=0
-    exit 1
+start_watchdog() {
+  # Launch 2-stage watchdog immediately so even a hung foreground trainer/engine cannot burn GPU hours:
+  #   Stage A (minute 20 / STEP1_START_DEADLINE_SECONDS): abort & stop pod if trainer step 1 hasn't started.
+  #   Stage B (MAX_RUNTIME_SECONDS: 41m for dryrun5, 150m for pilot30): hard spend cap.
+  # Bash defers TERM traps until foreground commands exit, so the watchdog directly kills descendants +
+  # the process group, persists the newest LoRA adapter (never 18 GB checkpoints), and calls runpodctl stop pod itself.
+  if [[ "${MAX_RUNTIME_SECONDS}" -le 0 ]]; then
+    return 0
   fi
-fi
-
-# Launch 2-stage watchdog immediately so even a hung foreground trainer/engine cannot burn GPU hours:
-#   Stage A (minute 20 / STEP1_START_DEADLINE_SECONDS): abort & stop pod if trainer step 1 hasn't started.
-#   Stage B (minute 41 / MAX_RUNTIME_SECONDS): hard $6 spend cap at $8.75/hr.
-# Bash defers TERM traps until foreground commands exit, so the watchdog directly kills descendants +
-# the process group and calls runpodctl stop pod itself.
-if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
   MAIN_PID="$$"
   MAIN_PGID="$(ps -o pgid= -p "${MAIN_PID}" 2>/dev/null | tr -d ' ' || true)"
   (
@@ -359,14 +458,15 @@ if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
       kill -TERM -"${MAIN_PGID}" 2>/dev/null || true
     fi
     kill -TERM "${MAIN_PID}" 2>/dev/null || true
-    sleep 5
+    sleep "${WATCHDOG_KILL_GRACE_SECONDS:-5}"
     _kill_descendants KILL "${MAIN_PID}"
 
-    # Preserve compact logs/metrics/timings from /dev/shm to /workspace before stopping the pod
-    if [[ -d "/workspace" ]]; then
+    # Preserve newest LoRA adapter (NEVER 18 GB checkpoints) + compact logs/metrics/traces/timings before pod stop
+    if [[ -d "${WORKSPACE_ROOT}" ]]; then
       mkdir -p "${UPLOAD_DIR}" 2>/dev/null || true
       wd_run="$(ls -dt "${RUN_ROOT}"/"${RUN_NAME}"* 2>/dev/null | head -n 1 || true)"
       if [[ -n "${wd_run}" && -d "${wd_run}" ]]; then
+        persist_newest_adapter_to_workspace "watchdog" "${wd_run}"
         wd_att="$(ls -dt "${wd_run}"/logs/attempt_* 2>/dev/null | head -n 1 || true)"
         if [[ -n "${wd_att}" ]]; then
           for lf in trainer.log orchestrator.log inference.log router.log; do
@@ -374,6 +474,9 @@ if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
           done
         fi
         cp -f "${wd_run}/monitors/file/metrics.jsonl" "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
+        if [[ -f "${UPLOAD_DIR}/metrics.jsonl" ]]; then
+          gzip -kf "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
+        fi
         if [[ -d "${wd_run}/monitors/file/traces/stream" && -x "${PRIME_RL_DIR}/.venv/bin/python" ]]; then
           PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" timeout -k 5 60 "${PRIME_RL_DIR}/.venv/bin/python" -c "
 from pathlib import Path
@@ -397,11 +500,33 @@ dr5.stage_all_traces_gzip(Path('${wd_run}/monitors/file/traces/stream'), Path('$
     fi
   ) &
   WATCHDOG_PID=$!
+}
+
+# Allow local tests to source the real functions (watcher, watchdog, cleanup) without launching RunPod preflight
+if [[ "${RUNPOD_PHASE_D_LIB_ONLY:-0}" == "1" ]]; then
+  return 0 2>/dev/null || exit 0
 fi
 
-echo "=== CosmReg-Gym Stage 3 Phase D — 5-Step GRPO Dry-Run Launcher ==="
+trap 'echo "Received termination signal; triggering cleanup..." >&2; exit 124' TERM INT
+trap cleanup EXIT
+
+# Prevent two copies of this launcher from colliding on /dev/shm or /root installs.
+# On lock contention, disable AUTO_STOP_POD before exiting so the duplicate never stops the live run.
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"${LOCK_FILE}"
+  if ! flock -n 9; then
+    echo "ERROR: Another instance of runpod_phase_d_grpo_dryrun5.sh (${RUN_MODE}) is already running (lock: ${LOCK_FILE}). Exiting duplicate without stopping pod." >&2
+    AUTO_STOP_POD=0
+    exit 1
+  fi
+fi
+
+start_watchdog
+
+echo "=== CosmReg-Gym Stage 3 Phase D — GRPO Launcher (RUN_MODE=${RUN_MODE}, max_steps=${EXPECTED_MAX_STEPS}) ==="
 echo "cosmreg-gym commit=${REPO_COMMIT:-<UNSET>} (branch=${REPO_BRANCH}) | prime-rl commit=${PRIME_RL_COMMIT} | vLLM==${VLLM_VERSION}"
-echo "MODEL_DIR=${MODEL_DIR} | RUN_DIR=${RUN_DIR} | GPU_HOURLY_RATE_USD=${GPU_HOURLY_RATE_USD} | MAX_RUNTIME_SECONDS=${MAX_RUNTIME_SECONDS}s | STEP1_START_DEADLINE_SECONDS=${STEP1_START_DEADLINE_SECONDS}s | AUTO_STOP_POD=${AUTO_STOP_POD}"
+echo "MODEL_DIR=${MODEL_DIR} | RUN_DIR=${RUN_DIR} | ADAPTER_SAVE_DIR=${ADAPTER_SAVE_DIR} (steps=${ADAPTER_SAVE_STEPS:-none})"
+echo "GPU_HOURLY_RATE_USD=${GPU_HOURLY_RATE_USD} | MAX_RUNTIME_SECONDS=${MAX_RUNTIME_SECONDS}s | STEP1_START_DEADLINE_SECONDS=${STEP1_START_DEADLINE_SECONDS}s | AUTO_STOP_POD=${AUTO_STOP_POD}"
 
 # ---------------------------------------------------------------------------
 # [0/5] Preflight checks BEFORE any install, clone, or model download
@@ -510,7 +635,7 @@ print(f'  Verified {p}: passed=True, merged_val_loss={pg.get(\"merged_val_loss\"
   fi
 fi
 
-# 0e. Collision guard on dry-run output directory:
+# 0e. Collision guard on output directory and persisted adapter directory:
 if [[ -e "${RUN_DIR}" ]]; then
   if compgen -G "${RUN_DIR}/checkpoints/step_*" >/dev/null 2>&1; then
     if [[ "${ALLOW_EXISTING_RUN_DIR}" != "1" ]]; then
@@ -522,8 +647,13 @@ if [[ -e "${RUN_DIR}" ]]; then
     RUN_DIR="${RUN_ROOT}/${RUN_NAME}"
     RL_LOG="${PERSIST_RUN_ROOT}/${RUN_NAME}_rl.log"
     SHIFT_JSON="${RUN_DIR}/step1_vllm_shift.json"
-    echo "  NOTE: Prior 0-checkpoint run dir detected; switched to fresh RUN_NAME=${RUN_NAME} (RUN_DIR=${RUN_DIR})."
+    ADAPTER_SAVE_DIR="${WORKSPACE_ROOT}/adapters/${RUN_NAME}"
+    echo "  NOTE: Prior 0-checkpoint run dir detected; switched to fresh RUN_NAME=${RUN_NAME} (RUN_DIR=${RUN_DIR}, ADAPTER_SAVE_DIR=${ADAPTER_SAVE_DIR})."
   fi
+fi
+if [[ -n "${ADAPTER_SAVE_STEPS}" && -f "${ADAPTER_SAVE_DIR}/adapter_manifest.json" && "${ALLOW_EXISTING_RUN_DIR}" != "1" ]]; then
+  echo "PREFLIGHT FAIL: Adapter output dir '${ADAPTER_SAVE_DIR}' already contains adapter_manifest.json! Set RUN_NAME_OVERRIDE=... or ADAPTER_SAVE_DIR=... (or ALLOW_EXISTING_RUN_DIR=1)." >&2
+  PREFLIGHT_FAIL=1
 fi
 
 if [[ "${PREFLIGHT_FAIL}" != "0" ]]; then
@@ -532,7 +662,7 @@ if [[ "${PREFLIGHT_FAIL}" != "0" ]]; then
 fi
 echo "Preflight PASSED."
 
-mkdir -p "${HF_HOME}" "${PERSIST_RUN_ROOT}" "${RUN_ROOT}" "${UPLOAD_DIR}"
+mkdir -p "${HF_HOME}" "${PERSIST_RUN_ROOT}" "${RUN_ROOT}" "${UPLOAD_DIR}" "${ADAPTER_SAVE_DIR}"
 
 # ---------------------------------------------------------------------------
 # [1/5] Setup uv & cosmreg-gym (pinned to exact REPO_COMMIT)
@@ -769,17 +899,21 @@ async def _verify_tool_schemas() -> None:
 
 asyncio.run(_verify_tool_schemas())
 
-# 3. Parse RLConfig under prime-rl@ae84c92 schema & enforce strict dry-run invariants
+# 3. Parse RLConfig under prime-rl@ae84c92 schema & enforce strict GRPO invariants
+import cosmreg
+assert cosmreg.__version__ == '${EXPECTED_COSMREG_VERSION}', f'Expected cosmreg==${EXPECTED_COSMREG_VERSION}, got {cosmreg.__version__}'
 toml_path = Path('${RL_TOML}')
 assert toml_path.is_file(), f'Missing RL TOML: {toml_path}'
 sys.argv = ['rl', '@', str(toml_path), '--output-dir', '${RUN_ROOT}', '--model.name', '${SERVED_MODEL_DIR}', '--run.name', '${RUN_NAME}', '--no-dashboard']
 rc = cli(RLConfig)
 assert rc.mode == 'rl', f'Expected mode=rl, got {rc.mode}'
-assert rc.max_steps == 5, f'Expected max_steps=5 for dryrun5, got {rc.max_steps}'
-assert rc.orchestrator.batch_size == 32, f'Expected dryrun5 batch_size=32, got {rc.orchestrator.batch_size}'
+assert rc.max_steps == int('${EXPECTED_MAX_STEPS}'), f'Expected max_steps=${EXPECTED_MAX_STEPS} for RUN_MODE=${RUN_MODE}, got {rc.max_steps}'
+assert rc.orchestrator.batch_size == 32, f'Expected batch_size=32, got {rc.orchestrator.batch_size}'
 assert rc.orchestrator.train.group_size == 8, f'Expected group_size=8, got {rc.orchestrator.train.group_size}'
+assert rc.orchestrator.max_staleness == 1, f'Expected max_staleness=1, got {rc.orchestrator.max_staleness}'
 assert rc.orchestrator.concurrency.max_inflight == 64, f'Expected max_inflight=64, got {rc.orchestrator.concurrency.max_inflight}'
-assert rc.ckpt is not None and rc.ckpt.keep_last == 1, f'Expected dryrun5 ckpt.keep_last=1, got {rc.ckpt}'
+assert abs(float(rc.trainer.optim.lr) - 2e-5) < 1e-12, f'Expected lr=2e-5, got {rc.trainer.optim.lr}'
+assert rc.ckpt is not None and rc.ckpt.keep_last == 1, f'Expected ckpt.keep_last=1, got {rc.ckpt}'
 assert rc.model.name == '${SERVED_MODEL_DIR}', f'Expected model.name=${SERVED_MODEL_DIR}, got {rc.model.name}'
 assert str(rc.output_dir) == '${RUN_ROOT}', f'Expected output_dir=${RUN_ROOT}, got {rc.output_dir}'
 assert str(rc.run_dir) == '${RUN_DIR}', f'Expected run_dir=${RUN_DIR}, got {rc.run_dir}'
@@ -787,7 +921,7 @@ assert rc.deployment.gpus_per_node == 2 and rc.deployment.num_train_gpus == 1 an
 assert rc.trainer.model.compile is None, f'Expected compile=None, got {rc.trainer.model.compile!r}'
 assert rc.trainer.model.lora is not None and rc.trainer.model.lora.merge_for_inference is False
 assert rc.weight_broadcast.type == 'filesystem'
-assert not rc.orchestrator.eval, 'Dry-run must not run evals (no ood_test)!'
+assert not rc.orchestrator.eval, 'GRPO training config must not run evals (no ood_test)!'
 # 4. Assert prime-rl's own validate_run_dir accepts rc.run_dir before launching [4/5]
 if '${ALLOW_EXISTING_RUN_DIR}' != '1':
     from prime_rl.utils.pathing import validate_run_dir
@@ -809,14 +943,18 @@ ts_cfg = src.env.taskset
 assert ts_cfg.split == 'train', f'Expected split=train (no ood_test), got {ts_cfg.split}'
 assert ts_cfg.difficulty == 'messy_compound'
 assert ts_cfg.start_index >= 4000, f'Expected start_index>=4000, got {ts_cfg.start_index}'
+rl_seed_set = set(range(ts_cfg.start_index, ts_cfg.start_index + ts_cfg.num_examples))
 disjoint = pf.assert_sft_rl_seed_disjointness(
     sft_train_seeds=range(pf.SFT_TRAIN_MAX_SEED + 1),
     sft_val_seeds=range(pf.SFT_VAL50_SEED_MIN, pf.SFT_VAL50_SEED_MAX + 1),
     rl_train_seeds=range(ts_cfg.start_index, ts_cfg.start_index + ts_cfg.num_examples),
 )
-assert not (set(range(3000, 3030)) & set(range(ts_cfg.start_index, ts_cfg.start_index + ts_cfg.num_examples)))
+assert not (set(range(3000, 3030)) & rl_seed_set), 'RL train seeds must be disjoint from fresh train30 (3000..3029)!'
+assert not (set(range(5000, 5200)) & rl_seed_set), 'RL train seeds must be disjoint from pilot eval seeds (5000..5199)!'
 inf_cfg = rc.resolved_inference()
 print('Resolved RLConfig verified:', json.dumps({
+    'cosmreg_version': cosmreg.__version__,
+    'run_mode': '${RUN_MODE}',
     'run_name': rc.run.name,
     'run_dir': str(rc.run_dir),
     'model_name': rc.model.name,
@@ -834,6 +972,8 @@ print('Resolved RLConfig verified:', json.dumps({
     'num_examples': ts_cfg.num_examples,
     'split': ts_cfg.split,
     'infer_enable_lora': inf_cfg.vllm.enable_lora,
+    'adapter_save_dir': '${ADAPTER_SAVE_DIR}',
+    'adapter_save_steps': '${ADAPTER_SAVE_STEPS}',
     'disjoint': disjoint,
 }, indent=2))
 "
@@ -851,10 +991,10 @@ DUR_PREFLIGHT3_S="$(( $(date +%s) - T_P3_START ))"
 echo "[TIMING] preflight assertions + rl --dry-run: ${DUR_PREFLIGHT3_S}s"
 
 # ---------------------------------------------------------------------------
-# [4/5] Launch 5-Step GRPO Dry Run + Continuous Per-GPU VRAM Monitor
+# [4/5] Launch GRPO Training + VRAM Monitor + Live Adapter Persister
 # ---------------------------------------------------------------------------
 T_P4_START="$(date +%s)"
-echo "[4/5] Launching prime-rl 5-step GRPO dry run (${RL_TOML}, output_dir=${RUN_ROOT}, model=${SERVED_MODEL_DIR}, run.name=${RUN_NAME}) -> ${RL_LOG}..."
+echo "[4/5] Launching prime-rl GRPO (${RUN_MODE}, max_steps=${EXPECTED_MAX_STEPS}, toml=${RL_TOML}, output_dir=${RUN_ROOT}, model=${SERVED_MODEL_DIR}, run.name=${RUN_NAME}) -> ${RL_LOG}..."
 rm -f "${VRAM_LOG}"
 (
   exec 9>&- 2>/dev/null || true
@@ -865,7 +1005,7 @@ rm -f "${VRAM_LOG}"
 ) &
 VRAM_MON_PID=$!
 
-# Snapshot native `broadcasts/step_1` (170 MB PEFT adapter) as soon as `.finished` appears,
+# Snapshot native `broadcasts/step_1` (170 MB PEFT adapter) in RAM as soon as `.finished` appears,
 # before `WeightSender._clean` deletes it at step 3, so Gate 2 can test the exact broadcast bytes.
 SAVED_STEP1_BROADCAST_DIR="${RUN_DIR}/saved_step1_broadcast"
 (
@@ -881,6 +1021,10 @@ SAVED_STEP1_BROADCAST_DIR="${RUN_DIR}/saved_step1_broadcast"
   done
 ) &
 STEP1_SNAP_PID=$!
+
+# Live LoRA adapter watcher: copies target steps (e.g., 10, 20, 30) to /workspace immediately
+# upon `.finished` and verifies exact byte size + SHA-256 (never copies 18 GB checkpoints/).
+start_adapter_watcher
 
 RL_RC=0
 (
@@ -906,7 +1050,7 @@ RL_RC=0
 ) || RL_RC=$?
 
 DUR_RL_WALL_S="$(( $(date +%s) - T_P4_START ))"
-echo "[TIMING] prime-rl 5-step RL wall time: ${DUR_RL_WALL_S}s (exit=${RL_RC})"
+echo "[TIMING] prime-rl ${RUN_MODE} (${EXPECTED_MAX_STEPS}-step) wall time: ${DUR_RL_WALL_S}s (exit=${RL_RC})"
 
 if [[ -n "${VRAM_MON_PID}" ]] && kill -0 "${VRAM_MON_PID}" 2>/dev/null; then
   kill "${VRAM_MON_PID}" 2>/dev/null || true
@@ -918,8 +1062,16 @@ if [[ -n "${STEP1_SNAP_PID}" ]] && kill -0 "${STEP1_SNAP_PID}" 2>/dev/null; then
   wait "${STEP1_SNAP_PID}" 2>/dev/null || true
   STEP1_SNAP_PID=""
 fi
+stop_adapter_watcher
 
-echo "=== prime-rl dryrun5 exited with code ${RL_RC} ==="
+# Synchronous post-RL adapter sweep before any post-run GPU steps (saves final step_30 or newest on crash)
+if [[ "${RL_RC}" == "0" ]]; then
+  persist_newest_adapter_to_workspace "post_run_final" "${RUN_DIR}"
+else
+  persist_newest_adapter_to_workspace "crash" "${RUN_DIR}"
+fi
+
+echo "=== prime-rl ${RUN_MODE} exited with code ${RL_RC} ==="
 LATEST_ATTEMPT="$(ls -dt "${RUN_DIR}"/logs/attempt_* 2>/dev/null | head -n 1 || true)"
 if [[ -n "${LATEST_ATTEMPT}" ]]; then
   echo "Attempt log dir: ${LATEST_ATTEMPT}"
@@ -936,17 +1088,28 @@ if [[ -n "${LATEST_ATTEMPT}" ]]; then
 fi
 
 if [[ "${RL_RC}" != "0" ]]; then
-  echo "ERROR: prime-rl 5-step GRPO dry run failed (exit=${RL_RC})." >&2
+  echo "ERROR: prime-rl ${RUN_MODE} GRPO run failed (exit=${RL_RC})." >&2
   exit "${RL_RC}"
+fi
+
+# Verify all required LoRA adapters (e.g. 10, 20, 30) exist and pass SHA-256 verification on /workspace
+ADAPTER_VERIFY_RC=0
+if [[ -n "${ADAPTER_SAVE_STEPS}" && -n "${ADAPTER_SAVE_DIR}" ]]; then
+  ADAPTER_HELPER="$(resolve_adapter_helper)"
+  echo "Verifying persisted LoRA adapters (${ADAPTER_SAVE_STEPS}) in ${ADAPTER_SAVE_DIR}..."
+  python3 "${ADAPTER_HELPER}" verify \
+    --dest-dir "${ADAPTER_SAVE_DIR}" \
+    --required-steps "${ADAPTER_SAVE_STEPS}" || ADAPTER_VERIFY_RC=$?
+  ls -lh "${ADAPTER_SAVE_DIR}" "${ADAPTER_SAVE_DIR}"/step_* 2>/dev/null || true
 fi
 
 # Give GPU processes a few seconds to release memory before live Gate 2 vLLM shift check
 sleep 5
 
 # ---------------------------------------------------------------------------
-# [5/5] Gate 2 Live vLLM Shift Check + Full 5-Gate Report + All-Traces Upload
+# [5/5] Gate 2 Live vLLM Shift Check + Full 5-Gate Report + Compact Artifact Staging
 # ---------------------------------------------------------------------------
-echo "[5/5] Running Gate 2 live vLLM==${VLLM_VERSION} step_1 (& latest broadcast) logprob shift check & all 5 Part C dry-run gates..."
+echo "[5/5] Running Gate 2 live vLLM==${VLLM_VERSION} step_1 (& latest broadcast) logprob shift check & all 5 Part C gates..."
 T_SHIFT_START="$(date +%s)"
 STEP1_BROADCAST_DIR="${SAVED_STEP1_BROADCAST_DIR}"
 if [[ ! -f "${STEP1_BROADCAST_DIR}/adapter_model.safetensors" ]]; then
@@ -999,12 +1162,19 @@ PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
 DUR_VERIFY_S="$(( $(date +%s) - T_VERIFY_START ))"
 echo "[TIMING] 5-gate verification: ${DUR_VERIFY_S}s"
 
-# Stage ALL traces + compact (<10 MB each) artifacts for upload/offline re-scoring
-echo "Staging ALL traces and dry-run artifacts into ${UPLOAD_DIR}..."
-cp -f "${REPORT_JSON}" "${UPLOAD_DIR}/phase_d_dryrun5_gate_report.json" 2>/dev/null || true
+# Stage ALL traces + compact (<10 MB each) artifacts for upload/offline re-scoring (NEVER 18 GB checkpoints)
+echo "Staging ALL traces and compact artifacts into ${UPLOAD_DIR}..."
+REPORT_BASENAME="$(basename "${REPORT_JSON}")"
+cp -f "${REPORT_JSON}" "${UPLOAD_DIR}/${REPORT_BASENAME}" 2>/dev/null || true
 cp -f "${SHIFT_JSON}" "${UPLOAD_DIR}/step1_vllm_shift.json" 2>/dev/null || true
 cp -f "${RUN_DIR}/monitors/file/metrics.jsonl" "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
+if [[ -f "${UPLOAD_DIR}/metrics.jsonl" ]]; then
+  gzip -kf "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
+fi
 cp -f "${RL_LOG}" "${UPLOAD_DIR}/rl_launch.log" 2>/dev/null || true
+if [[ -f "${ADAPTER_SAVE_DIR}/adapter_manifest.json" ]]; then
+  cp -f "${ADAPTER_SAVE_DIR}/adapter_manifest.json" "${UPLOAD_DIR}/adapter_manifest.json" 2>/dev/null || true
+fi
 if [[ -n "${LATEST_ATTEMPT}" ]]; then
   cp -f "${LATEST_ATTEMPT}/trainer.log" "${UPLOAD_DIR}/trainer.log" 2>/dev/null || true
   cp -f "${LATEST_ATTEMPT}/orchestrator.log" "${UPLOAD_DIR}/orchestrator.log" 2>/dev/null || true
@@ -1023,11 +1193,19 @@ write_timings_json "${TIMINGS_JSON}"
 echo "=== Phase Timings (${TIMINGS_JSON}) ==="
 cat "${TIMINGS_JSON}" || true
 
-echo "=== Phase D 5-Step GRPO Dry-Run Artifacts (${UPLOAD_DIR}) ==="
+echo "=== Phase D GRPO (${RUN_MODE}) Upload Artifacts (${UPLOAD_DIR}) ==="
 ls -lh "${UPLOAD_DIR}" || true
+if [[ -d "${ADAPTER_SAVE_DIR}" ]]; then
+  echo "=== Persisted LoRA Adapters (${ADAPTER_SAVE_DIR}) ==="
+  ls -lh "${ADAPTER_SAVE_DIR}" "${ADAPTER_SAVE_DIR}"/step_* 2>/dev/null || true
+fi
 
+if [[ "${ADAPTER_VERIFY_RC}" != "0" ]]; then
+  echo "ERROR: Required LoRA adapter persistence/SHA-256 verification FAILED (exit=${ADAPTER_VERIFY_RC})!" >&2
+  exit "${ADAPTER_VERIFY_RC}"
+fi
 if [[ "${VERIFY_RC}" != "0" ]]; then
-  echo "ERROR: One or more Part C dry-run gates FAILED (verify exit=${VERIFY_RC}). Inspect ${REPORT_JSON}." >&2
+  echo "ERROR: One or more Part C gates FAILED (verify exit=${VERIFY_RC}). Inspect ${REPORT_JSON}." >&2
   exit "${VERIFY_RC}"
 fi
-echo "=== ALL 5 PART C DRY-RUN GATES PASSED! ==="
+echo "=== Phase D GRPO (${RUN_MODE}) COMPLETE — ALL GATES & ADAPTER SHA-256 VERIFICATIONS PASSED! ==="

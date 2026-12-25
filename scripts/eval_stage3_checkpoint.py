@@ -40,6 +40,7 @@ for _p in (str(_SRC_DIR), str(_SCRIPTS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from cosmreg import __version__ as COSMREG_BENCHMARK_VERSION
 from cosmreg.axis_attribution import AXIS_KEYS, aggregate_axis_stats
 from cosmreg.env import CosmRegEnv
 from cosmreg.generator.config import get_difficulty_preset
@@ -510,6 +511,7 @@ def run_stage3_split_eval(
     }
 
     eval_cfg: dict[str, Any] = {
+        "benchmark_version": COSMREG_BENCHMARK_VERSION,
         "provider": provider,
         "model": model,
         "checkpoint_label": checkpoint_label,
@@ -553,6 +555,7 @@ def run_stage3_split_eval(
 
     payload: dict[str, Any] = {
         "benchmark": "CosmReg-Gym",
+        "benchmark_version": COSMREG_BENCHMARK_VERSION,
         "gate": (
             f"Stage 3 Procedural Evaluation ({split} / {preset.name}, "
             f"seeds {start_seed}..{start_seed + count - 1}, rollouts={rollouts})"

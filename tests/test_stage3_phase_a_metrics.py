@@ -1636,13 +1636,9 @@ def test_phase_d_seed_disjointness_and_rl_configs_clean() -> None:
             rl_train_seeds=range(start_idx, start_idx + num_ex),
         )
         assert not (set(range(3000, 3030)) & set(range(start_idx, start_idx + num_ex)))
-        if cfg_name == "rl_grpo_qwen3_5_9b_dryrun5.toml":
-            assert orch["batch_size"] == 32
-            assert orch["concurrency"]["max_inflight"] == 64
-            assert parsed["ckpt"]["keep_last"] == 1
-        else:
-            assert orch["batch_size"] == 64
-            assert parsed["ckpt"]["keep_last"] == 3
+        assert orch["batch_size"] == 32
+        assert orch["concurrency"]["max_inflight"] == 64
+        assert parsed["ckpt"]["keep_last"] == 1
 
     # 3. Verify fresh-train eval (3000..3029) and RL train (4000..4029) have ZERO OOD_HOLDOUT_RULE_IDS leakage
     engine = RuleEngine()
@@ -2837,3 +2833,439 @@ def test_compound_missing_blocker_accepted_target_tokens_v_lot() -> None:
         }
     )
     assert verifier.verify(sc, wrong_lot).passed is False
+
+
+def test_phase_d_pilot30_toml_parity_and_v025_benchmark_version() -> None:
+    """Verify benchmark version is 0.2.5 and rl_grpo_qwen3_5_9b.toml matches dryrun5 except max_steps & run.name."""
+    import copy
+    import tomllib
+
+    import cosmreg
+
+    repo_root = Path(__file__).resolve().parents[1]
+    assert cosmreg.__version__ == "0.2.5"
+    pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["project"]["version"] == "0.2.5"
+
+    dry5 = tomllib.loads(
+        (repo_root / "configs" / "stage3" / "rl_grpo_qwen3_5_9b_dryrun5.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    pilot30 = tomllib.loads(
+        (repo_root / "configs" / "stage3" / "rl_grpo_qwen3_5_9b.toml").read_text(encoding="utf-8")
+    )
+
+    assert pilot30["max_steps"] == 30
+    assert dry5["max_steps"] == 5
+    assert pilot30["run"]["name"] == "cosmreg-v025-grpo-qwen35-9b-lora-pilot30"
+    assert pilot30["orchestrator"]["batch_size"] == 32
+    assert pilot30["orchestrator"]["train"]["group_size"] == 8
+    assert pilot30["orchestrator"]["max_staleness"] == 1
+    assert pilot30["orchestrator"]["concurrency"]["max_inflight"] == 64
+    assert abs(float(pilot30["trainer"]["optim"]["lr"]) - 2e-5) < 1e-12
+    assert pilot30["trainer"]["model"]["compile"] == "None"
+    assert pilot30["ckpt"] == {"interval": 1, "keep_last": 1}
+
+    # Normalize the only 2 allowed differences (max_steps & run.name) and assert byte-for-byte TOML dict identity
+    dry5_norm = copy.deepcopy(dry5)
+    pilot30_norm = copy.deepcopy(pilot30)
+    dry5_norm["max_steps"] = pilot30_norm["max_steps"] = None
+    dry5_norm["run"]["name"] = pilot30_norm["run"]["name"] = None
+    assert pilot30_norm == dry5_norm
+
+
+def test_phase_d_pilot30_adapter_persistence_all_three_save_paths(tmp_path: Path) -> None:
+    """Exercise ALL THREE real launcher adapter save paths (live watcher, watchdog, crash) on fake RAM run dirs."""
+    import hashlib
+    import os
+    import subprocess
+    import time
+
+    repo_root = Path(__file__).resolve().parents[1]
+    launcher = repo_root / "scripts" / "runpod_phase_d_grpo_dryrun5.sh"
+    helper = repo_root / "scripts" / "persist_grpo_adapters.py"
+
+    # Syntax check both launchers
+    for sh_path in (launcher, repo_root / "scripts" / "runpod_phase_d_pilot_eval.sh"):
+        res = subprocess.run(["bash", "-n", str(sh_path)], capture_output=True, text=True, check=False)
+        assert res.returncode == 0, f"bash -n failed on {sh_path}: {res.stderr}"
+
+    def _write_fake_broadcast(run_dir: Path, step: int, payload: bytes, finished: bool = True) -> dict[str, str]:
+        bdir = run_dir / "broadcasts" / f"step_{step}"
+        bdir.mkdir(parents=True, exist_ok=True)
+        model_p = bdir / "adapter_model.safetensors"
+        cfg_p = bdir / "adapter_config.json"
+        model_p.write_bytes(payload)
+        cfg_bytes = json.dumps({"r": 32, "lora_alpha": 64.0, "step": step}).encode("utf-8")
+        cfg_p.write_bytes(cfg_bytes)
+        if finished:
+            (bdir / ".finished").write_text("", encoding="utf-8")
+        return {
+            "model_sha": hashlib.sha256(payload).hexdigest(),
+            "model_len": str(len(payload)),
+            "cfg_sha": hashlib.sha256(cfg_bytes).hexdigest(),
+        }
+
+    def _write_fake_18gb_checkpoint(run_dir: Path, step: int) -> None:
+        ck = run_dir / "checkpoints" / f"step_{step}" / "trainer"
+        ck.mkdir(parents=True, exist_ok=True)
+        (ck / "model.distcp").write_bytes(b"FAKE_18GB_DCP_DO_NOT_COPY" * 64)
+        (ck / "mapping.json").write_text('{"tensors": {}}', encoding="utf-8")
+
+    def _make_fake_runpodctl(bin_dir: Path, stop_log: Path) -> None:
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        rpc = bin_dir / "runpodctl"
+        rpc.write_text(
+            f"#!/usr/bin/env bash\necho \"$@\" >> '{stop_log}'\nexit 0\n",
+            encoding="utf-8",
+        )
+        rpc.chmod(0o755)
+
+    # -----------------------------------------------------------------------
+    # PATH 1: Live watcher saves steps 10, 20, 30 immediately upon .finished
+    #         (even as older broadcasts are pruned like WeightSender._clean)
+    #         and NEVER copies checkpoints/.
+    # -----------------------------------------------------------------------
+    p1_root = tmp_path / "path1_live"
+    p1_ws = p1_root / "workspace"
+    p1_ram = p1_root / "shm_runs"
+    p1_run = p1_ram / "cosmreg-v025-grpo-qwen35-9b-lora-pilot30"
+    p1_adapters = p1_ws / "adapters" / "cosmreg-v025-grpo-qwen35-9b-lora-pilot30"
+    p1_ws.mkdir(parents=True)
+    p1_run.mkdir(parents=True)
+
+    env1 = os.environ.copy()
+    env1.update(
+        {
+            "RUN_MODE": "pilot30",
+            "WORKSPACE_ROOT": str(p1_ws),
+            "RUN_ROOT_OVERRIDE": str(p1_ram),
+            "ADAPTER_SAVE_DIR": str(p1_adapters),
+            "ADAPTER_POLL_INTERVAL_S": "0.05",
+            "AUTO_STOP_POD": "0",
+            "RUNPOD_PHASE_D_LIB_ONLY": "1",
+        }
+    )
+    watcher_proc = subprocess.Popen(
+        [
+            "bash",
+            "-c",
+            f"source '{launcher}'; start_adapter_watcher; wait \"$ADAPTER_WATCH_PID\"",
+        ],
+        env=env1,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    expected_hashes: dict[int, dict[str, str]] = {}
+    try:
+        for step in (1, 9, 10, 11, 12, 20, 21, 22, 30):
+            payload = f"ADAPTER_BYTES_STEP_{step}_".encode() * 128
+            h = _write_fake_broadcast(p1_run, step, payload, finished=True)
+            _write_fake_18gb_checkpoint(p1_run, step)
+            if step in (10, 20, 30):
+                expected_hashes[step] = h
+                # Wait until watcher persists & verifies this step, then prune it from RAM like prime-rl
+                deadline = time.monotonic() + 10.0
+                while not (p1_adapters / f"step_{step}" / "adapter_checksums.json").is_file():
+                    assert time.monotonic() < deadline, f"Watcher timed out saving step_{step}"
+                    time.sleep(0.05)
+                if step in (10, 20):
+                    import shutil
+
+                    shutil.rmtree(p1_run / "broadcasts" / f"step_{step}")
+        out1, err1 = watcher_proc.communicate(timeout=10)
+        assert watcher_proc.returncode == 0, f"Live watcher failed: {out1}\n{err1}"
+    finally:
+        if watcher_proc.poll() is None:
+            watcher_proc.kill()
+
+    ver1 = subprocess.run(
+        ["python3", str(helper), "verify", "--dest-dir", str(p1_adapters), "--required-steps", "10,20,30"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ver1.returncode == 0, f"Adapter verify failed: {ver1.stdout}\n{ver1.stderr}"
+    ver1_json = json.loads(ver1.stdout)
+    assert ver1_json["passed"] is True
+    assert ver1_json["verified_steps"] == [10, 20, 30]
+    for step in (10, 20, 30):
+        saved_m = p1_adapters / f"step_{step}" / "adapter_model.safetensors"
+        assert hashlib.sha256(saved_m.read_bytes()).hexdigest() == expected_hashes[step]["model_sha"]
+        assert str(saved_m.stat().st_size) == expected_hashes[step]["model_len"]
+    # Non-target steps NOT copied; zero checkpoints copied anywhere under workspace
+    assert not (p1_adapters / "step_9").exists()
+    assert not (p1_adapters / "step_21").exists()
+    assert not list(p1_ws.rglob("*.distcp")), "18 GB DCP checkpoint leaked into /workspace!"
+    assert not list(p1_ws.rglob("checkpoints")), "checkpoints/ dir leaked into /workspace!"
+
+    # Negative check: flipping 1 byte in step_20 fails SHA-256 verification loudly
+    corrupt_p = p1_adapters / "step_20" / "adapter_model.safetensors"
+    orig_bytes = corrupt_p.read_bytes()
+    corrupt_p.write_bytes(bytes([orig_bytes[0] ^ 0xFF]) + orig_bytes[1:])
+    ver_bad = subprocess.run(
+        ["python3", str(helper), "verify", "--dest-dir", str(p1_adapters), "--required-steps", "10,20,30"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ver_bad.returncode != 0
+    assert "sha256 mismatch" in ver_bad.stdout
+
+    # -----------------------------------------------------------------------
+    # PATH 2: Real watchdog path kills hung foreground command, saves newest
+    #         adapter (step_17) to /workspace, skips 18 GB checkpoints, and
+    #         calls runpodctl stop pod itself.
+    # -----------------------------------------------------------------------
+    p2_root = tmp_path / "path2_watchdog"
+    p2_ws = p2_root / "workspace"
+    p2_ram = p2_root / "shm_runs"
+    p2_run = p2_ram / "cosmreg-v025-grpo-qwen35-9b-lora-pilot30"
+    p2_adapters = p2_ws / "adapters" / "cosmreg-v025-grpo-qwen35-9b-lora-pilot30"
+    p2_upload = p2_ws / "phase_d_pilot30_upload"
+    p2_bin = p2_root / "fake_bin"
+    p2_stops = p2_root / "stops.log"
+    p2_ws.mkdir(parents=True)
+    (p2_run / "logs" / "attempt_1").mkdir(parents=True)
+    (p2_run / "monitors" / "file").mkdir(parents=True)
+    (p2_run / "logs" / "attempt_1" / "trainer.log").write_text("Step 17 | 2m 10s |\n", encoding="utf-8")
+    (p2_run / "monitors" / "file" / "metrics.jsonl").write_text('{"step": 17, "time/step": 130.0}\n', encoding="utf-8")
+    _write_fake_broadcast(p2_run, 10, b"STEP10_WD" * 64, finished=True)
+    h17 = _write_fake_broadcast(p2_run, 17, b"STEP17_NEWEST_WD" * 96, finished=True)
+    _write_fake_18gb_checkpoint(p2_run, 17)
+    _make_fake_runpodctl(p2_bin, p2_stops)
+
+    env2 = os.environ.copy()
+    env2.update(
+        {
+            "PATH": f"{p2_bin}:{env2.get('PATH', '')}",
+            "RUN_MODE": "pilot30",
+            "WORKSPACE_ROOT": str(p2_ws),
+            "RUN_ROOT_OVERRIDE": str(p2_ram),
+            "ADAPTER_SAVE_DIR": str(p2_adapters),
+            "UPLOAD_DIR": str(p2_upload),
+            "MAX_RUNTIME_SECONDS": "2",
+            "STEP1_START_DEADLINE_SECONDS": "0",
+            "WATCHDOG_KILL_GRACE_SECONDS": "1",
+            "AUTO_STOP_POD": "1",
+            "RUNPOD_POD_ID": "fake-pod-wd",
+            "RUNPOD_PHASE_D_LIB_ONLY": "1",
+        }
+    )
+    wd_res = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f"source '{launcher}'; start_watchdog; sleep 60",
+        ],
+        env=env2,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        start_new_session=True,
+        check=False,
+    )
+    assert wd_res.returncode != 0
+    # Wait briefly for watchdog tail to finish writing manifest & stopping pod
+    deadline = time.monotonic() + 8.0
+    while not p2_stops.is_file() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert p2_stops.is_file() and "stop pod fake-pod-wd" in p2_stops.read_text(encoding="utf-8")
+    ver2 = subprocess.run(
+        ["python3", str(helper), "verify", "--dest-dir", str(p2_adapters), "--required-steps", "10,17"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ver2.returncode == 0, f"Watchdog adapter verify failed: {ver2.stdout}\n{ver2.stderr}"
+    saved17 = p2_adapters / "step_17" / "adapter_model.safetensors"
+    assert hashlib.sha256(saved17.read_bytes()).hexdigest() == h17["model_sha"]
+    assert json.loads((p2_adapters / "step_17" / "adapter_checksums.json").read_text())["trigger"] == "watchdog"
+    assert (p2_upload / "adapter_manifest.json").is_file()
+    assert (p2_upload / "metrics.jsonl.gz").is_file()
+    assert (p2_upload / "timings.json").is_file()
+    assert not list(p2_ws.rglob("*.distcp")), "Watchdog leaked 18 GB DCP checkpoint into /workspace!"
+
+    # -----------------------------------------------------------------------
+    # PATH 3: Real crash path (`trap cleanup EXIT` on non-zero exit) saves
+    #         newest adapter (step_23) to /workspace, skips 18 GB checkpoints,
+    #         and stops pod cleanly.
+    # -----------------------------------------------------------------------
+    p3_root = tmp_path / "path3_crash"
+    p3_ws = p3_root / "workspace"
+    p3_ram = p3_root / "shm_runs"
+    p3_run = p3_ram / "cosmreg-v025-grpo-qwen35-9b-lora-pilot30"
+    p3_adapters = p3_ws / "adapters" / "cosmreg-v025-grpo-qwen35-9b-lora-pilot30"
+    p3_upload = p3_ws / "phase_d_pilot30_upload"
+    p3_bin = p3_root / "fake_bin"
+    p3_stops = p3_root / "stops.log"
+    p3_ws.mkdir(parents=True)
+    (p3_run / "logs" / "attempt_1").mkdir(parents=True)
+    (p3_run / "monitors" / "file").mkdir(parents=True)
+    (p3_run / "logs" / "attempt_1" / "trainer.log").write_text("Step 23 | 2m 05s |\n", encoding="utf-8")
+    (p3_run / "monitors" / "file" / "metrics.jsonl").write_text('{"step": 23, "time/step": 125.0}\n', encoding="utf-8")
+    _write_fake_broadcast(p3_run, 10, b"STEP10_CRASH" * 64, finished=True)
+    h23 = _write_fake_broadcast(p3_run, 23, b"STEP23_NEWEST_CRASH" * 96, finished=True)
+    _write_fake_18gb_checkpoint(p3_run, 23)
+    _make_fake_runpodctl(p3_bin, p3_stops)
+
+    env3 = os.environ.copy()
+    env3.update(
+        {
+            "PATH": f"{p3_bin}:{env3.get('PATH', '')}",
+            "RUN_MODE": "pilot30",
+            "WORKSPACE_ROOT": str(p3_ws),
+            "RUN_ROOT_OVERRIDE": str(p3_ram),
+            "ADAPTER_SAVE_DIR": str(p3_adapters),
+            "UPLOAD_DIR": str(p3_upload),
+            "ADAPTER_POLL_INTERVAL_S": "0.05",
+            "AUTO_STOP_POD": "1",
+            "RUNPOD_POD_ID": "fake-pod-crash",
+            "RUNPOD_PHASE_D_LIB_ONLY": "1",
+        }
+    )
+    crash_res = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f"source '{launcher}'; trap cleanup EXIT; start_adapter_watcher; sleep 0.2; exit 42",
+        ],
+        env=env3,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert crash_res.returncode == 42
+    assert p3_stops.is_file() and "stop pod fake-pod-crash" in p3_stops.read_text(encoding="utf-8")
+    ver3 = subprocess.run(
+        ["python3", str(helper), "verify", "--dest-dir", str(p3_adapters), "--required-steps", "10,23"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ver3.returncode == 0, f"Crash adapter verify failed: {ver3.stdout}\n{ver3.stderr}"
+    saved23 = p3_adapters / "step_23" / "adapter_model.safetensors"
+    assert hashlib.sha256(saved23.read_bytes()).hexdigest() == h23["model_sha"]
+    assert json.loads((p3_adapters / "step_23" / "adapter_checksums.json").read_text())["trigger"] == "crash"
+    assert (p3_upload / "adapter_manifest.json").is_file()
+    assert (p3_upload / "metrics.jsonl.gz").is_file()
+    assert not list(p3_ws.rglob("*.distcp")), "Crash cleanup leaked 18 GB DCP checkpoint into /workspace!"
+
+
+def test_phase_d_pilot_eval_dual_strict_and_fixed_report_and_launcher(tmp_path: Path) -> None:
+    """Verify dual strict (v0.2.4) & fixed (v0.2.5) paired reporting, seed 5000-5199 disjointness, and enable_lora eval script."""
+    import eval_phase_d_pilot_report as pilot_rep
+
+    from cosmreg.harness import _build_oracle_audit
+    from cosmreg.schemas import MissingDocumentItem, Verdict
+
+    # 1. Seed 5000..5199 disjointness check passes and rejects overlaps
+    dj = pilot_rep.assert_pilot_eval_train_seeds_disjoint(range(5000, 5200))
+    assert dj["count"] == 200 and dj["min_seed"] == 5000 and dj["max_seed"] == 5199
+    with pytest.raises(ValueError, match="rl_train_4000_4999"):
+        pilot_rep.assert_pilot_eval_train_seeds_disjoint([4999, 5000])
+    with pytest.raises(ValueError, match="ood_test_200000_plus"):
+        pilot_rep.assert_pilot_eval_train_seeds_disjoint([5000, 200000])
+
+    # 2. Verify strict vs fixed diverged scoring on an alt-phrased missing-doc seed (seed 100000) + decoy + NC
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine, default_difficulty="messy_compound", default_split="val")
+
+    # Find 1 missing-doc seed (100000), 1 decoy seed, and 1 NC seed
+    sc_ie = gen.generate(seed=100000, difficulty="messy_compound", split="val")
+    sc_decoy = next(
+        s
+        for seed in range(100001, 100050)
+        if engine.evaluate((s := gen.generate(seed=seed, difficulty="messy_compound", split="val")).resolved_state).overall_verdict
+        == Verdict.COMPLIANT
+    )
+    sc_nc = next(
+        s
+        for seed in range(100001, 100050)
+        if engine.evaluate((s := gen.generate(seed=seed, difficulty="messy_compound", split="val")).resolved_state).overall_verdict
+        == Verdict.NON_COMPLIANT
+    )
+    seed_decoy = int(sc_decoy.scenario_id.split("-")[-1])
+    seed_nc = int(sc_nc.scenario_id.split("-")[-1])
+
+    def _row(seed: int, sc: Any, audit_dict: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "seed": seed,
+            "rollout_idx": 0,
+            "scenario_id": sc.scenario_id,
+            "trajectory_metrics": {"submitted": True, "trajectory_penalty": 0.0},
+            "turn_metadata": [{"reasoning": "step-by-step audit"}],
+            "tool_history": [{"tool_name": "submit_audit", "arguments": audit_dict, "result": {"submitted": True}}],
+        }
+
+    # Build alt-phrased IE submission containing v_lot (fails strict v0.2.4, passes fixed v0.2.5)
+    gt_ie = engine.evaluate(sc_ie.resolved_state)
+    exp_ie = gt_ie.expected_missing_documents[0]
+    v_lot = exp_ie.canonical_target.split(" LOT ")[-1].strip()
+    mat = exp_ie.canonical_target.split(" LOT ")[0].strip()
+    alt_ie = _build_oracle_audit(sc_ie, engine).model_copy(
+        update={
+            "missing_blocking_documents": [
+                MissingDocumentItem(
+                    doc_type=exp_ie.doc_type,
+                    jurisdiction=exp_ie.jurisdiction,
+                    target_substance_or_lot=f"{v_lot} ({mat})",
+                    blocking_reason=exp_ie.blocking_reason,
+                )
+            ]
+        }
+    )
+    oracle_decoy = _build_oracle_audit(sc_decoy, engine)
+    oracle_nc = _build_oracle_audit(sc_nc, engine)
+    wrong_nc = oracle_nc.model_copy(update={"overall_verdict": Verdict.COMPLIANT, "violations": []})
+
+    base_payload = {
+        "scenarios": [
+            _row(100000, sc_ie, alt_ie.model_dump(mode="json")),
+            _row(seed_decoy, sc_decoy, oracle_decoy.model_dump(mode="json")),
+            _row(seed_nc, sc_nc, wrong_nc.model_dump(mode="json")),
+        ]
+    }
+    cand_payload = {
+        "scenarios": [
+            _row(100000, sc_ie, alt_ie.model_dump(mode="json")),
+            _row(seed_decoy, sc_decoy, oracle_decoy.model_dump(mode="json")),
+            _row(seed_nc, sc_nc, oracle_nc.model_dump(mode="json")),
+        ]
+    }
+    compared = pilot_rep.compare_split_strict_and_fixed(
+        base_payload, cand_payload, split="val", n_bootstrap=500, engine=engine
+    )
+    # Strict: base passes 0/2 real (alt_ie fails strict + wrong_nc fails), cand passes 1/2 real (oracle_nc)
+    assert compared["strict"]["base"]["real_violation"]["passed"] == 0
+    assert compared["strict"]["candidate"]["real_violation"]["passed"] == 1
+    # Fixed: base passes 1/2 real (alt_ie passes fixed!), cand passes 2/2 real
+    assert compared["fixed"]["base"]["real_violation"]["passed"] == 1
+    assert compared["fixed"]["candidate"]["real_violation"]["passed"] == 2
+    assert compared["strict"]["gates"]["decoy_within_5pp_guardrail"] is True
+    assert compared["fixed"]["gates"]["submission_ge_97pct_guardrail"] is True
+
+    md = pilot_rep.render_pilot_report_markdown(
+        {
+            "benchmark_version": "0.2.5",
+            "splits": {"val_100000_100119": compared},
+        }
+    )
+    assert "| **strict** |" in md and "| **fixed** |" in md
+    assert "MISSING_DOC_ABSTENTION (strict)" in md and "MISSING_DOC_ABSTENTION (fixed)" in md
+
+    # 3. Verify eval runner script enforces vLLM enable_lora (no merge), seeds 5000..5199, val, and zero ood_test
+    eval_sh = (Path(__file__).resolve().parents[1] / "scripts" / "runpod_phase_d_pilot_eval.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "--enable-lora" in eval_sh
+    assert "--lora-modules" in eval_sh
+    assert "merge_and_verify_lora" not in eval_sh
+    assert '"train" 5000 200' in eval_sh
+    assert '"val" 100000 120' in eval_sh
+    assert "eval_phase_d_pilot_report.py" in eval_sh
+    assert "--split ood_test" not in eval_sh
+
