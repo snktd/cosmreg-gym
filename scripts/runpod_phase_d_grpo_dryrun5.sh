@@ -71,6 +71,8 @@ MIN_CUDA_MAJOR="${MIN_CUDA_MAJOR:-13}"
 MIN_ROOT_FREE_GB="${MIN_ROOT_FREE_GB:-50}"
 MIN_WORKSPACE_FREE_GB="${MIN_WORKSPACE_FREE_GB:-20}"
 ALLOW_EXISTING_RUN_DIR="${ALLOW_EXISTING_RUN_DIR:-0}"
+STAGE_MODEL_LOCAL="${STAGE_MODEL_LOCAL:-1}"
+SKIP_INSTALL="${SKIP_INSTALL:-0}"
 
 export PATH="$HOME/.local/bin:/usr/local/cuda/bin:$PATH"
 export UV_CACHE_DIR
@@ -310,19 +312,25 @@ else
   git -C "${REPO_DIR}" checkout "${REPO_BRANCH}"
   git -C "${REPO_DIR}" reset --hard "origin/${REPO_BRANCH}"
 fi
-(cd "${REPO_DIR}" && uv sync)
-rm -rf "${UV_CACHE_DIR}"
+if [[ "${SKIP_INSTALL}" == "1" && -x "${REPO_DIR}/.venv/bin/python" ]]; then
+  echo "  SKIP_INSTALL=1: reusing existing ${REPO_DIR}/.venv."
+else
+  (cd "${REPO_DIR}" && uv sync)
+  rm -rf "${UV_CACHE_DIR}"
+fi
 
 # ---------------------------------------------------------------------------
 # [2/5] Setup isolated prime-rl@ae84c92 (train + inference = vllm==0.35.0)
 #       + editable cosmreg-gym & verifiers.v1 cosmreg_gym taskset
 # ---------------------------------------------------------------------------
-echo "[2/5] Setting up isolated prime-rl (${PRIME_RL_DIR} @ ${PRIME_RL_COMMIT}, --extra gpu)..."
+echo "[2/5] Setting up isolated prime-rl (${PRIME_RL_DIR} @ ${PRIME_RL_COMMIT}, --extra gpu --extra disagg)..."
 if [[ ! -d "${PRIME_RL_DIR}/.git" ]]; then
   git clone "${PRIME_RL_REPO}" "${PRIME_RL_DIR}"
 fi
-git -C "${PRIME_RL_DIR}" fetch --all --tags
-git -C "${PRIME_RL_DIR}" checkout "${PRIME_RL_COMMIT}"
+if [[ "${SKIP_INSTALL}" != "1" ]]; then
+  git -C "${PRIME_RL_DIR}" fetch --all --tags
+  git -C "${PRIME_RL_DIR}" checkout "${PRIME_RL_COMMIT}"
+fi
 
 ACTUAL_PRIME_HEAD="$(git -C "${PRIME_RL_DIR}" rev-parse HEAD)"
 if [[ "${ACTUAL_PRIME_HEAD}" != "${PRIME_RL_COMMIT}"* ]]; then
@@ -331,20 +339,69 @@ if [[ "${ACTUAL_PRIME_HEAD}" != "${PRIME_RL_COMMIT}"* ]]; then
 fi
 echo "Verified prime-rl HEAD=${ACTUAL_PRIME_HEAD}"
 
-(
-  cd "${PRIME_RL_DIR}"
-  GIT_CONFIG_COUNT=1 \
-  GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf" \
-  GIT_CONFIG_VALUE_0="git@github.com:" \
-  git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config
-  # `--extra disagg` provides the prebuilt `vllm-router` binary required by `prime-rl`'s
-  # `components/router.py` (`os.execvp("vllm-router", ...)`) even in single-node RL mode.
-  uv sync --extra gpu --extra flash-attn-3 --extra flash-attn --extra disagg
-)
+if [[ "${SKIP_INSTALL}" == "1" && -x "${PRIME_RL_DIR}/.venv/bin/rl" && -x "${PRIME_RL_DIR}/.venv/bin/vllm-router" ]]; then
+  echo "  SKIP_INSTALL=1: reusing existing ${PRIME_RL_DIR}/.venv (already verified @ ${ACTUAL_PRIME_HEAD})."
+else
+  (
+    cd "${PRIME_RL_DIR}"
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf" \
+    GIT_CONFIG_VALUE_0="git@github.com:" \
+    git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config
+    # `--extra disagg` provides the prebuilt `vllm-router` binary required by `prime-rl`'s
+    # `components/router.py` (`os.execvp("vllm-router", ...)`) even in single-node RL mode.
+    uv sync --extra gpu --extra flash-attn-3 --extra flash-attn --extra disagg
+  )
+  # Install current cosmreg + environments/cosmreg_gym editable (--no-deps preserves prime-rl's exact pins)
+  uv pip install --python "${PRIME_RL_DIR}/.venv/bin/python" --no-deps -e "${REPO_DIR}" -e "${REPO_DIR}/environments/cosmreg_gym"
+  rm -rf "${UV_CACHE_DIR}"
+fi
 
-# Install current cosmreg + environments/cosmreg_gym editable (--no-deps preserves prime-rl's exact pins)
-uv pip install --python "${PRIME_RL_DIR}/.venv/bin/python" --no-deps -e "${REPO_DIR}" -e "${REPO_DIR}/environments/cosmreg_gym"
-rm -rf "${UV_CACHE_DIR}"
+# Stage MODEL_DIR onto RAM (/dev/shm) or local NVMe (/root) so trainer + vLLM don't both
+# random-mmap 17.5 GiB over FUSE.GEESEFS (/workspace), which takes ~60 min instead of ~10s.
+SERVED_MODEL_DIR="${MODEL_DIR}"
+if [[ "${STAGE_MODEL_LOCAL}" == "1" && "${MODEL_DIR}" == /workspace/* ]]; then
+  MODEL_BASENAME="$(basename "${MODEL_DIR}")"
+  SHM_FREE_GB="$(df -BG --output=avail /dev/shm 2>/dev/null | tail -n 1 | tr -dc '0-9' || echo 0)"
+  if [[ -n "${SHM_FREE_GB}" && "${SHM_FREE_GB}" -ge 25 ]]; then
+    LOCAL_MODEL_DIR="/dev/shm/${MODEL_BASENAME}"
+  else
+    LOCAL_MODEL_DIR="/root/model_stage/${MODEL_BASENAME}"
+  fi
+  echo "Staging ${MODEL_DIR} -> ${LOCAL_MODEL_DIR} (parallel sequential copy to bypass FUSE mmap bottleneck)..."
+  mkdir -p "${LOCAL_MODEL_DIR}"
+  python3 -c "
+import concurrent.futures, os, shutil, time
+from pathlib import Path
+
+src = Path('${MODEL_DIR}')
+dst = Path('${LOCAL_MODEL_DIR}')
+files = sorted(p for p in src.iterdir() if p.is_file())
+t0 = time.monotonic()
+
+def _copy_one(p: Path) -> tuple[str, int, bool]:
+    out = dst / p.name
+    sz = p.stat().st_size
+    if out.is_file() and out.stat().st_size == sz:
+        return (p.name, sz, False)
+    tmp = dst / f'.{p.name}.part'
+    with open(p, 'rb', buffering=8 * 1024 * 1024) as fin, open(tmp, 'wb', buffering=8 * 1024 * 1024) as fout:
+        shutil.copyfileobj(fin, fout, length=8 * 1024 * 1024)
+    os.replace(tmp, out)
+    assert out.stat().st_size == sz, f'Size mismatch for {p.name}: {out.stat().st_size} != {sz}'
+    return (p.name, sz, True)
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+    results = list(ex.map(_copy_one, files))
+
+copied_bytes = sum(sz for _, sz, copied in results if copied)
+total_bytes = sum(sz for _, sz, _ in results)
+dt = max(time.monotonic() - t0, 1e-3)
+print(f'Staged {len(results)} files ({total_bytes / 1e9:.2f} GB total, {copied_bytes / 1e9:.2f} GB copied) in {dt:.1f}s ({(copied_bytes / 1e6) / dt:.1f} MB/s) -> {dst}')
+"
+  SERVED_MODEL_DIR="${LOCAL_MODEL_DIR}"
+fi
+echo "Effective SERVED_MODEL_DIR=${SERVED_MODEL_DIR}"
 
 # ---------------------------------------------------------------------------
 # [3/5] Pre-Launch Assertions: vllm==0.35.0, vllm-router, chat_template SHA,
@@ -381,8 +438,8 @@ assert vllm.__version__ == '${VLLM_VERSION}', f'Expected vllm==${VLLM_VERSION}, 
 assert transformers.__version__ == '${TRANSFORMERS_VERSION}', f'Expected transformers==${TRANSFORMERS_VERSION}, got {transformers.__version__}'
 print(f'Pinned stack OK: torch={torch.__version__}, transformers={transformers.__version__}, vllm={vllm.__version__}')
 
-# 1. Assert Phase B chat_template SHA-256 and generation_config parity on MODEL_DIR
-merged_dir = Path('${MODEL_DIR}')
+# 1. Assert Phase B chat_template SHA-256 and generation_config parity on SERVED_MODEL_DIR
+merged_dir = Path('${SERVED_MODEL_DIR}')
 tok = AutoTokenizer.from_pretrained(str(merged_dir))
 actual_sha = hashlib.sha256((tok.chat_template or '').encode('utf-8')).hexdigest()
 base_gen_path = mvl.resolve_base_generation_config_path('Qwen/Qwen3.5-9B')
@@ -401,11 +458,11 @@ print('Verified verifiers.v1 taskset plugin:', ts_cls)
 # 3. Parse RLConfig under prime-rl@ae84c92 schema & enforce strict seed / model / GPU invariants
 toml_path = Path('${RL_TOML}')
 assert toml_path.is_file(), f'Missing RL TOML: {toml_path}'
-sys.argv = ['rl', '@', str(toml_path), '--run.name', '${RUN_NAME}', '--no-dashboard']
+sys.argv = ['rl', '@', str(toml_path), '--model.name', '${SERVED_MODEL_DIR}', '--run.name', '${RUN_NAME}', '--no-dashboard']
 rc = cli(RLConfig)
 assert rc.mode == 'rl', f'Expected mode=rl, got {rc.mode}'
 assert rc.max_steps == 5, f'Expected max_steps=5 for dryrun5, got {rc.max_steps}'
-assert rc.model.name == '${MODEL_DIR}', f'Expected model.name=${MODEL_DIR}, got {rc.model.name}'
+assert rc.model.name == '${SERVED_MODEL_DIR}', f'Expected model.name=${SERVED_MODEL_DIR}, got {rc.model.name}'
 assert rc.deployment.gpus_per_node == 2 and rc.deployment.num_train_gpus == 1 and rc.deployment.num_infer_gpus == 1
 assert rc.trainer.model.compile is None, f'Expected compile=None, got {rc.trainer.model.compile!r}'
 assert rc.trainer.model.lora is not None and rc.trainer.model.lora.merge_for_inference is False
@@ -465,7 +522,7 @@ TMP_RL_DRY="$(mktemp -d /tmp/rl_dryrun_preflight.XXXXXX)"
   cd "${PRIME_RL_DIR}"
   export VIRTUAL_ENV="${PRIME_RL_DIR}/.venv"
   export PATH="${PRIME_RL_DIR}/.venv/bin:${PATH}"
-  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --output-dir "${TMP_RL_DRY}" --run.name drycheck --no-dashboard --dry-run
+  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --model.name "${SERVED_MODEL_DIR}" --output-dir "${TMP_RL_DRY}" --run.name drycheck --no-dashboard --dry-run
 )
 rm -rf "${TMP_RL_DRY}"
 echo "Verified prime-rl --dry-run config materialization end-to-end."
@@ -473,7 +530,7 @@ echo "Verified prime-rl --dry-run config materialization end-to-end."
 # ---------------------------------------------------------------------------
 # [4/5] Launch 5-Step GRPO Dry Run + Continuous Per-GPU VRAM Monitor
 # ---------------------------------------------------------------------------
-echo "[4/5] Launching prime-rl 5-step GRPO dry run (${RL_TOML}, run.name=${RUN_NAME}) -> ${RL_LOG}..."
+echo "[4/5] Launching prime-rl 5-step GRPO dry run (${RL_TOML}, model=${SERVED_MODEL_DIR}, run.name=${RUN_NAME}) -> ${RL_LOG}..."
 rm -f "${VRAM_LOG}"
 (
   while true; do
@@ -501,7 +558,7 @@ RL_RC=0
     RL_EXTRA_ARGS+=(--clean)
   fi
   set +e
-  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --run.name "${RUN_NAME}" --no-dashboard "${RL_EXTRA_ARGS[@]}" 2>&1 | tee "${RL_LOG}"
+  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --model.name "${SERVED_MODEL_DIR}" --run.name "${RUN_NAME}" --no-dashboard "${RL_EXTRA_ARGS[@]}" 2>&1 | tee "${RL_LOG}"
   exit "${PIPESTATUS[0]}"
 ) || RL_RC=$?
 
@@ -545,7 +602,7 @@ LATEST_BROADCAST_DIR="$(ls -d "${RUN_DIR}"/broadcasts/step_* 2>/dev/null | sort 
 TRACES_STREAM_DIR="${RUN_DIR}/monitors/file/traces/stream"
 SHIFT_ARGS=()
 SHIFT_CMD_ARGS=(
-  --base-model "${MODEL_DIR}"
+  --base-model "${SERVED_MODEL_DIR}"
   --traces-path "${TRACES_STREAM_DIR}"
   --out-json "${SHIFT_JSON}"
   --num-rollouts 2
