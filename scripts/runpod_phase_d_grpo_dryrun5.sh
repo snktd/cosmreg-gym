@@ -266,13 +266,23 @@ print(f'  Verified {p}: passed=True, merged_val_loss={pg.get(\"merged_val_loss\"
   fi
 fi
 
-# 0e. Collision guard on dry-run output directory (allow reusing a failed startup attempt with 0 checkpoints)
-if [[ -e "${RUN_DIR}" && "${ALLOW_EXISTING_RUN_DIR}" != "1" ]]; then
+# 0e. Collision guard on dry-run output directory:
+#     - Refuse to overwrite any run dir containing checkpoints/step_* unless ALLOW_EXISTING_RUN_DIR=1.
+#     - If RUN_DIR exists with 0 checkpoints (a prior startup failure), auto-select a fresh
+#       timestamped RUN_NAME so prime-rl's `validate_run_dir` never raises FileExistsError
+#       and stale attempt logs never interleave with this run.
+if [[ -e "${RUN_DIR}" ]]; then
   if compgen -G "${RUN_DIR}/checkpoints/step_*" >/dev/null 2>&1; then
-    echo "PREFLIGHT FAIL: Target run dir '${RUN_DIR}' already contains checkpoints/step_*! Set RUN_NAME_OVERRIDE=... or ALLOW_EXISTING_RUN_DIR=1." >&2
-    PREFLIGHT_FAIL=1
+    if [[ "${ALLOW_EXISTING_RUN_DIR}" != "1" ]]; then
+      echo "PREFLIGHT FAIL: Target run dir '${RUN_DIR}' already contains checkpoints/step_*! Set RUN_NAME_OVERRIDE=... or ALLOW_EXISTING_RUN_DIR=1." >&2
+      PREFLIGHT_FAIL=1
+    fi
   else
-    echo "  NOTE: Target run dir '${RUN_DIR}' exists from a prior startup attempt with 0 checkpoints; proceeding cleanly (prime-rl creates a new attempt_*)."
+    RUN_NAME="${RUN_NAME}-$(date -u +%Y%m%d_%H%M%S)"
+    RUN_DIR="${RUN_ROOT}/${RUN_NAME}"
+    RL_LOG="${RUN_ROOT}/${RUN_NAME}_rl.log"
+    SHIFT_JSON="${RUN_DIR}/step1_vllm_shift.json"
+    echo "  NOTE: Prior 0-checkpoint run dir detected; switched to fresh RUN_NAME=${RUN_NAME} (RUN_DIR=${RUN_DIR})."
   fi
 fi
 
@@ -401,6 +411,22 @@ assert rc.trainer.model.compile is None, f'Expected compile=None, got {rc.traine
 assert rc.trainer.model.lora is not None and rc.trainer.model.lora.merge_for_inference is False
 assert rc.weight_broadcast.type == 'filesystem'
 assert not rc.orchestrator.eval, 'Dry-run must not run evals (no ood_test)!'
+# 4. Assert prime-rl's own validate_run_dir accepts rc.run_dir before launching [4/5]
+if '${ALLOW_EXISTING_RUN_DIR}' != '1':
+    from prime_rl.utils.pathing import validate_run_dir
+    validate_run_dir(
+        rc.run_dir,
+        output_dir=rc.output_dir,
+        resuming=False,
+        clean=False,
+    )
+# 5. Verify router_command resolves cleanly against our actual RouterConfig
+from prime_rl.components.router import router_command
+router_cfg = rc.router_config()
+assert router_cfg is not None
+rcmd = router_command(router_cfg)
+assert rcmd[0] == 'vllm-router', f'Unexpected router binary: {rcmd}'
+print('Verified prime-rl validate_run_dir + router_command:', rcmd)
 src = rc.orchestrator.train.source[0]
 ts_cfg = src.env.taskset
 assert ts_cfg.split == 'train', f'Expected split=train (no ood_test), got {ts_cfg.split}'
@@ -433,6 +459,17 @@ print('Resolved RLConfig verified:', json.dumps({
 }, indent=2))
 "
 
+# Exercise full `rl --dry-run` config materialization into /tmp (zero impact on /workspace)
+TMP_RL_DRY="$(mktemp -d /tmp/rl_dryrun_preflight.XXXXXX)"
+(
+  cd "${PRIME_RL_DIR}"
+  export VIRTUAL_ENV="${PRIME_RL_DIR}/.venv"
+  export PATH="${PRIME_RL_DIR}/.venv/bin:${PATH}"
+  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --output-dir "${TMP_RL_DRY}" --run.name drycheck --no-dashboard --dry-run
+)
+rm -rf "${TMP_RL_DRY}"
+echo "Verified prime-rl --dry-run config materialization end-to-end."
+
 # ---------------------------------------------------------------------------
 # [4/5] Launch 5-Step GRPO Dry Run + Continuous Per-GPU VRAM Monitor
 # ---------------------------------------------------------------------------
@@ -459,8 +496,12 @@ RL_RC=0
     fi
   done
   echo "Verified all prime-rl + vllm-router CLI binaries resolve inside ${PRIME_RL_DIR}/.venv/bin."
+  RL_EXTRA_ARGS=()
+  if [[ "${ALLOW_EXISTING_RUN_DIR}" == "1" ]]; then
+    RL_EXTRA_ARGS+=(--clean)
+  fi
   set +e
-  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --run.name "${RUN_NAME}" --no-dashboard 2>&1 | tee "${RL_LOG}"
+  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --run.name "${RUN_NAME}" --no-dashboard "${RL_EXTRA_ARGS[@]}" 2>&1 | tee "${RL_LOG}"
   exit "${PIPESTATUS[0]}"
 ) || RL_RC=$?
 
