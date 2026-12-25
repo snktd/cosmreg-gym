@@ -34,9 +34,12 @@ _SRC_DIR = _REPO_ROOT / "src"
 if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
+from pydantic import ValidationError
+
 from cosmreg.env import EXCESS_TURN_PENALTY
 from cosmreg.generator.engine import CosmRegScenarioGenerator
 from cosmreg.rules.engine import RuleEngine
+from cosmreg.schemas import ComplianceAuditOutput
 from cosmreg.verifier import DeterministicVerifier
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -179,7 +182,11 @@ def _read_jsonl_lines(path: Path) -> list[dict[str, Any]]:
         try:
             import pyzstd  # type: ignore[import-not-found]
 
-            text = pyzstd.decompress(path.read_bytes()).decode("utf-8", errors="replace")
+            try:
+                with pyzstd.SeekableZstdFile(path, "rb") as zf:
+                    text = zf.read().decode("utf-8", errors="replace")
+            except (OSError, ValueError, pyzstd.ZstdError):
+                text = pyzstd.decompress(path.read_bytes()).decode("utf-8", errors="replace")
         except ImportError:
             res = subprocess.run(
                 ["zstd", "-dcf", str(path)], capture_output=True, text=True, check=True
@@ -206,14 +213,22 @@ def load_trace_records(path: Path) -> list[dict[str, Any]]:
         return _read_jsonl_lines(path)
     if not path.is_dir():
         return []
-    chunks = sorted(
-        p
-        for p in path.iterdir()
-        if p.is_file() and (p.name.endswith(".jsonl") or p.name.endswith(".jsonl.zst") or p.name.endswith(".jsonl.gz"))
-    )
+    by_stem: dict[str, Path] = {}
+    for p in sorted(path.iterdir()):
+        if not p.is_file():
+            continue
+        if p.name.endswith(".jsonl.zst"):
+            stem = p.name[: -len(".jsonl.zst")]
+            by_stem[stem] = p
+        elif p.name.endswith(".jsonl.gz"):
+            stem = p.name[: -len(".jsonl.gz")]
+            by_stem.setdefault(stem, p)
+        elif p.name.endswith(".jsonl"):
+            stem = p.name[: -len(".jsonl")]
+            by_stem.setdefault(stem, p)
     rows: list[dict[str, Any]] = []
-    for chunk in chunks:
-        rows.extend(_read_jsonl_lines(chunk))
+    for stem in sorted(by_stem):
+        rows.extend(_read_jsonl_lines(by_stem[stem]))
     return rows
 
 
@@ -247,8 +262,11 @@ def _normalize_trace_row(row: dict[str, Any]) -> dict[str, Any]:
         return row
 
     trace = row["traces"][0] if isinstance(row["traces"][0], dict) else {}
-    task_obj = row.get("task") or {}
-    task_data = task_obj.get("data") if isinstance(task_obj.get("data"), dict) else {}
+    task_obj = row.get("task") if isinstance(row.get("task"), dict) else {}
+    task_data = task_obj.get("data") if isinstance(task_obj.get("data"), dict) else None
+    if not task_data:
+        trace_task = trace.get("task") if isinstance(trace.get("task"), dict) else {}
+        task_data = trace_task.get("data") if isinstance(trace_task.get("data"), dict) else {}
     trace_info = trace.get("info") if isinstance(trace.get("info"), dict) else {}
 
     branch_nodes = _branch_nodes_from_trace(trace)
@@ -258,7 +276,9 @@ def _normalize_trace_row(row: dict[str, Any]) -> dict[str, Any]:
         if isinstance(n.get("message"), dict)
     ]
 
-    # Reconstruct token count & token_ids from branch nodes if present, else episode totals
+    # Reconstruct token_ids & exact per-token assistant mask from branch nodes.
+    # Verifiers v1 prefixes the assistant generation prompt onto assistant nodes and stores
+    # the exact sampled-token mask in `node["mask"]`.
     token_ids: list[int] = []
     assistant_mask: list[bool] = []
     for n in branch_nodes:
@@ -266,22 +286,33 @@ def _normalize_trace_row(row: dict[str, Any]) -> dict[str, Any]:
         if isinstance(tids, list) and tids:
             int_tids = [int(t) for t in tids]
             token_ids.extend(int_tids)
-            is_sampled = bool(n.get("sampled")) or (n.get("message") or {}).get("role") == "assistant"
-            assistant_mask.extend([is_sampled] * len(int_tids))
+            node_mask = n.get("mask")
+            if isinstance(node_mask, list) and len(node_mask) == len(int_tids):
+                assistant_mask.extend(bool(x) for x in node_mask)
+            else:
+                is_sampled = bool(n.get("sampled")) or (n.get("message") or {}).get("role") == "assistant"
+                assistant_mask.extend([is_sampled] * len(int_tids))
 
     total_tokens: int | None = len(token_ids) if token_ids else None
     if total_tokens is None:
-        in_tok = row.get("num_input_tokens")
-        out_tok = row.get("num_output_tokens")
-        if isinstance(in_tok, (int, float)) and isinstance(out_tok, (int, float)):
-            total_tokens = int(in_tok) + int(out_tok)
+        raw_total = row.get("num_total_tokens") or trace.get("num_total_tokens")
+        if isinstance(raw_total, (int, float)) and raw_total > 0:
+            total_tokens = int(raw_total)
+        else:
+            in_tok = row.get("num_input_tokens")
+            out_tok = row.get("num_output_tokens")
+            if isinstance(in_tok, (int, float)) and isinstance(out_tok, (int, float)):
+                total_tokens = int(in_tok) + int(out_tok)
 
     reward = trace.get("reward")
     if reward is None:
         rewards_map = trace.get("rewards") or {}
         if isinstance(rewards_map, dict) and "compliance_reward" in rewards_map:
             cr = rewards_map["compliance_reward"]
-            reward = cr.get("score") if isinstance(cr, dict) else cr
+            if isinstance(cr, dict):
+                reward = cr.get("value") if cr.get("value") is not None else cr.get("score")
+            else:
+                reward = cr
 
     dispatch_step = (trace_info.get("dispatch") or {}).get("step") if isinstance(trace_info.get("dispatch"), dict) else None
     num_turns = trace.get("num_turns") or row.get("num_turns") or sum(
@@ -395,9 +426,12 @@ def _extract_submitted_audit_from_trace(row: dict[str, Any]) -> dict[str, Any] |
                 return res["audit"]
             if isinstance(th.get("arguments"), dict):
                 return th["arguments"]
+    messages = row.get("messages") or []
     # Check tool responses first (exact validated audit returned by submit_audit)
-    for msg in reversed(row.get("messages") or []):
+    has_tool_messages = False
+    for msg in reversed(messages):
         if msg.get("role") == "tool":
+            has_tool_messages = True
             content = msg.get("content")
             if isinstance(content, str) and '"submitted"' in content:
                 try:
@@ -406,7 +440,12 @@ def _extract_submitted_audit_from_trace(row: dict[str, Any]) -> dict[str, Any] |
                         return parsed["audit"]
                 except json.JSONDecodeError:
                     pass
-    for msg in reversed(row.get("messages") or []):
+    if has_tool_messages:
+        # In live Verifiers rollouts, every accepted submit_audit emits a tool response with
+        # `{"submitted": true, "audit": ...}`. If tool messages are present and none accepted
+        # a submission, do not pull a rejected/malformed submit_audit call from assistant tool_calls.
+        return None
+    for msg in reversed(messages):
         if msg.get("role") != "assistant":
             continue
         for tc in reversed(msg.get("tool_calls") or []):
@@ -475,16 +514,21 @@ def replay_verify_rollout_rewards(
         else:
             payload = dict(submitted)
             payload.setdefault("scenario_id", scenario.scenario_id)
-            vr = verifier.verify(scenario, payload)
-            traj_pen_raw = row.get("trajectory_penalty")
-            if traj_pen_raw is not None:
-                traj_pen = float(traj_pen_raw)
+            try:
+                validated_audit = ComplianceAuditOutput.model_validate(payload)
+            except ValidationError:
+                expected_reward = -1.0
             else:
-                num_turns = row.get("num_turns")
-                opt_turns = row.get("optimal_turns") or scenario.optimal_turns
-                excess_turns = max(0, int(num_turns) - int(opt_turns)) if num_turns is not None else 0
-                traj_pen = round(EXCESS_TURN_PENALTY * excess_turns, 4)
-            expected_reward = round(max(-1.0, min(1.0, float(vr.reward) - traj_pen)), 4)
+                vr = verifier.verify(scenario, validated_audit)
+                traj_pen_raw = row.get("trajectory_penalty")
+                if traj_pen_raw is not None:
+                    traj_pen = float(traj_pen_raw)
+                else:
+                    num_turns = row.get("num_turns")
+                    opt_turns = row.get("optimal_turns") or scenario.optimal_turns
+                    excess_turns = max(0, int(num_turns) - int(opt_turns)) if num_turns is not None else 0
+                    traj_pen = round(EXCESS_TURN_PENALTY * excess_turns, 4)
+                expected_reward = round(max(-1.0, min(1.0, float(vr.reward) - traj_pen)), 4)
 
         replayed += 1
         diff = abs(float(recorded_reward) - expected_reward)
@@ -685,6 +729,7 @@ def inspect_step1_adapter(run_dir: Path) -> dict[str, Any]:
     latest_bcast_info = _inspect_safetensors_adapter(latest_bcast) if latest_bcast is not None else None
 
     cands = [
+        run_dir / "saved_step1_broadcast" / "adapter_model.safetensors",
         run_dir / "broadcasts" / "step_1" / "adapter_model.safetensors",
         *sorted(run_dir.glob("**/step_1/**/adapter_model.safetensors")),
     ]
@@ -796,6 +841,8 @@ def run_vllm_step1_shift_check(
                 f"Could not locate step_1 adapter ({adapter_dir}, {step1_ckpt_dir}) or latest broadcast ({latest_broadcast_dir})."
             )
 
+        import gc
+
         llm = LLM(
             model=base_model,
             dtype="bfloat16",
@@ -803,55 +850,63 @@ def run_vllm_step1_shift_check(
             enable_lora=True,
             max_lora_rank=32,
             max_loras=2,
+            enforce_eager=True,
             mamba_cache_dtype="float32",
             limit_mm_per_prompt={"image": 0, "video": 0},
-            gpu_memory_utilization=0.85,
+            gpu_memory_utilization=0.80,
         )
         sp = SamplingParams(max_tokens=1, temperature=0.0, prompt_logprobs=0, detokenize=False)
         vllm_inputs = [TokensPrompt(prompt_token_ids=tids) for tids, _ in prompts]
 
-        base_outs = llm.generate(vllm_inputs, sp, use_tqdm=False)
+        try:
+            base_outs = llm.generate(vllm_inputs, sp, use_tqdm=False)
 
-        def _compute_shift(lora_outs: Sequence[Any]) -> dict[str, Any]:
-            diffs: list[float] = []
-            for (tids, amask), b_out, l_out in zip(prompts, base_outs, lora_outs):
-                b_plp = b_out.prompt_logprobs or []
-                l_plp = l_out.prompt_logprobs or []
-                for pos in range(1, min(len(tids), len(b_plp), len(l_plp))):
-                    if not amask[pos]:
-                        continue
-                    tid = tids[pos]
-                    b_entry = (b_plp[pos] or {}).get(tid)
-                    l_entry = (l_plp[pos] or {}).get(tid)
-                    if b_entry is None or l_entry is None:
-                        continue
-                    b_lp = float(getattr(b_entry, "logprob", b_entry))
-                    l_lp = float(getattr(l_entry, "logprob", l_entry))
-                    diffs.append(abs(l_lp - b_lp))
-            arr = np.asarray(diffs, dtype=np.float64)
-            return {
-                "num_assistant_tokens": int(arr.size),
-                "vllm_shift_vs_base_mean_abs": float(arr.mean()) if arr.size else 0.0,
-                "vllm_shift_vs_base_p99_abs": float(np.percentile(arr, 99)) if arr.size else 0.0,
-                "vllm_shift_vs_base_max_abs": float(arr.max()) if arr.size else 0.0,
-            }
+            def _compute_shift(lora_outs: Sequence[Any]) -> dict[str, Any]:
+                diffs: list[float] = []
+                for (tids, amask), b_out, l_out in zip(prompts, base_outs, lora_outs):
+                    b_plp = b_out.prompt_logprobs or []
+                    l_plp = l_out.prompt_logprobs or []
+                    for pos in range(1, min(len(tids), len(b_plp), len(l_plp))):
+                        if not amask[pos]:
+                            continue
+                        tid = tids[pos]
+                        b_entry = (b_plp[pos] or {}).get(tid)
+                        l_entry = (l_plp[pos] or {}).get(tid)
+                        if b_entry is None or l_entry is None:
+                            continue
+                        b_lp = float(getattr(b_entry, "logprob", b_entry))
+                        l_lp = float(getattr(l_entry, "logprob", l_entry))
+                        diffs.append(abs(l_lp - b_lp))
+                arr = np.asarray(diffs, dtype=np.float64)
+                return {
+                    "num_assistant_tokens": int(arr.size),
+                    "vllm_shift_vs_base_mean_abs": float(arr.mean()) if arr.size else 0.0,
+                    "vllm_shift_vs_base_p99_abs": float(np.percentile(arr, 99)) if arr.size else 0.0,
+                    "vllm_shift_vs_base_max_abs": float(arr.max()) if arr.size else 0.0,
+                }
 
-        step1_req = LoRARequest("grpo_step1", 1, str(resolved_step1_dir))
-        step1_outs = llm.generate(vllm_inputs, sp, lora_request=step1_req, use_tqdm=False)
-        step1_shift = _compute_shift(step1_outs)
+            step1_req = LoRARequest("grpo_step1", 1, str(resolved_step1_dir))
+            step1_outs = llm.generate(vllm_inputs, sp, lora_request=step1_req, use_tqdm=False)
+            step1_shift = _compute_shift(step1_outs)
 
-        latest_bcast_shift: dict[str, Any] | None = None
-        if (
-            latest_broadcast_dir is not None
-            and (latest_broadcast_dir / "adapter_model.safetensors").is_file()
-            and latest_broadcast_dir.resolve() != resolved_step1_dir.resolve()
-        ):
-            latest_req = LoRARequest("grpo_latest_broadcast", 2, str(latest_broadcast_dir))
-            latest_outs = llm.generate(vllm_inputs, sp, lora_request=latest_req, use_tqdm=False)
-            latest_bcast_shift = {
-                "adapter_dir": str(latest_broadcast_dir),
-                **_compute_shift(latest_outs),
-            }
+            latest_bcast_shift: dict[str, Any] | None = None
+            if (
+                latest_broadcast_dir is not None
+                and (latest_broadcast_dir / "adapter_model.safetensors").is_file()
+                and latest_broadcast_dir.resolve() != resolved_step1_dir.resolve()
+            ):
+                latest_req = LoRARequest("grpo_latest_broadcast", 2, str(latest_broadcast_dir))
+                latest_outs = llm.generate(vllm_inputs, sp, lora_request=latest_req, use_tqdm=False)
+                latest_bcast_shift = {
+                    "adapter_dir": str(latest_broadcast_dir),
+                    **_compute_shift(latest_outs),
+                }
+        finally:
+            engine_core = getattr(getattr(llm, "llm_engine", None), "engine_core", None)
+            if engine_core is not None and hasattr(engine_core, "shutdown"):
+                engine_core.shutdown()
+            del llm
+            gc.collect()
 
         result = {
             "vllm_version": str(getattr(vllm, "__version__", "unknown")),

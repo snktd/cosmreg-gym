@@ -54,12 +54,19 @@ MODEL_DIR="${MODEL_DIR:-/workspace/merged/sft_v3_step160_bf16}"
 PERSIST_RUN_ROOT="${RUN_ROOT:-/workspace/runs/stage3}"
 USE_LOCAL_RUN_DIR="${USE_LOCAL_RUN_DIR:-1}"
 SHM_INIT_FREE_GB="$(df -BG --output=avail /dev/shm 2>/dev/null | tail -n 1 | tr -dc '0-9' || echo 0)"
+CKPT_KEEP_LAST_OVERRIDE=""
 if [[ "${USE_LOCAL_RUN_DIR}" == "1" && -n "${SHM_INIT_FREE_GB}" && "${SHM_INIT_FREE_GB}" -ge 140 ]]; then
   # On RunPod Object Store (FUSE.GEESEFS), writing one 18 GiB DCP checkpoint takes ~7 min
   # (5 steps x 7 min = 35 min wasted). Writing the 5-step dry run into /dev/shm RAM takes
   # ~3s per checkpoint and leaves >120 GiB RAM free; compact (<10 MB) logs/reports are saved
   # to /workspace/phase_d_dryrun5_upload/ both on completion and in cleanup().
   RUN_ROOT="/dev/shm/phase_d_runs"
+elif [[ "${USE_LOCAL_RUN_DIR}" == "1" && -n "${SHM_INIT_FREE_GB}" && "${SHM_INIT_FREE_GB}" -ge 70 ]]; then
+  # Smaller /dev/shm pod (70-139 GiB): still stay in RAM (never FUSE!), keep latest 1 ckpt
+  # (~37 GiB peak during swap + 17.5 GiB staged model = ~55 GiB) and preserve the 170 MB
+  # native broadcasts/step_1 via background snapshot.
+  RUN_ROOT="/dev/shm/phase_d_runs"
+  CKPT_KEEP_LAST_OVERRIDE="1"
 else
   RUN_ROOT="${PERSIST_RUN_ROOT}"
 fi
@@ -98,6 +105,7 @@ export WANDB_MODE="disabled"
 
 WATCHDOG_PID=""
 VRAM_MON_PID=""
+STEP1_SNAP_PID=""
 CLEANUP_RAN=0
 
 cleanup() {
@@ -115,6 +123,10 @@ cleanup() {
     kill "${VRAM_MON_PID}" 2>/dev/null || true
     wait "${VRAM_MON_PID}" 2>/dev/null || true
   fi
+  if [[ -n "${STEP1_SNAP_PID}" ]] && kill -0 "${STEP1_SNAP_PID}" 2>/dev/null; then
+    kill "${STEP1_SNAP_PID}" 2>/dev/null || true
+    wait "${STEP1_SNAP_PID}" 2>/dev/null || true
+  fi
   # Always persist compact logs & metrics from /dev/shm onto /workspace before pod stop
   if [[ -d "${RUN_DIR}" && -d "/workspace" ]]; then
     mkdir -p "${UPLOAD_DIR}" 2>/dev/null || true
@@ -127,6 +139,7 @@ cleanup() {
     fi
     cp -f "${RUN_DIR}/monitors/file/metrics.jsonl" "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
     cp -f "${SHIFT_JSON}" "${UPLOAD_DIR}/step1_vllm_shift.json" 2>/dev/null || true
+    cp -f "${RL_LOG}" "${UPLOAD_DIR}/rl_launch.log" 2>/dev/null || true
   fi
   echo "=== Final /workspace & /dev/shm disk usage ==="
   df -h /workspace /dev/shm || true
@@ -147,6 +160,18 @@ cleanup() {
 trap 'echo "Received termination signal; triggering cleanup..." >&2; exit 124' TERM INT
 trap cleanup EXIT
 
+# Prevent two copies of this launcher from colliding on /dev/shm or /root installs.
+# On lock contention, disable AUTO_STOP_POD before exiting so the duplicate never stops the live run.
+LOCK_FILE="/tmp/phase_d_dryrun5.lock"
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"${LOCK_FILE}"
+  if ! flock -n 9; then
+    echo "ERROR: Another instance of runpod_phase_d_grpo_dryrun5.sh is already running (lock: ${LOCK_FILE}). Exiting duplicate without stopping pod." >&2
+    AUTO_STOP_POD=0
+    exit 1
+  fi
+fi
+
 # Launch max-runtime watchdog immediately so even a hung foreground trainer/engine cannot burn idle GPU hours.
 # Bash defers TERM traps until foreground commands exit, so the watchdog directly kills descendants +
 # the process group and calls runpodctl stop pod itself.
@@ -154,6 +179,7 @@ if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
   MAIN_PID="$$"
   MAIN_PGID="$(ps -o pgid= -p "${MAIN_PID}" 2>/dev/null | tr -d ' ' || true)"
   (
+    exec 9>&- 2>/dev/null || true
     sleep "${MAX_RUNTIME_SECONDS}" &
     SLEEP_PID=$!
     trap 'kill -TERM "${SLEEP_PID}" 2>/dev/null || true; exit 0' TERM INT
@@ -433,10 +459,14 @@ def _copy_one(p: Path) -> tuple[str, int, bool]:
     sz = p.stat().st_size
     if out.is_file() and out.stat().st_size == sz:
         return (p.name, sz, False)
-    tmp = dst / f'.{p.name}.part'
-    with open(p, 'rb', buffering=8 * 1024 * 1024) as fin, open(tmp, 'wb', buffering=8 * 1024 * 1024) as fout:
-        shutil.copyfileobj(fin, fout, length=8 * 1024 * 1024)
-    os.replace(tmp, out)
+    tmp = dst / f'.{p.name}.{os.getpid()}.part'
+    try:
+        with open(p, 'rb', buffering=8 * 1024 * 1024) as fin, open(tmp, 'wb', buffering=8 * 1024 * 1024) as fout:
+            shutil.copyfileobj(fin, fout, length=8 * 1024 * 1024)
+        os.replace(tmp, out)
+    finally:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
     assert out.stat().st_size == sz, f'Size mismatch for {p.name}: {out.stat().st_size} != {sz}'
     return (p.name, sz, True)
 
@@ -507,7 +537,10 @@ print('Verified verifiers.v1 taskset plugin:', ts_cls)
 # 3. Parse RLConfig under prime-rl@ae84c92 schema & enforce strict seed / model / GPU invariants
 toml_path = Path('${RL_TOML}')
 assert toml_path.is_file(), f'Missing RL TOML: {toml_path}'
-sys.argv = ['rl', '@', str(toml_path), '--output-dir', '${RUN_ROOT}', '--model.name', '${SERVED_MODEL_DIR}', '--run.name', '${RUN_NAME}', '--no-dashboard']
+argv = ['rl', '@', str(toml_path), '--output-dir', '${RUN_ROOT}', '--model.name', '${SERVED_MODEL_DIR}', '--run.name', '${RUN_NAME}', '--no-dashboard']
+if '${CKPT_KEEP_LAST_OVERRIDE}':
+    argv.extend(['--ckpt.keep-last', '${CKPT_KEEP_LAST_OVERRIDE}'])
+sys.argv = argv
 rc = cli(RLConfig)
 assert rc.mode == 'rl', f'Expected mode=rl, got {rc.mode}'
 assert rc.max_steps == 5, f'Expected max_steps=5 for dryrun5, got {rc.max_steps}'
@@ -552,6 +585,7 @@ print('Resolved RLConfig verified:', json.dumps({
     'run_dir': str(rc.run_dir),
     'model_name': rc.model.name,
     'max_steps': rc.max_steps,
+    'ckpt_keep_last': rc.ckpt.keep_last if rc.ckpt is not None else None,
     'seq_len': rc.seq_len,
     'batch_size': rc.orchestrator.batch_size,
     'group_size': rc.orchestrator.train.group_size,
@@ -573,7 +607,11 @@ TMP_RL_DRY="$(mktemp -d /tmp/rl_dryrun_preflight.XXXXXX)"
   cd "${PRIME_RL_DIR}"
   export VIRTUAL_ENV="${PRIME_RL_DIR}/.venv"
   export PATH="${PRIME_RL_DIR}/.venv/bin:${PATH}"
-  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --model.name "${SERVED_MODEL_DIR}" --output-dir "${TMP_RL_DRY}" --run.name drycheck --no-dashboard --dry-run
+  DRY_EXTRA_ARGS=()
+  if [[ -n "${CKPT_KEEP_LAST_OVERRIDE}" ]]; then
+    DRY_EXTRA_ARGS+=(--ckpt.keep-last "${CKPT_KEEP_LAST_OVERRIDE}")
+  fi
+  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --model.name "${SERVED_MODEL_DIR}" --output-dir "${TMP_RL_DRY}" --run.name drycheck --no-dashboard "${DRY_EXTRA_ARGS[@]}" --dry-run
 )
 rm -rf "${TMP_RL_DRY}"
 echo "Verified prime-rl --dry-run config materialization end-to-end."
@@ -584,6 +622,7 @@ echo "Verified prime-rl --dry-run config materialization end-to-end."
 echo "[4/5] Launching prime-rl 5-step GRPO dry run (${RL_TOML}, output_dir=${RUN_ROOT}, model=${SERVED_MODEL_DIR}, run.name=${RUN_NAME}) -> ${RL_LOG}..."
 rm -f "${VRAM_LOG}"
 (
+  exec 9>&- 2>/dev/null || true
   while true; do
     nvidia-smi --query-gpu=index,memory.used,memory.total --format=csv,noheader,nounits >> "${VRAM_LOG}" 2>/dev/null || true
     sleep 2
@@ -591,8 +630,26 @@ rm -f "${VRAM_LOG}"
 ) &
 VRAM_MON_PID=$!
 
+# Snapshot native `broadcasts/step_1` (170 MB PEFT adapter) as soon as `.finished` appears,
+# before `WeightSender._clean` deletes it at step 3, so Gate 2 can test the exact broadcast bytes.
+SAVED_STEP1_BROADCAST_DIR="${RUN_DIR}/saved_step1_broadcast"
+(
+  exec 9>&- 2>/dev/null || true
+  while true; do
+    if [[ -f "${RUN_DIR}/broadcasts/step_1/.finished" && -f "${RUN_DIR}/broadcasts/step_1/adapter_model.safetensors" ]]; then
+      mkdir -p "${SAVED_STEP1_BROADCAST_DIR}"
+      cp -f "${RUN_DIR}/broadcasts/step_1/adapter_model.safetensors" "${SAVED_STEP1_BROADCAST_DIR}/adapter_model.safetensors" 2>/dev/null || true
+      cp -f "${RUN_DIR}/broadcasts/step_1/adapter_config.json" "${SAVED_STEP1_BROADCAST_DIR}/adapter_config.json" 2>/dev/null || true
+      break
+    fi
+    sleep 1
+  done
+) &
+STEP1_SNAP_PID=$!
+
 RL_RC=0
 (
+  exec 9>&- 2>/dev/null || true
   cd "${PRIME_RL_DIR}"
   export VIRTUAL_ENV="${PRIME_RL_DIR}/.venv"
   export PATH="${PRIME_RL_DIR}/.venv/bin:${PATH}"
@@ -608,6 +665,9 @@ RL_RC=0
   if [[ "${ALLOW_EXISTING_RUN_DIR}" == "1" ]]; then
     RL_EXTRA_ARGS+=(--clean)
   fi
+  if [[ -n "${CKPT_KEEP_LAST_OVERRIDE}" ]]; then
+    RL_EXTRA_ARGS+=(--ckpt.keep-last "${CKPT_KEEP_LAST_OVERRIDE}")
+  fi
   set +e
   "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --output-dir "${RUN_ROOT}" --model.name "${SERVED_MODEL_DIR}" --run.name "${RUN_NAME}" --no-dashboard "${RL_EXTRA_ARGS[@]}" 2>&1 | tee "${RL_LOG}"
   exit "${PIPESTATUS[0]}"
@@ -617,6 +677,11 @@ if [[ -n "${VRAM_MON_PID}" ]] && kill -0 "${VRAM_MON_PID}" 2>/dev/null; then
   kill "${VRAM_MON_PID}" 2>/dev/null || true
   wait "${VRAM_MON_PID}" 2>/dev/null || true
   VRAM_MON_PID=""
+fi
+if [[ -n "${STEP1_SNAP_PID:-}" ]] && kill -0 "${STEP1_SNAP_PID}" 2>/dev/null; then
+  kill "${STEP1_SNAP_PID}" 2>/dev/null || true
+  wait "${STEP1_SNAP_PID}" 2>/dev/null || true
+  STEP1_SNAP_PID=""
 fi
 
 echo "=== prime-rl dryrun5 exited with code ${RL_RC} ==="
@@ -647,7 +712,10 @@ sleep 5
 # [5/5] Gate 2 Live vLLM Shift Check + Full 5-Gate Report (+ Trainer Tokens/s)
 # ---------------------------------------------------------------------------
 echo "[5/5] Running Gate 2 live vLLM==${VLLM_VERSION} step_1 (& latest broadcast) logprob shift check & all 5 Part C dry-run gates..."
-STEP1_BROADCAST_DIR="${RUN_DIR}/broadcasts/step_1"
+STEP1_BROADCAST_DIR="${SAVED_STEP1_BROADCAST_DIR}"
+if [[ ! -f "${STEP1_BROADCAST_DIR}/adapter_model.safetensors" ]]; then
+  STEP1_BROADCAST_DIR="${RUN_DIR}/broadcasts/step_1"
+fi
 STEP1_CKPT_DIR="${RUN_DIR}/checkpoints/step_1"
 LATEST_BROADCAST_DIR="$(ls -d "${RUN_DIR}"/broadcasts/step_* 2>/dev/null | sort -V | tail -n 1 || true)"
 TRACES_STREAM_DIR="${RUN_DIR}/monitors/file/traces/stream"

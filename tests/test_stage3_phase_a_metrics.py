@@ -2367,3 +2367,77 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
         ]
     )
     assert [p.parent.name for p in ordered] == ["attempt_1", "attempt_2", "attempt_10"]
+
+    # 7. Verify exact per-token node['mask'] excludes assistant generation-prompt scaffold tokens
+    #    and verifiers.v1 Reward.value + rejected submit_audit tool response are handled safely.
+    norm_masked = dr5._normalize_trace_row(
+        {
+            "id": "ep_mask_test",
+            "traces": [
+                {
+                    "id": "tr_mask_test",
+                    "task": {"data": {"seed": 4005, "split": "train", "difficulty": "messy_compound"}},
+                    "rewards": {"compliance_reward": {"value": 1.0, "weight": 1.0}},
+                    "nodes": [
+                        {
+                            "parent": None,
+                            "sampled": False,
+                            "token_ids": [10, 11],
+                            "mask": [False, False],
+                            "message": {"role": "user", "content": "hi"},
+                        },
+                        {
+                            "parent": 0,
+                            "sampled": True,
+                            "token_ids": [12, 13, 14, 15],
+                            "mask": [False, False, True, True],
+                            "message": {
+                                "role": "assistant",
+                                "content": "ok",
+                                "tool_calls": [
+                                    {
+                                        "id": "c1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "submit_audit",
+                                            "arguments": json.dumps({"overall_verdict": "BAD_ENUM"}),
+                                        },
+                                    }
+                                ],
+                            },
+                        },
+                        {
+                            "parent": 1,
+                            "sampled": False,
+                            "token_ids": [16, 17],
+                            "mask": [False, False],
+                            "message": {
+                                "role": "tool",
+                                "content": json.dumps({"submitted": False, "error": "schema invalid"}),
+                            },
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    assert norm_masked["seed"] == 4005
+    assert norm_masked["reward"] == 1.0
+    assert norm_masked["token_ids"] == [10, 11, 12, 13, 14, 15, 16, 17]
+    assert norm_masked["assistant_mask"] == [False, False, False, False, True, True, False, False]
+    assert dr5._extract_submitted_audit_from_trace(norm_masked) is None
+
+    # Rejected submit_audit episode replays cleanly as expected_reward == -1.0
+    norm_rejected = dict(norm_masked, reward=-1.0)
+    rej_replay = dr5.replay_verify_rollout_rewards([norm_rejected], num_rollouts=1, rule_engine=engine)
+    assert rej_replay["passed"] is True
+    assert rej_replay["exact_matches"] == 1
+
+    # Launcher safety checks: saved_step1_broadcast snapshot + /dev/shm staging & run dir
+    assert "saved_step1_broadcast" in launcher_text
+    assert "STEP1_SNAP_PID" in launcher_text
+    assert "/dev/shm/phase_d_runs" in launcher_text
+    assert "--ckpt.keep-last" in launcher_text
+    assert "ninja-build" in launcher_text
+
+
