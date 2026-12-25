@@ -13,8 +13,8 @@
 #     4. Confirms /workspace/merged/sft_v3_step160_bf16 exists AND its merge_parity_report.json
 #        has `parity_gate.passed == true`.
 # - Pinned stack verified BEFORE launching RL:
-#     * `prime-rl@ae84c92` (`uv sync --extra gpu --extra flash-attn-3 --extra flash-attn`)
-#     * `vllm==0.35.0` and `transformers==5.22.2`
+#     * `prime-rl@ae84c92` (`uv sync --extra gpu --extra flash-attn-3 --extra flash-attn --extra disagg`)
+#     * `vllm==0.35.0`, `vllm-router==0.2.9`, and `transformers==5.22.2`
 #     * Phase B chat_template SHA-256 (`a4aee8af...f715`) & generation_config parity
 #     * `cosmreg-gym` native verifiers.v1 taskset installed editable (`--no-deps`)
 #     * RLConfig schema validated: seeds 4000+ (`split="train"`), ZERO `ood_test`
@@ -266,10 +266,14 @@ print(f'  Verified {p}: passed=True, merged_val_loss={pg.get(\"merged_val_loss\"
   fi
 fi
 
-# 0e. Collision guard on dry-run output directory
+# 0e. Collision guard on dry-run output directory (allow reusing a failed startup attempt with 0 checkpoints)
 if [[ -e "${RUN_DIR}" && "${ALLOW_EXISTING_RUN_DIR}" != "1" ]]; then
-  echo "PREFLIGHT FAIL: Target run dir '${RUN_DIR}' already exists! Set RUN_NAME_OVERRIDE=... or ALLOW_EXISTING_RUN_DIR=1." >&2
-  PREFLIGHT_FAIL=1
+  if compgen -G "${RUN_DIR}/checkpoints/step_*" >/dev/null 2>&1; then
+    echo "PREFLIGHT FAIL: Target run dir '${RUN_DIR}' already contains checkpoints/step_*! Set RUN_NAME_OVERRIDE=... or ALLOW_EXISTING_RUN_DIR=1." >&2
+    PREFLIGHT_FAIL=1
+  else
+    echo "  NOTE: Target run dir '${RUN_DIR}' exists from a prior startup attempt with 0 checkpoints; proceeding cleanly (prime-rl creates a new attempt_*)."
+  fi
 fi
 
 if [[ "${PREFLIGHT_FAIL}" != "0" ]]; then
@@ -323,7 +327,9 @@ echo "Verified prime-rl HEAD=${ACTUAL_PRIME_HEAD}"
   GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf" \
   GIT_CONFIG_VALUE_0="git@github.com:" \
   git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config
-  uv sync --extra gpu --extra flash-attn-3 --extra flash-attn
+  # `--extra disagg` provides the prebuilt `vllm-router` binary required by `prime-rl`'s
+  # `components/router.py` (`os.execvp("vllm-router", ...)`) even in single-node RL mode.
+  uv sync --extra gpu --extra flash-attn-3 --extra flash-attn --extra disagg
 )
 
 # Install current cosmreg + environments/cosmreg_gym editable (--no-deps preserves prime-rl's exact pins)
@@ -331,11 +337,25 @@ uv pip install --python "${PRIME_RL_DIR}/.venv/bin/python" --no-deps -e "${REPO_
 rm -rf "${UV_CACHE_DIR}"
 
 # ---------------------------------------------------------------------------
-# [3/5] Pre-Launch Assertions: vllm==0.35.0, chat_template SHA, RLConfig schema,
-#       seeds >= 4000 (no ood_test), and cosmreg-gym taskset discovery
+# [3/5] Pre-Launch Assertions: vllm==0.35.0, vllm-router, chat_template SHA,
+#       RLConfig schema, seeds >= 4000 (no ood_test), and cosmreg-gym taskset
 # ---------------------------------------------------------------------------
 RL_TOML="${REPO_DIR}/${RL_TOML_REL}"
-echo "[3/5] Verifying vllm==${VLLM_VERSION}, Phase B chat_template SHA, cosmreg-gym taskset, and RLConfig (${RL_TOML})..."
+echo "[3/5] Verifying vllm==${VLLM_VERSION}, vllm-router, Phase B chat_template SHA, cosmreg-gym taskset, and RLConfig (${RL_TOML})..."
+(
+  export VIRTUAL_ENV="${PRIME_RL_DIR}/.venv"
+  export PATH="${PRIME_RL_DIR}/.venv/bin:${PATH}"
+  for bin_name in rl torchrun engine router vllm-router orchestrator env-worker-pool; do
+    RESOLVED_BIN="$(command -v "${bin_name}" || true)"
+    if [[ "${RESOLVED_BIN}" != "${PRIME_RL_DIR}/.venv/bin/${bin_name}" ]]; then
+      echo "ERROR: ${bin_name} resolved to '${RESOLVED_BIN}', expected '${PRIME_RL_DIR}/.venv/bin/${bin_name}'!" >&2
+      exit 1
+    fi
+  done
+  "${PRIME_RL_DIR}/.venv/bin/vllm-router" --help >/dev/null
+  "${PRIME_RL_DIR}/.venv/bin/router" --help >/dev/null
+  echo "Verified all prime-rl + vllm-router binaries resolve and run inside ${PRIME_RL_DIR}/.venv/bin."
+)
 PYTHONPATH="${REPO_DIR}/scripts" "${PRIME_RL_DIR}/.venv/bin/python" -c "
 import hashlib, json, sys
 from pathlib import Path
@@ -431,14 +451,14 @@ RL_RC=0
   cd "${PRIME_RL_DIR}"
   export VIRTUAL_ENV="${PRIME_RL_DIR}/.venv"
   export PATH="${PRIME_RL_DIR}/.venv/bin:${PATH}"
-  for bin_name in rl torchrun engine router orchestrator env-worker-pool; do
+  for bin_name in rl torchrun engine router vllm-router orchestrator env-worker-pool; do
     RESOLVED_BIN="$(command -v "${bin_name}")"
     if [[ "${RESOLVED_BIN}" != "${PRIME_RL_DIR}/.venv/bin/${bin_name}" ]]; then
       echo "ERROR: ${bin_name} resolved to '${RESOLVED_BIN}', expected '${PRIME_RL_DIR}/.venv/bin/${bin_name}'!" >&2
       exit 1
     fi
   done
-  echo "Verified all prime-rl CLI binaries resolve inside ${PRIME_RL_DIR}/.venv/bin."
+  echo "Verified all prime-rl + vllm-router CLI binaries resolve inside ${PRIME_RL_DIR}/.venv/bin."
   set +e
   "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --run.name "${RUN_NAME}" --no-dashboard 2>&1 | tee "${RL_LOG}"
   exit "${PIPESTATUS[0]}"
@@ -477,26 +497,39 @@ sleep 5
 # ---------------------------------------------------------------------------
 # [5/5] Gate 2 Live vLLM Shift Check + Full 5-Gate Report (+ Trainer Tokens/s)
 # ---------------------------------------------------------------------------
-echo "[5/5] Running Gate 2 live vLLM==${VLLM_VERSION} step_1 logprob shift check & all 5 Part C dry-run gates..."
+echo "[5/5] Running Gate 2 live vLLM==${VLLM_VERSION} step_1 (& latest broadcast) logprob shift check & all 5 Part C dry-run gates..."
 STEP1_BROADCAST_DIR="${RUN_DIR}/broadcasts/step_1"
+STEP1_CKPT_DIR="${RUN_DIR}/checkpoints/step_1"
+LATEST_BROADCAST_DIR="$(ls -d "${RUN_DIR}"/broadcasts/step_* 2>/dev/null | sort -V | tail -n 1 || true)"
 TRACES_STREAM_DIR="${RUN_DIR}/monitors/file/traces/stream"
 SHIFT_ARGS=()
+SHIFT_CMD_ARGS=(
+  --base-model "${MODEL_DIR}"
+  --traces-path "${TRACES_STREAM_DIR}"
+  --out-json "${SHIFT_JSON}"
+  --num-rollouts 2
+  --max-model-len 32768
+)
 if [[ -f "${STEP1_BROADCAST_DIR}/adapter_model.safetensors" ]]; then
-  echo "Found step_1 broadcast adapter: ${STEP1_BROADCAST_DIR}/adapter_model.safetensors"
+  SHIFT_CMD_ARGS+=(--adapter-dir "${STEP1_BROADCAST_DIR}")
+fi
+if [[ -f "${STEP1_CKPT_DIR}/trainer/mapping.json" ]]; then
+  SHIFT_CMD_ARGS+=(--step1-ckpt-dir "${STEP1_CKPT_DIR}")
+fi
+if [[ -n "${LATEST_BROADCAST_DIR}" && -f "${LATEST_BROADCAST_DIR}/adapter_model.safetensors" ]]; then
+  SHIFT_CMD_ARGS+=(--latest-broadcast-dir "${LATEST_BROADCAST_DIR}")
+fi
+echo "Gate 2 shift check inputs: step1_bcast=${STEP1_BROADCAST_DIR} | step1_ckpt=${STEP1_CKPT_DIR} | latest_bcast=${LATEST_BROADCAST_DIR:-none}"
+if [[ -f "${STEP1_BROADCAST_DIR}/adapter_model.safetensors" || -f "${STEP1_CKPT_DIR}/trainer/mapping.json" || ( -n "${LATEST_BROADCAST_DIR}" && -f "${LATEST_BROADCAST_DIR}/adapter_model.safetensors" ) ]]; then
   if CUDA_VISIBLE_DEVICES=0 PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" \
     "${PRIME_RL_DIR}/.venv/bin/python" "${REPO_DIR}/scripts/verify_phase_d_dryrun5.py" vllm-shift-check \
-      --base-model "${MODEL_DIR}" \
-      --adapter-dir "${STEP1_BROADCAST_DIR}" \
-      --traces-path "${TRACES_STREAM_DIR}" \
-      --out-json "${SHIFT_JSON}" \
-      --num-rollouts 2 \
-      --max-model-len 32768; then
+      "${SHIFT_CMD_ARGS[@]}"; then
     SHIFT_ARGS=(--vllm-shift-json "${SHIFT_JSON}")
   else
     echo "WARNING: vllm-shift-check exited non-zero; continuing to assemble full gate report." >&2
   fi
 else
-  echo "WARNING: ${STEP1_BROADCAST_DIR}/adapter_model.safetensors not found; Gate 2 will inspect checkpoints/step_1." >&2
+  echo "WARNING: Neither step_1 checkpoint/broadcast nor any surviving broadcast adapter was found!" >&2
 fi
 
 VERIFY_RC=0
@@ -517,6 +550,7 @@ if [[ -n "${LATEST_ATTEMPT}" ]]; then
   cp -f "${LATEST_ATTEMPT}/trainer.log" "${UPLOAD_DIR}/trainer.log" 2>/dev/null || true
   cp -f "${LATEST_ATTEMPT}/orchestrator.log" "${UPLOAD_DIR}/orchestrator.log" 2>/dev/null || true
   cp -f "${LATEST_ATTEMPT}/inference.log" "${UPLOAD_DIR}/inference.log" 2>/dev/null || true
+  cp -f "${LATEST_ATTEMPT}/router.log" "${UPLOAD_DIR}/router.log" 2>/dev/null || true
 fi
 # Save a compact gzipped 20-rollout sample from traces/stream so reviewer can independently replay Gate 4
 PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" "${PRIME_RL_DIR}/.venv/bin/python" -c "

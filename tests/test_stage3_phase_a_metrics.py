@@ -2305,11 +2305,65 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
     assert 'kill -TERM -"${MAIN_PGID}"' in launcher_text
     assert 'UV_CACHE_DIR="/root/.cache/uv_phase_d"' in launcher_text
     assert 'XDG_CACHE_HOME="/root/.cache"' in launcher_text
+    assert "--extra disagg" in launcher_text
+    assert "vllm-router" in launcher_text
+    assert "--step1-ckpt-dir" in launcher_text
+    assert "--latest-broadcast-dir" in launcher_text
+    assert 'checkpoints/step_*' in launcher_text
     assert "vllm-shift-check" in launcher_text
     assert "verify_phase_d_dryrun5.py" in launcher_text
 
+    # 5. Verify lora_B-specific nonzero detection (lora_A nonzero + lora_B zero => step 0 identity)
+    class _FakeTensor:
+        def __init__(self, vals: list[float]) -> None:
+            self._vals = vals
 
+        def float(self) -> _FakeTensor:
+            return self
 
+        def numel(self) -> int:
+            return len(self._vals)
 
+        def abs(self) -> _FakeTensor:
+            return _FakeTensor([abs(x) for x in self._vals])
 
+        def max(self) -> _FakeTensor:
+            return _FakeTensor([max(self._vals)])
 
+        def sum(self) -> _FakeTensor:
+            return _FakeTensor([sum(self._vals)])
+
+        def item(self) -> float:
+            return float(self._vals[0])
+
+        def __mul__(self, other: _FakeTensor) -> _FakeTensor:
+            return _FakeTensor([a * b for a, b in zip(self._vals, other._vals, strict=True)])
+
+    step0_stats = dr5._summarize_adapter_tensors(
+        {
+            "model.language_model.layers.0.self_attn.q_proj.lora_A.weight": _FakeTensor([0.5, -0.5]),
+            "model.language_model.layers.0.self_attn.q_proj.lora_B.weight": _FakeTensor([0.0, 0.0]),
+        }
+    )
+    assert step0_stats["nonzero_delta"] is False
+    assert step0_stats["lora_b_l2_norm"] == 0.0
+
+    step1_stats = dr5._summarize_adapter_tensors(
+        {
+            "model.language_model.layers.0.self_attn.q_proj.lora_A.weight": _FakeTensor([0.5, -0.5]),
+            "model.language_model.layers.0.self_attn.q_proj.lora_B.weight": _FakeTensor([0.0, 0.01]),
+        }
+    )
+    assert step1_stats["nonzero_delta"] is True
+    assert step1_stats["lora_b_nonzero_tensors"] == 1
+    assert step1_stats["lora_b_l2_norm"] == pytest.approx(0.01)
+
+    # 6. Verify numeric attempt sorting (attempt_10 > attempt_2)
+    ordered = dr5._sort_attempt_paths(
+        [
+            Path("/tmp/logs/attempt_10/trainer.log"),
+            Path("/tmp/logs/attempt_2/trainer.log"),
+            Path("/tmp/logs/attempt_1/trainer.log"),
+        ]
+    )
+    assert [p.parent.name for p in ordered] == ["attempt_1", "attempt_2", "attempt_10"]

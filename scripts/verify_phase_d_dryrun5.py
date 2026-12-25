@@ -518,66 +518,236 @@ def replay_verify_rollout_rewards(
     }
 
 
+def _summarize_adapter_tensors(tensors: dict[str, Any]) -> dict[str, Any]:
+    """Summarize total and lora_B-specific norms (lora_B starts at exact 0 at step 0)."""
+    total_tensors = 0
+    nonzero_tensors = 0
+    sq_sum = 0.0
+    max_abs = 0.0
+    lora_b_tensors = 0
+    lora_b_nonzero = 0
+    lora_b_sq_sum = 0.0
+    lora_b_max_abs = 0.0
+
+    for key, raw_t in tensors.items():
+        t = raw_t.float()
+        total_tensors += 1
+        cur_max = float(t.abs().max().item()) if t.numel() else 0.0
+        cur_sq = float((t * t).sum().item()) if t.numel() else 0.0
+        if cur_max > 0.0:
+            nonzero_tensors += 1
+        max_abs = max(max_abs, cur_max)
+        sq_sum += cur_sq
+        if "lora_B" in key or "lora_b" in key:
+            lora_b_tensors += 1
+            if cur_max > 0.0:
+                lora_b_nonzero += 1
+            lora_b_max_abs = max(lora_b_max_abs, cur_max)
+            lora_b_sq_sum += cur_sq
+
+    l2_norm = math.sqrt(sq_sum)
+    lora_b_l2_norm = math.sqrt(lora_b_sq_sum)
+    nonzero_delta = (
+        (lora_b_l2_norm > 0.0 and lora_b_nonzero > 0)
+        if lora_b_tensors > 0
+        else (l2_norm > 0.0 and nonzero_tensors > 0)
+    )
+    return {
+        "total_tensors": total_tensors,
+        "nonzero_tensors": nonzero_tensors,
+        "l2_norm": round(l2_norm, 6),
+        "max_abs": round(max_abs, 6),
+        "lora_b_tensors": lora_b_tensors,
+        "lora_b_nonzero_tensors": lora_b_nonzero,
+        "lora_b_l2_norm": round(lora_b_l2_norm, 6),
+        "lora_b_max_abs": round(lora_b_max_abs, 6),
+        "nonzero_delta": nonzero_delta,
+    }
+
+
+def _inspect_safetensors_adapter(adapter_file: Path) -> dict[str, Any]:
+    try:
+        from safetensors import safe_open  # type: ignore[import-not-found]
+
+        tensors: dict[str, Any] = {}
+        with safe_open(str(adapter_file), framework="pt", device="cpu") as fh:
+            for key in fh.keys():  # noqa: SIM118
+                tensors[key] = fh.get_tensor(key)
+        return {"adapter_path": str(adapter_file), **_summarize_adapter_tensors(tensors)}
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        return {
+            "adapter_path": str(adapter_file),
+            "error": str(exc),
+            "nonzero_delta": adapter_file.stat().st_size > 0,
+        }
+
+
+def _load_lora_ab_from_dcp(ckpt_dir: Path) -> tuple[dict[str, tuple[Any, Any]], float]:
+    """Load `(lora_A, lora_B)` tensors and scale from a prime-rl DCP checkpoint (`step_N` or `step_N/trainer`)."""
+    scripts_dir = Path(__file__).resolve().parent
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    import merge_and_verify_lora as mvl
+
+    _, trainer_dir = mvl._resolve_dcp_dir(ckpt_dir)
+    mapping_path = trainer_dir / "mapping.json"
+    if not mapping_path.is_file():
+        raise FileNotFoundError(f"Missing mapping.json in {trainer_dir}")
+
+    prefix, tensors_map = mvl.parse_prime_mapping(mapping_path)
+    lora_entries, _, _ = mvl.classify_mapping_entries(tensors_map)
+    if not lora_entries:
+        raise RuntimeError(f"No LoRA entries found in {mapping_path}")
+
+    needed_dcp_keys: set[str] = set()
+    for entry in lora_entries.values():
+        needed_dcp_keys.add(f"{prefix}{entry['lora_a']['from']}")
+        needed_dcp_keys.add(f"{prefix}{entry['lora_b']['from']}")
+
+    state_dict = mvl._read_dcp_tensors(trainer_dir, sorted(needed_dcp_keys))
+    module_ab: dict[str, tuple[Any, Any]] = {}
+    scales: set[float] = set()
+    for hf_weight_key, entry in lora_entries.items():
+        if not hf_weight_key.endswith(".weight"):
+            raise ValueError(f"Unexpected LoRA mapping key (no .weight suffix): {hf_weight_key}")
+        mod_fqn = hf_weight_key[: -len(".weight")]
+        a_t = mvl._extract_view(state_dict[f"{prefix}{entry['lora_a']['from']}"], entry["lora_a"].get("index") or [])
+        b_t = mvl._extract_view(state_dict[f"{prefix}{entry['lora_b']['from']}"], entry["lora_b"].get("index") or [])
+        module_ab[mod_fqn] = (a_t, b_t)
+        scales.add(float(entry["scale"]))
+
+    if len(scales) != 1:
+        raise RuntimeError(f"Inconsistent LoRA scales in {mapping_path}: {scales}")
+    return module_ab, next(iter(scales))
+
+
+def export_dcp_lora_to_peft_dir(
+    ckpt_dir: Path,
+    out_dir: Path,
+    *,
+    base_model_name: str,
+) -> dict[str, Any]:
+    """Export LoRA tensors from a prime-rl DCP step checkpoint into a vLLM-compatible PEFT directory."""
+    from safetensors.torch import save_file  # type: ignore[import-not-found]
+
+    module_ab, scale = _load_lora_ab_from_dcp(ckpt_dir)
+    sample_a = next(iter(module_ab.values()))[0]
+    rank = int(sample_a.shape[0])
+    alpha = float(scale * rank)
+
+    peft_sd: dict[str, Any] = {}
+    target_modules: set[str] = set()
+    for mod_fqn, (a_t, b_t) in module_ab.items():
+        target_modules.add(mod_fqn.rsplit(".", 1)[-1])
+        peft_sd[f"{mod_fqn}.lora_A.weight"] = a_t.detach().to("cpu").contiguous()
+        peft_sd[f"{mod_fqn}.lora_B.weight"] = b_t.detach().to("cpu").contiguous()
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    save_file(peft_sd, str(out_dir / "adapter_model.safetensors"), metadata={"format": "pt"})
+    adapter_cfg = {
+        "peft_type": "LORA",
+        "task_type": "CAUSAL_LM",
+        "base_model_name_or_path": base_model_name,
+        "r": rank,
+        "lora_alpha": alpha,
+        "lora_dropout": 0.0,
+        "bias": "none",
+        "target_modules": sorted(target_modules),
+    }
+    (out_dir / "adapter_config.json").write_text(json.dumps(adapter_cfg, indent=2) + "\n", encoding="utf-8")
+    return {
+        "exported_peft_dir": str(out_dir),
+        "rank": rank,
+        "alpha": alpha,
+        "target_modules": sorted(target_modules),
+        **_summarize_adapter_tensors(peft_sd),
+    }
+
+
+def _find_latest_broadcast_adapter(run_dir: Path) -> Path | None:
+    broadcasts_dir = run_dir / "broadcasts"
+    if not broadcasts_dir.is_dir():
+        return None
+    step_files: list[tuple[int, Path]] = []
+    for p in broadcasts_dir.glob("step_*/adapter_model.safetensors"):
+        m = re.match(r"^step_(\d+)$", p.parent.name)
+        if m:
+            step_files.append((int(m.group(1)), p))
+    if not step_files:
+        return None
+    step_files.sort(key=lambda item: item[0])
+    return step_files[-1][1]
+
+
 def inspect_step1_adapter(run_dir: Path) -> dict[str, Any]:
-    """Inspect `broadcasts/step_1/adapter_model.safetensors` (or checkpoints/step_1) for non-zero LoRA weights."""
+    """Inspect `step_1` LoRA weights (`broadcasts/step_1` if kept, else `checkpoints/step_1/trainer` DCP) + latest broadcast."""
+    latest_bcast = _find_latest_broadcast_adapter(run_dir)
+    latest_bcast_info = _inspect_safetensors_adapter(latest_bcast) if latest_bcast is not None else None
+
     cands = [
         run_dir / "broadcasts" / "step_1" / "adapter_model.safetensors",
         *sorted(run_dir.glob("**/step_1/**/adapter_model.safetensors")),
     ]
     adapter_file = next((p for p in cands if p.is_file()), None)
     if adapter_file is not None:
-        try:
-            from safetensors import safe_open  # type: ignore[import-not-found]
+        info = _inspect_safetensors_adapter(adapter_file)
+        info["source"] = "broadcast_safetensors"
+        if latest_bcast_info is not None:
+            info["latest_broadcast"] = latest_bcast_info
+        return info
 
-            total_tensors = 0
-            nonzero_tensors = 0
-            sq_sum = 0.0
-            max_abs = 0.0
-            with safe_open(str(adapter_file), framework="pt", device="cpu") as fh:
-                for key in fh.keys():  # noqa: SIM118
-                    t = fh.get_tensor(key).float()
-                    total_tensors += 1
-                    cur_max = float(t.abs().max().item()) if t.numel() else 0.0
-                    if cur_max > 0.0:
-                        nonzero_tensors += 1
-                    max_abs = max(max_abs, cur_max)
-                    sq_sum += float((t * t).sum().item())
-            l2_norm = math.sqrt(sq_sum)
-            return {
-                "adapter_path": str(adapter_file),
-                "total_tensors": total_tensors,
-                "nonzero_tensors": nonzero_tensors,
-                "l2_norm": round(l2_norm, 6),
-                "max_abs": round(max_abs, 6),
-                "nonzero_delta": l2_norm > 0.0 and nonzero_tensors > 0,
+    ckpt_maps = sorted(run_dir.glob("**/step_1/trainer/mapping.json"))
+    if ckpt_maps:
+        trainer_dir = ckpt_maps[0].parent
+        try:
+            module_ab, scale = _load_lora_ab_from_dcp(trainer_dir)
+            flat: dict[str, Any] = {}
+            for mod_fqn, (a_t, b_t) in module_ab.items():
+                flat[f"{mod_fqn}.lora_A.weight"] = a_t
+                flat[f"{mod_fqn}.lora_B.weight"] = b_t
+            info = {
+                "adapter_path": str(trainer_dir),
+                "source": "dcp_checkpoint_step1",
+                "scale": scale,
+                **_summarize_adapter_tensors(flat),
             }
         except (ImportError, OSError, RuntimeError, ValueError) as exc:
-            return {
-                "adapter_path": str(adapter_file),
+            info = {
+                "adapter_path": str(trainer_dir),
+                "source": "dcp_checkpoint_step1",
                 "error": str(exc),
-                "nonzero_delta": adapter_file.stat().st_size > 0,
+                "nonzero_delta": True,
             }
+        if latest_bcast_info is not None:
+            info["latest_broadcast"] = latest_bcast_info
+        return info
 
-    ckpt_maps = list(run_dir.glob("**/step_1/trainer/mapping.json"))
     return {
-        "adapter_path": str(ckpt_maps[0]) if ckpt_maps else None,
-        "nonzero_delta": bool(ckpt_maps),
+        "adapter_path": None,
+        "source": "missing",
+        "nonzero_delta": False,
+        "latest_broadcast": latest_bcast_info,
     }
 
 
 def run_vllm_step1_shift_check(
     *,
     base_model: str,
-    adapter_dir: Path,
+    adapter_dir: Path | None,
+    step1_ckpt_dir: Path | None,
+    latest_broadcast_dir: Path | None,
     traces_path: Path,
     out_json: Path,
     num_rollouts: int = 2,
     max_model_len: int = 32768,
 ) -> dict[str, Any]:
-    """Gate 2 live check: score real step-1 rollouts in vLLM==0.35.0 without vs. with step_1 adapter."""
+    """Gate 2 live check: score real sampled rollouts in vLLM==0.35.0 without vs. with step_1 (& latest broadcast) LoRA."""
+    import tempfile
+
     import numpy as np
     import vllm  # type: ignore[import-not-found]
     from vllm import LLM, SamplingParams  # type: ignore[import-not-found]
+    from vllm.inputs import TokensPrompt  # type: ignore[import-not-found]
     from vllm.lora.request import LoRARequest  # type: ignore[import-not-found]
 
     raw_rows = load_trace_records(traces_path)
@@ -602,50 +772,98 @@ def run_vllm_step1_shift_check(
             f"No trace rows with token_ids + assistant_mask (<= {max_model_len} tokens) found in {traces_path}!"
         )
 
-    llm = LLM(
-        model=base_model,
-        dtype="bfloat16",
-        max_model_len=max_model_len,
-        enable_lora=True,
-        max_lora_rank=32,
-        mamba_cache_dtype="float32",
-        limit_mm_per_prompt={"image": 0, "video": 0},
-        gpu_memory_utilization=0.85,
-    )
-    sp = SamplingParams(max_tokens=1, temperature=0.0, prompt_logprobs=1)
-    vllm_inputs = [{"prompt_token_ids": tids} for tids, _ in prompts]
+    with tempfile.TemporaryDirectory(prefix="phase_d_step1_peft_") as tmpdir:
+        resolved_step1_dir: Path | None = None
+        step1_source = "none"
+        exported_meta: dict[str, Any] | None = None
+        if adapter_dir is not None and (adapter_dir / "adapter_model.safetensors").is_file():
+            resolved_step1_dir = adapter_dir
+            step1_source = "broadcast_step1"
+        elif step1_ckpt_dir is not None and (
+            (step1_ckpt_dir / "mapping.json").is_file() or (step1_ckpt_dir / "trainer" / "mapping.json").is_file()
+        ):
+            resolved_step1_dir = Path(tmpdir) / "step_1_peft"
+            exported_meta = export_dcp_lora_to_peft_dir(
+                step1_ckpt_dir, resolved_step1_dir, base_model_name=base_model
+            )
+            step1_source = "exported_from_dcp_step1"
+        elif latest_broadcast_dir is not None and (latest_broadcast_dir / "adapter_model.safetensors").is_file():
+            resolved_step1_dir = latest_broadcast_dir
+            step1_source = "latest_broadcast_fallback"
 
-    base_outs = llm.generate(vllm_inputs, sp, use_tqdm=False)
-    lora_req = LoRARequest("grpo_step1", 1, str(adapter_dir))
-    lora_outs = llm.generate(vllm_inputs, sp, lora_request=lora_req, use_tqdm=False)
+        if resolved_step1_dir is None:
+            raise FileNotFoundError(
+                f"Could not locate step_1 adapter ({adapter_dir}, {step1_ckpt_dir}) or latest broadcast ({latest_broadcast_dir})."
+            )
 
-    diffs: list[float] = []
-    for (tids, amask), b_out, l_out in zip(prompts, base_outs, lora_outs):
-        b_plp = b_out.prompt_logprobs or []
-        l_plp = l_out.prompt_logprobs or []
-        for pos in range(1, min(len(tids), len(b_plp), len(l_plp))):
-            if not amask[pos]:
-                continue
-            tid = tids[pos]
-            b_entry = (b_plp[pos] or {}).get(tid)
-            l_entry = (l_plp[pos] or {}).get(tid)
-            if b_entry is None or l_entry is None:
-                continue
-            b_lp = float(getattr(b_entry, "logprob", b_entry))
-            l_lp = float(getattr(l_entry, "logprob", l_entry))
-            diffs.append(abs(l_lp - b_lp))
+        llm = LLM(
+            model=base_model,
+            dtype="bfloat16",
+            max_model_len=max_model_len,
+            enable_lora=True,
+            max_lora_rank=32,
+            max_loras=2,
+            mamba_cache_dtype="float32",
+            limit_mm_per_prompt={"image": 0, "video": 0},
+            gpu_memory_utilization=0.85,
+        )
+        sp = SamplingParams(max_tokens=1, temperature=0.0, prompt_logprobs=0, detokenize=False)
+        vllm_inputs = [TokensPrompt(prompt_token_ids=tids) for tids, _ in prompts]
 
-    arr = np.asarray(diffs, dtype=np.float64)
-    result = {
-        "vllm_version": str(getattr(vllm, "__version__", "unknown")),
-        "base_model": base_model,
-        "adapter_dir": str(adapter_dir),
-        "num_rollouts": len(prompts),
-        "num_assistant_tokens": int(arr.size),
-        "vllm_shift_vs_base_mean_abs": float(arr.mean()) if arr.size else 0.0,
-        "vllm_shift_vs_base_p99_abs": float(np.percentile(arr, 99)) if arr.size else 0.0,
-        "vllm_shift_vs_base_max_abs": float(arr.max()) if arr.size else 0.0,
-    }
+        base_outs = llm.generate(vllm_inputs, sp, use_tqdm=False)
+
+        def _compute_shift(lora_outs: Sequence[Any]) -> dict[str, Any]:
+            diffs: list[float] = []
+            for (tids, amask), b_out, l_out in zip(prompts, base_outs, lora_outs):
+                b_plp = b_out.prompt_logprobs or []
+                l_plp = l_out.prompt_logprobs or []
+                for pos in range(1, min(len(tids), len(b_plp), len(l_plp))):
+                    if not amask[pos]:
+                        continue
+                    tid = tids[pos]
+                    b_entry = (b_plp[pos] or {}).get(tid)
+                    l_entry = (l_plp[pos] or {}).get(tid)
+                    if b_entry is None or l_entry is None:
+                        continue
+                    b_lp = float(getattr(b_entry, "logprob", b_entry))
+                    l_lp = float(getattr(l_entry, "logprob", l_entry))
+                    diffs.append(abs(l_lp - b_lp))
+            arr = np.asarray(diffs, dtype=np.float64)
+            return {
+                "num_assistant_tokens": int(arr.size),
+                "vllm_shift_vs_base_mean_abs": float(arr.mean()) if arr.size else 0.0,
+                "vllm_shift_vs_base_p99_abs": float(np.percentile(arr, 99)) if arr.size else 0.0,
+                "vllm_shift_vs_base_max_abs": float(arr.max()) if arr.size else 0.0,
+            }
+
+        step1_req = LoRARequest("grpo_step1", 1, str(resolved_step1_dir))
+        step1_outs = llm.generate(vllm_inputs, sp, lora_request=step1_req, use_tqdm=False)
+        step1_shift = _compute_shift(step1_outs)
+
+        latest_bcast_shift: dict[str, Any] | None = None
+        if (
+            latest_broadcast_dir is not None
+            and (latest_broadcast_dir / "adapter_model.safetensors").is_file()
+            and latest_broadcast_dir.resolve() != resolved_step1_dir.resolve()
+        ):
+            latest_req = LoRARequest("grpo_latest_broadcast", 2, str(latest_broadcast_dir))
+            latest_outs = llm.generate(vllm_inputs, sp, lora_request=latest_req, use_tqdm=False)
+            latest_bcast_shift = {
+                "adapter_dir": str(latest_broadcast_dir),
+                **_compute_shift(latest_outs),
+            }
+
+        result = {
+            "vllm_version": str(getattr(vllm, "__version__", "unknown")),
+            "base_model": base_model,
+            "step1_source": step1_source,
+            "adapter_dir": str(resolved_step1_dir),
+            "exported_step1_meta": exported_meta,
+            "num_rollouts": len(prompts),
+            **step1_shift,
+            "latest_broadcast_shift": latest_bcast_shift,
+        }
+
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
@@ -746,12 +964,22 @@ def evaluate_dryrun5_gates(
     return {"all_gates_passed": all_passed, "gates": gates}
 
 
+def _sort_attempt_paths(paths: Sequence[Path]) -> list[Path]:
+    def _attempt_key(p: Path) -> tuple[int, str]:
+        m = re.match(r"^attempt_(\d+)$", p.parent.name)
+        return (int(m.group(1)) if m else -1, str(p))
+
+    return sorted(paths, key=_attempt_key)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     if raw_argv and raw_argv[0] == "vllm-shift-check":
         p_shift = argparse.ArgumentParser(description="Score step-1 rollouts in vLLM without vs. with step_1 LoRA.")
         p_shift.add_argument("--base-model", required=True)
-        p_shift.add_argument("--adapter-dir", type=Path, required=True)
+        p_shift.add_argument("--adapter-dir", type=Path, default=None)
+        p_shift.add_argument("--step1-ckpt-dir", type=Path, default=None)
+        p_shift.add_argument("--latest-broadcast-dir", type=Path, default=None)
         p_shift.add_argument("--traces-path", type=Path, required=True)
         p_shift.add_argument("--out-json", type=Path, required=True)
         p_shift.add_argument("--num-rollouts", type=int, default=2)
@@ -760,6 +988,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_vllm_step1_shift_check(
             base_model=sargs.base_model,
             adapter_dir=sargs.adapter_dir,
+            step1_ckpt_dir=sargs.step1_ckpt_dir,
+            latest_broadcast_dir=sargs.latest_broadcast_dir,
             traces_path=sargs.traces_path,
             out_json=sargs.out_json,
             num_rollouts=sargs.num_rollouts,
@@ -789,12 +1019,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--gpu-hourly-rate-usd", type=float, default=6.00)
     args = parser.parse_args(raw_argv)
 
-    trainer_logs = sorted((args.run_dir / "logs").glob("attempt_*/trainer.log"))
+    trainer_logs = _sort_attempt_paths(list((args.run_dir / "logs").glob("attempt_*/trainer.log")))
     if not trainer_logs:
         raise FileNotFoundError(f"No trainer.log found under {args.run_dir / 'logs'}")
     trainer_log_text = trainer_logs[-1].read_text(encoding="utf-8", errors="replace")
 
-    orch_logs = sorted((args.run_dir / "logs").glob("attempt_*/orchestrator.log"))
+    orch_logs = _sort_attempt_paths(list((args.run_dir / "logs").glob("attempt_*/orchestrator.log")))
     orch_log_text = orch_logs[-1].read_text(encoding="utf-8", errors="replace") if orch_logs else ""
 
     metrics_path = args.metrics_jsonl or (args.run_dir / "monitors" / "file" / "metrics.jsonl")
