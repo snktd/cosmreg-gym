@@ -8,7 +8,7 @@ concurrent evaluation or GRPO/RLVR training.
 from __future__ import annotations
 
 import json
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import verifiers.v1 as vf
 from pydantic import Field
@@ -21,6 +21,10 @@ from cosmreg.rl.verifiers_adapter import CosmRegVerifiersRubric
 from cosmreg.rules.engine import RuleEngine
 from cosmreg.scenarios import load_gate2_5_scenarios, load_gate2_scenarios
 from cosmreg.schemas import RegulationMode, Scenario
+
+if TYPE_CHECKING:
+    from mcp.server.mcpserver import Context, MCPServer
+    from mcp.types import CallToolResult, Tool
 
 SuiteName = Literal["procedural", "v0_1_public", "gate2_5", "gate2"]
 
@@ -128,7 +132,7 @@ def build_episode_env(
 
 
 class CosmRegToolset(vf.Toolset[vf.ToolsetConfig, CosmRegState]):
-    """Per-task MCP server exposing CosmReg-Gym's unified 6-tool regulatory QMS action space."""
+    """Per-task MCP server exposing CosmReg-Gym's canonical QMS tool schemas & dispatch."""
 
     TOOL_PREFIX = None
 
@@ -203,71 +207,46 @@ class CosmRegToolset(vf.Toolset[vf.ToolsetConfig, CosmRegState]):
             return json.dumps(results[0]["result"])
         return json.dumps({"error": "Episode truncated before tool execution."})
 
-    @vf.tool
-    def list_qms_documents(
+    def get_tool_definitions(self) -> list[dict[str, Any]]:
+        """Return canonical tool definitions directly from the active CosmRegEnv."""
+        return self._ensure_env().get_tool_definitions()
+
+    def register(self, mcp: MCPServer) -> None:
+        """Bind dynamic MCP list_tools/call_tool handlers preserving full CosmRegEnv schemas."""
+        # MCPServer protocol handlers invoke list_tools/call_tool directly, matching
+        # verifiers.v1's NeMoGymToolset pattern so full submit_audit JSON schemas (violation
+        # fields, enums, descriptions) match SFT and MultiTurnHarness eval verbatim.
+        server = cast(Any, mcp)
+        server.list_tools = self._with_state(self.list_tools)
+        server.call_tool = self._with_state(self.call_tool)
+
+    async def list_tools(self) -> list[Tool]:
+        from mcp.types import Tool
+
+        return [
+            Tool(
+                name=spec["name"],
+                description=spec.get("description") or None,
+                input_schema=spec.get("parameters") or {},
+            )
+            for spec in self.get_tool_definitions()
+        ]
+
+    async def call_tool(
         self,
-        folder: str | None = None,
-        sku: str | None = None,
-        query: str | None = None,
-    ) -> str:
-        """List QMS repository document metadata filtered by optional folder, sku, or query."""
-        args = {
-            k: v
-            for k, v in {"folder": folder, "sku": sku, "query": query}.items()
-            if v is not None
-        }
-        return self._dispatch("list_qms_documents", args)
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        context: Context | None = None,
+    ) -> CallToolResult:
+        from mcp.types import CallToolResult, TextContent
 
-    @vf.tool
-    def read_document(self, doc_id: str) -> str:
-        """Read full raw text content of a single QMS document by exact doc_id."""
-        return self._dispatch("read_document", {"doc_id": doc_id})
-
-    @vf.tool
-    def search_qms_text(self, query: str, folder: str | None = None) -> str:
-        """Full-text search across QMS document titles, lot numbers, material codes, and bodies."""
-        args: dict[str, Any] = {"query": query}
-        if folder is not None:
-            args["folder"] = folder
-        return self._dispatch("search_qms_text", args)
-
-    @vf.tool
-    def search_supplier_catalog(self, query: str) -> str:
-        """Search raw-material supplier specification catalog by trade name, code, INCI, or CAS."""
-        return self._dispatch("search_supplier_catalog", {"query": query})
-
-    @vf.tool
-    def lookup_regulation(self, jurisdiction: str, query: str) -> str:
-        """Look up statutory EU 1223/2009 or US FDA/MoCRA/OTC rules for a substance or regime."""
-        return self._dispatch(
-            "lookup_regulation",
-            {"jurisdiction": jurisdiction, "query": query},
+        del context
+        payload = dict(arguments) if isinstance(arguments, dict) else {}
+        text = self._dispatch(name, payload)
+        return CallToolResult(
+            content=[TextContent(type="text", text=text)],
+            is_error=False,
         )
-
-    @vf.tool
-    def submit_audit(
-        self,
-        overall_verdict: str,
-        market_verdicts: dict[str, str],
-        violations: list[dict[str, Any]] | None = None,
-        claim_audits: list[dict[str, Any]] | None = None,
-        resolved_concentrations_pct: dict[str, float] | None = None,
-        missing_blocking_documents: list[dict[str, Any]] | None = None,
-    ) -> str:
-        """Submit the final structured compliance audit as flat top-level arguments (scenario_id is injected automatically)."""
-        args: dict[str, Any] = {
-            "overall_verdict": overall_verdict,
-            "market_verdicts": market_verdicts,
-            "violations": violations if violations is not None else [],
-            "claim_audits": claim_audits if claim_audits is not None else [],
-            "resolved_concentrations_pct": (
-                resolved_concentrations_pct if resolved_concentrations_pct is not None else {}
-            ),
-            "missing_blocking_documents": (
-                missing_blocking_documents if missing_blocking_documents is not None else []
-            ),
-        }
-        return self._dispatch("submit_audit", args)
 
 
 def default_budgets(

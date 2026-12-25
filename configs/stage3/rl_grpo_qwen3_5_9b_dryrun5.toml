@@ -72,9 +72,12 @@ ratio_high = 5.0
 adv_tau = 1.0
 
 [orchestrator]
-batch_size = 64
+batch_size = 32
 max_staleness = 1
 strict_staleness = true
+
+[orchestrator.concurrency]
+max_inflight = 64
 
 [orchestrator.renderer]
 name = "qwen3.5"
@@ -119,4 +122,4 @@ video = 0
 
 [ckpt]
 interval = 1
-keep_last = 5
+keep_last = 1

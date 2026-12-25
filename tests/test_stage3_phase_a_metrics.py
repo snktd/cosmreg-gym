@@ -1636,6 +1636,13 @@ def test_phase_d_seed_disjointness_and_rl_configs_clean() -> None:
             rl_train_seeds=range(start_idx, start_idx + num_ex),
         )
         assert not (set(range(3000, 3030)) & set(range(start_idx, start_idx + num_ex)))
+        if cfg_name == "rl_grpo_qwen3_5_9b_dryrun5.toml":
+            assert orch["batch_size"] == 32
+            assert orch["concurrency"]["max_inflight"] == 64
+            assert parsed["ckpt"]["keep_last"] == 1
+        else:
+            assert orch["batch_size"] == 64
+            assert parsed["ckpt"]["keep_last"] == 3
 
     # 3. Verify fresh-train eval (3000..3029) and RL train (4000..4029) have ZERO OOD_HOLDOUT_RULE_IDS leakage
     engine = RuleEngine()
@@ -2278,14 +2285,39 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
         replay_summary=replay,
         step1_adapter_nonzero_delta=True,
         vllm_post_update_logprob_shift={"vllm_shift_vs_base_max_abs": 0.04},
-        gpu_hourly_rate_usd=6.00,
+        gpu_hourly_rate_usd=8.75,
         infer_peak_gib=peaks["0"],
         gpu_peaks_gib=peaks,
     )
     assert report["all_gates_passed"] is True
+    g1 = report["gates"]["gate1_step1_pre_update_mismatch"]
+    assert g1["prime_rl_reference_mismatch_kl"] == pytest.approx(2e-4)
+    assert g1["step1_vs_prime_rl_ref_ratio"] == pytest.approx(1.55)
+    assert g1["step1_within_prime_rl_ref"] is False
+    g2 = report["gates"]["gate2_post_step1_vllm_sync"]
+    assert g2["vllm_shift_checked"] is True
+    assert g2["vllm_shift_changed"] is True
+    assert g2["prime_rl_reference_mismatch_kl"] == pytest.approx(2e-4)
+    assert g2["step2_vs_prime_rl_ref_ratio"] == pytest.approx(2.45)
     g5 = report["gates"]["gate5_telemetry_and_cost"]
     assert g5["mean_trainer_tokens_per_sec"] == pytest.approx(4205.5)
     assert g5["infer_peak_gib"] == pytest.approx(44.0, abs=0.05)
+    assert g5["gpu_hourly_rate_usd"] == pytest.approx(8.75)
+
+    # Gate 2 MUST fail when vllm_post_update_logprob_shift is missing (None)
+    report_missing_shift = dr5.evaluate_dryrun5_gates(
+        trainer_steps=steps,
+        truncation_summary=trunc,
+        replay_summary=replay,
+        step1_adapter_nonzero_delta=True,
+        vllm_post_update_logprob_shift=None,
+        infer_peak_gib=peaks["0"],
+        gpu_peaks_gib=peaks,
+    )
+    assert report_missing_shift["all_gates_passed"] is False
+    assert report_missing_shift["gates"]["gate2_post_step1_vllm_sync"]["passed"] is False
+    assert report_missing_shift["gates"]["gate2_post_step1_vllm_sync"]["vllm_shift_checked"] is False
+    assert report_missing_shift["gates"]["gate2_post_step1_vllm_sync"]["vllm_shift_changed"] is False
 
     # 4. Verify scripts/runpod_phase_d_grpo_dryrun5.sh syntax & mandatory launcher guarantees
     repo_root = Path(__file__).resolve().parents[1]
@@ -2293,7 +2325,9 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
     launcher_text = launcher.read_text(encoding="utf-8")
     syntax = subprocess.run(["bash", "-n", str(launcher)], capture_output=True, text=True, check=False)
     assert syntax.returncode == 0, f"bash -n failed: {syntax.stderr}"
-    assert 'MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-3600}"' in launcher_text
+    assert 'MAX_RUNTIME_SECONDS="${MAX_RUNTIME_SECONDS:-2460}"' in launcher_text
+    assert 'GPU_HOURLY_RATE_USD="${GPU_HOURLY_RATE_USD:-8.75}"' in launcher_text
+    assert 'STEP1_START_DEADLINE_SECONDS="${STEP1_START_DEADLINE_SECONDS:-1200}"' in launcher_text
     assert 'AUTO_STOP_POD="${AUTO_STOP_POD:-1}"' in launcher_text
     assert 'MIN_GPUS="${MIN_GPUS:-2}"' in launcher_text
     assert 'MODEL_DIR="${MODEL_DIR:-/workspace/merged/sft_v3_step160_bf16}"' in launcher_text
@@ -2301,6 +2335,10 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
     assert "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715" in launcher_text
     assert 'PRIME_RL_COMMIT="${PRIME_RL_COMMIT:-ae84c92}"' in launcher_text
     assert 'VLLM_VERSION="${VLLM_VERSION:-0.35.0}"' in launcher_text
+    assert 'REPO_COMMIT="${REPO_COMMIT:-}"' in launcher_text
+    assert "git -C \"${REPO_DIR}\" checkout --detach \"${REPO_COMMIT}\"" in launcher_text
+    assert "CosmRegToolset" in launcher_text
+    assert "env.get_tool_definitions()" in launcher_text
     assert 'runpodctl stop pod "${RUNPOD_POD_ID}"' in launcher_text
     assert 'kill -TERM -"${MAIN_PGID}"' in launcher_text
     assert 'UV_CACHE_DIR="/root/.cache/uv_phase_d"' in launcher_text
@@ -2312,6 +2350,8 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
     assert 'checkpoints/step_*' in launcher_text
     assert "vllm-shift-check" in launcher_text
     assert "verify_phase_d_dryrun5.py" in launcher_text
+    assert "stage_all_traces_gzip" in launcher_text
+    assert "timings.json" in launcher_text
 
     # 5. Verify lora_B-specific nonzero detection (lora_A nonzero + lora_B zero => step 0 identity)
     class _FakeTensor:
@@ -2368,8 +2408,145 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
     )
     assert [p.parent.name for p in ordered] == ["attempt_1", "attempt_2", "attempt_10"]
 
-    # 7. Verify exact per-token node['mask'] excludes assistant generation-prompt scaffold tokens
-    #    and verifiers.v1 Reward.value + rejected submit_audit tool response are handled safely.
+    # 7. Gate 4 regression: trace with earlier role="tool" messages ending directly on the
+    #    submit_audit assistant message (exact verifiers.v1 NullHarness @vf.stop trace shape).
+    from cosmreg.harness import _build_oracle_audit
+
+    sc_4005 = gen.generate(seed=4005, difficulty="messy_compound", split="train")
+    oracle_4005 = _build_oracle_audit(sc_4005, engine)
+    audit_args_4005 = oracle_4005.model_dump(mode="json", exclude={"scenario_id"})
+
+    trace_ends_on_submit = {
+        "id": "ep_ends_on_submit",
+        "task": {
+            "data": {
+                "seed": 4005,
+                "split": "train",
+                "difficulty": "messy_compound",
+                "scenario_id": sc_4005.scenario_id,
+                "optimal_turns": sc_4005.optimal_turns,
+            }
+        },
+        "traces": [
+            {
+                "id": "tr_ends_on_submit",
+                "reward": 1.0,
+                "is_truncated": False,
+                "stop_condition": "episode_terminated",
+                "info": {"cosmreg_trajectory_penalty": 0.0},
+                "nodes": [
+                    {
+                        "parent": None,
+                        "sampled": False,
+                        "token_ids": [1, 2],
+                        "mask": [False, False],
+                        "message": {"role": "user", "content": "audit"},
+                    },
+                    {
+                        "parent": 0,
+                        "sampled": True,
+                        "token_ids": [3, 4],
+                        "mask": [False, True],
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_list",
+                                    "type": "function",
+                                    "function": {"name": "list_qms_documents", "arguments": "{}"},
+                                }
+                            ],
+                        },
+                    },
+                    {
+                        "parent": 1,
+                        "sampled": False,
+                        "token_ids": [5, 6],
+                        "mask": [False, False],
+                        "message": {
+                            "role": "tool",
+                            "tool_call_id": "call_list",
+                            "content": json.dumps({"documents": []}),
+                        },
+                    },
+                    {
+                        "parent": 2,
+                        "sampled": True,
+                        "token_ids": [7, 8, 9, 10],
+                        "mask": [False, False, True, True],
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_submit_ok",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "submit_audit",
+                                        "arguments": json.dumps(audit_args_4005),
+                                    },
+                                }
+                            ],
+                        },
+                    },
+                ],
+            }
+        ],
+    }
+    ends_on_submit_replay = dr5.replay_verify_rollout_rewards(
+        [trace_ends_on_submit], num_rollouts=1, rule_engine=engine
+    )
+    assert ends_on_submit_replay["passed"] is True
+    assert ends_on_submit_replay["exact_matches"] == 1
+
+    # Also verify retry trace: rejected first submit_audit + accepted second submit_audit with no final tool reply
+    retry_trace = json.loads(json.dumps(trace_ends_on_submit))
+    retry_nodes = retry_trace["traces"][0]["nodes"]
+    retry_nodes[3]["message"]["tool_calls"][0]["id"] = "call_submit_bad"
+    retry_nodes[3]["message"]["tool_calls"][0]["function"]["arguments"] = json.dumps({"overall_verdict": "BAD"})
+    retry_nodes.append(
+        {
+            "parent": 3,
+            "sampled": False,
+            "token_ids": [11, 12],
+            "mask": [False, False],
+            "message": {
+                "role": "tool",
+                "tool_call_id": "call_submit_bad",
+                "content": json.dumps({"submitted": False, "error": "invalid verdict"}),
+            },
+        }
+    )
+    retry_nodes.append(
+        {
+            "parent": 4,
+            "sampled": True,
+            "token_ids": [13, 14],
+            "mask": [False, True],
+            "message": {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_submit_retry_ok",
+                        "type": "function",
+                        "function": {
+                            "name": "submit_audit",
+                            "arguments": json.dumps(audit_args_4005),
+                        },
+                    }
+                ],
+            },
+        }
+    )
+    retry_trace["traces"][0]["info"]["cosmreg_trajectory_penalty"] = 0.1
+    retry_trace["traces"][0]["reward"] = 0.9
+    retry_replay = dr5.replay_verify_rollout_rewards([retry_trace], num_rollouts=1, rule_engine=engine)
+    assert retry_replay["passed"] is True
+    assert retry_replay["exact_matches"] == 1
+
+    # 8. Verify exact per-token node['mask'] excludes scaffold tokens & rejected-only submit_audit -> -1.0
     norm_masked = dr5._normalize_trace_row(
         {
             "id": "ep_mask_test",
@@ -2413,6 +2590,7 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
                             "mask": [False, False],
                             "message": {
                                 "role": "tool",
+                                "tool_call_id": "c1",
                                 "content": json.dumps({"submitted": False, "error": "schema invalid"}),
                             },
                         },
@@ -2427,17 +2605,169 @@ def test_phase_d_dryrun5_prime_rl_filemonitor_and_launcher(tmp_path: Path) -> No
     assert norm_masked["assistant_mask"] == [False, False, False, False, True, True, False, False]
     assert dr5._extract_submitted_audit_from_trace(norm_masked) is None
 
-    # Rejected submit_audit episode replays cleanly as expected_reward == -1.0
     norm_rejected = dict(norm_masked, reward=-1.0)
     rej_replay = dr5.replay_verify_rollout_rewards([norm_rejected], num_rollouts=1, rule_engine=engine)
     assert rej_replay["passed"] is True
     assert rej_replay["exact_matches"] == 1
 
+    # 9. Verify stage_all_traces_gzip exports ALL traces and splits cleanly when over max_part_bytes
+    stage_dir = tmp_path / "staged_upload"
+    staged_single = dr5.stage_all_traces_gzip(stream_dir, stage_dir)
+    assert staged_single["total_traces"] == 20
+    assert len(staged_single["files"]) == 1
+    assert Path(staged_single["files"][0]["path"]).name == "traces_all.jsonl.gz"
+    assert len(dr5.load_trace_records(Path(staged_single["files"][0]["path"]))) == 20
+
+    staged_split = dr5.stage_all_traces_gzip(stream_dir, stage_dir, max_part_bytes=100)
+    assert staged_split["total_traces"] == 20
+    assert len(staged_split["files"]) >= 2
+    assert sum(f["rows"] for f in staged_split["files"]) == 20
+
     # Launcher safety checks: saved_step1_broadcast snapshot + /dev/shm staging & run dir
     assert "saved_step1_broadcast" in launcher_text
     assert "STEP1_SNAP_PID" in launcher_text
     assert "/dev/shm/phase_d_runs" in launcher_text
-    assert "--ckpt.keep-last" in launcher_text
     assert "ninja-build" in launcher_text
+
+
+def test_cosmreg_toolset_advertises_exact_env_tool_definitions() -> None:
+    """Regression test: CosmRegToolset MCP list_tools() must match env.get_tool_definitions() verbatim."""
+    import asyncio
+    import importlib.util
+    import sys
+    import types
+    from dataclasses import dataclass
+    from typing import Generic, TypeVar
+
+    from pydantic import BaseModel
+
+    repo_root = Path(__file__).resolve().parents[1]
+    toolset_file = repo_root / "environments" / "cosmreg_gym" / "cosmreg_gym" / "toolset.py"
+
+    # Use real verifiers.v1 + mcp.types when installed; fall back to minimal stubs in base venv.
+    injected: list[str] = []
+    try:
+        import verifiers.v1  # type: ignore[import-not-found]  # noqa: F401
+    except ImportError:
+        _CT = TypeVar("_CT")
+        _ST = TypeVar("_ST")
+
+        class _StubTaskData(BaseModel):
+            pass
+
+        class _StubState(BaseModel):
+            pass
+
+        class _StubToolsetConfig(BaseModel):
+            pass
+
+        class _BaseToolset(Generic[_CT, _ST]):
+            def __init__(self, config: Any) -> None:
+                self.config = config
+                self._state: Any = None
+
+            @property
+            def state(self) -> Any:
+                return self._state
+
+            def _with_state(self, fn: Any) -> Any:
+                return fn
+
+        vf_pkg = types.ModuleType("verifiers")
+        vf_v1 = types.ModuleType("verifiers.v1")
+        vf_v1.TaskData = _StubTaskData  # type: ignore[attr-defined]
+        vf_v1.State = _StubState  # type: ignore[attr-defined]
+        vf_v1.ToolsetConfig = _StubToolsetConfig  # type: ignore[attr-defined]
+        vf_v1.Toolset = _BaseToolset  # type: ignore[attr-defined]
+        vf_pkg.v1 = vf_v1  # type: ignore[attr-defined]
+        sys.modules["verifiers"] = vf_pkg
+        sys.modules["verifiers.v1"] = vf_v1
+        injected.extend(["verifiers", "verifiers.v1"])
+
+    try:
+        import mcp.types  # type: ignore[import-not-found]  # noqa: F401
+    except ImportError:
+        @dataclass
+        class _StubTool:
+            name: str
+            description: str | None = None
+            input_schema: dict[str, Any] | None = None
+
+        @dataclass
+        class _StubTextContent:
+            type: str
+            text: str
+
+        @dataclass
+        class _StubCallToolResult:
+            content: list[Any]
+            is_error: bool = False
+
+        mcp_pkg = types.ModuleType("mcp")
+        mcp_types = types.ModuleType("mcp.types")
+        mcp_types.Tool = _StubTool  # type: ignore[attr-defined]
+        mcp_types.TextContent = _StubTextContent  # type: ignore[attr-defined]
+        mcp_types.CallToolResult = _StubCallToolResult  # type: ignore[attr-defined]
+        mcp_pkg.types = mcp_types  # type: ignore[attr-defined]
+        sys.modules["mcp"] = mcp_pkg
+        sys.modules["mcp.types"] = mcp_types
+        injected.extend(["mcp", "mcp.types"])
+
+    try:
+        spec = importlib.util.spec_from_file_location("_test_cosmreg_toolset_mod", toolset_file)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        injected.append(spec.name)
+        spec.loader.exec_module(mod)
+
+        data = mod.CosmRegTaskData(
+            suite="procedural",
+            seed=4000,
+            split="train",
+            difficulty="messy_compound",
+            regulation_mode="raw_statute",
+            max_schema_retries=1,
+            max_turns=28,
+            max_tool_calls=55,
+        )
+        toolset = mod.CosmRegToolset(sys.modules["verifiers.v1"].ToolsetConfig())
+        if hasattr(toolset, "_state"):
+            toolset._state = mod.CosmRegState()
+
+        class _FakeMCPServer:
+            list_tools: Any = None
+            call_tool: Any = None
+
+        fake_mcp = _FakeMCPServer()
+        asyncio.run(toolset.setup_task(data))
+        toolset.register(fake_mcp)
+        assert fake_mcp.list_tools is not None
+        assert fake_mcp.call_tool is not None
+
+        mcp_tools = asyncio.run(fake_mcp.list_tools())
+        advertised = [
+            {
+                "name": t.name,
+                "description": t.description or "",
+                "parameters": t.input_schema,
+            }
+            for t in mcp_tools
+        ]
+        env, _, _, _ = mod.build_episode_env(data)
+        expected = env.get_tool_definitions()
+        assert advertised == expected
+
+        # Confirm submit_audit keeps its full detailed schema (not stripped to ~1,178 chars)
+        submit_spec = next(t for t in advertised if t["name"] == "submit_audit")
+        submit_json = json.dumps(submit_spec)
+        assert len(submit_json) >= 3500
+        assert "Violation" in submit_json
+        assert "INSUFFICIENT_EVIDENCE" in submit_json
+        assert "rule_id" in submit_json
+    finally:
+        for mod_name in injected:
+            sys.modules.pop(mod_name, None)
+
 
 

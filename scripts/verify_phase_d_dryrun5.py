@@ -42,6 +42,7 @@ from cosmreg.rules.engine import RuleEngine
 from cosmreg.schemas import ComplianceAuditOutput
 from cosmreg.verifier import DeterministicVerifier
 
+PRIME_RL_MISMATCH_KL_REF = 2e-4
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _STEP_LINE_RE = re.compile(
     r"Step\s+(?P<step>\d+)\s*\|\s*(?P<dur>(?:\d+m\s*)?[0-9]+(?:\.[0-9]+)?)s?\s*\|"
@@ -426,42 +427,91 @@ def _extract_submitted_audit_from_trace(row: dict[str, Any]) -> dict[str, Any] |
                 return res["audit"]
             if isinstance(th.get("arguments"), dict):
                 return th["arguments"]
+
     messages = row.get("messages") or []
-    # Check tool responses first (exact validated audit returned by submit_audit)
-    has_tool_messages = False
+    rejected_call_ids: set[str] = set()
+    rejected_tool_indices: set[int] = set()
+
+    # 1. Check tool responses first: return accepted audit immediately, and track rejected
+    #    submit_audit calls (e.g., schema-validation retries returning submitted=false).
+    for idx, msg in enumerate(messages):
+        if msg.get("role") != "tool":
+            continue
+        content = msg.get("content")
+        if not isinstance(content, str):
+            continue
+        parsed: Any = None
+        if '"submitted"' in content or '"error"' in content:
+            try:
+                parsed = json.loads(content)
+            except json.JSONDecodeError:
+                parsed = None
+        if isinstance(parsed, dict):
+            if parsed.get("submitted") is True and isinstance(parsed.get("audit"), dict):
+                # Keep scanning forward so a later accepted submit_audit wins; store last below.
+                pass
+            elif parsed.get("submitted") is False or (
+                "error" in parsed and "submitted" in parsed
+            ):
+                rejected_tool_indices.add(idx)
+                tc_id = msg.get("tool_call_id")
+                if isinstance(tc_id, str) and tc_id:
+                    rejected_call_ids.add(tc_id)
+
     for msg in reversed(messages):
-        if msg.get("role") == "tool":
-            has_tool_messages = True
-            content = msg.get("content")
-            if isinstance(content, str) and '"submitted"' in content:
-                try:
-                    parsed = json.loads(content)
-                    if isinstance(parsed, dict) and parsed.get("submitted") is True and isinstance(parsed.get("audit"), dict):
-                        return parsed["audit"]
-                except json.JSONDecodeError:
-                    pass
-    if has_tool_messages:
-        # In live Verifiers rollouts, every accepted submit_audit emits a tool response with
-        # `{"submitted": true, "audit": ...}`. If tool messages are present and none accepted
-        # a submission, do not pull a rejected/malformed submit_audit call from assistant tool_calls.
-        return None
-    for msg in reversed(messages):
+        if msg.get("role") != "tool":
+            continue
+        content = msg.get("content")
+        if isinstance(content, str) and '"submitted"' in content:
+            try:
+                parsed = json.loads(content)
+                if (
+                    isinstance(parsed, dict)
+                    and parsed.get("submitted") is True
+                    and isinstance(parsed.get("audit"), dict)
+                ):
+                    return parsed["audit"]
+            except json.JSONDecodeError:
+                pass
+
+    # 2. In verifiers.v1 NullHarness, @vf.stop (`episode_terminated`) stops the rollout as soon
+    #    as submit_audit completes, so the trace typically ends on the final assistant message
+    #    containing the submit_audit tool_call (earlier turns still have role="tool" messages).
+    #    Walk assistant messages in reverse and skip any submit_audit call explicitly rejected above.
+    for msg_idx in range(len(messages) - 1, -1, -1):
+        msg = messages[msg_idx]
         if msg.get("role") != "assistant":
             continue
+        # Check if any immediately following tool message (before next assistant msg) had a
+        # rejected submission without tool_call_id matching.
+        following_rejected_unkeyed = False
+        for nxt_idx in range(msg_idx + 1, len(messages)):
+            nxt = messages[nxt_idx]
+            if nxt.get("role") == "assistant":
+                break
+            if nxt_idx in rejected_tool_indices and not nxt.get("tool_call_id"):
+                following_rejected_unkeyed = True
+                break
         for tc in reversed(msg.get("tool_calls") or []):
             fn = tc.get("function") or tc
             name = fn.get("name") or tc.get("name")
-            if name == "submit_audit":
-                args = fn.get("arguments") if "arguments" in fn else tc.get("arguments")
-                if isinstance(args, str):
-                    try:
-                        parsed = json.loads(args)
-                        if isinstance(parsed, dict):
-                            return parsed
-                    except json.JSONDecodeError:
-                        continue
-                elif isinstance(args, dict):
-                    return args
+            if name != "submit_audit":
+                continue
+            tc_id = tc.get("id")
+            if isinstance(tc_id, str) and tc_id in rejected_call_ids:
+                continue
+            if following_rejected_unkeyed:
+                continue
+            args = fn.get("arguments") if "arguments" in fn else tc.get("arguments")
+            if isinstance(args, str):
+                try:
+                    parsed = json.loads(args)
+                    if isinstance(parsed, dict):
+                        return parsed
+                except json.JSONDecodeError:
+                    continue
+            elif isinstance(args, dict):
+                return args
     return None
 
 
@@ -925,6 +975,57 @@ def run_vllm_step1_shift_check(
     return result
 
 
+def stage_all_traces_gzip(
+    traces_path: Path,
+    out_dir: Path,
+    *,
+    max_part_bytes: int = 9_000_000,
+) -> dict[str, Any]:
+    """Write ALL rollout trace records as gzip JSONL (<10 MB per file for offline re-scoring)."""
+    rows = load_trace_records(traces_path)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for stale in out_dir.glob("traces_all*.jsonl.gz"):
+        stale.unlink(missing_ok=True)
+
+    single_path = out_dir / "traces_all.jsonl.gz"
+    with gzip.open(single_path, "wt", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row) + "\n")
+
+    single_bytes = single_path.stat().st_size
+    if single_bytes <= max_part_bytes or len(rows) <= 1:
+        return {
+            "total_traces": len(rows),
+            "files": [
+                {
+                    "path": str(single_path),
+                    "rows": len(rows),
+                    "bytes": single_bytes,
+                }
+            ],
+        }
+
+    # Split into < max_part_bytes numbered gzip chunks so every uploaded file stays < 10 MB.
+    single_path.unlink(missing_ok=True)
+    num_parts = max(2, math.ceil(single_bytes / max(max_part_bytes - 512_000, 1_000_000)))
+    rows_per_part = max(1, math.ceil(len(rows) / num_parts))
+    staged_files: list[dict[str, Any]] = []
+    for part_idx, start in enumerate(range(0, len(rows), rows_per_part)):
+        chunk = rows[start : start + rows_per_part]
+        part_path = out_dir / f"traces_all_part{part_idx:02d}.jsonl.gz"
+        with gzip.open(part_path, "wt", encoding="utf-8") as fh:
+            for row in chunk:
+                fh.write(json.dumps(row) + "\n")
+        staged_files.append(
+            {
+                "path": str(part_path),
+                "rows": len(chunk),
+                "bytes": part_path.stat().st_size,
+            }
+        )
+    return {"total_traces": len(rows), "files": staged_files}
+
+
 def evaluate_dryrun5_gates(
     *,
     trainer_steps: dict[int, dict[str, Any]],
@@ -933,10 +1034,11 @@ def evaluate_dryrun5_gates(
     step1_adapter_nonzero_delta: bool,
     step1_adapter_info: dict[str, Any] | None = None,
     vllm_post_update_logprob_shift: dict[str, Any] | None = None,
-    gpu_hourly_rate_usd: float = 6.00,
+    gpu_hourly_rate_usd: float = 8.75,
     infer_peak_gib: float | None = None,
     gpu_peaks_gib: dict[str, float] | None = None,
     max_mismatch_kl: float = 0.01,
+    prime_rl_reference_mismatch_kl: float = PRIME_RL_MISMATCH_KL_REF,
     max_masked_fraction: float = 0.05,
 ) -> dict[str, Any]:
     """Assemble and score all 5 Part C dry-run gates plus trainer tokens/s."""
@@ -953,17 +1055,23 @@ def evaluate_dryrun5_gates(
     )
 
     step2_kl = s2.get("mismatch_kl")
-    shift_changed = True
-    if vllm_post_update_logprob_shift is not None:
-        shift_changed = bool(
-            vllm_post_update_logprob_shift.get("vllm_shift_vs_base_max_abs", 0.0) > 1e-4
-        )
+    vllm_shift_checked = vllm_post_update_logprob_shift is not None
+    shift_changed = bool(
+        vllm_post_update_logprob_shift is not None
+        and vllm_post_update_logprob_shift.get("vllm_shift_vs_base_max_abs", 0.0) > 1e-4
+    )
     gate2_passed = (
         step1_adapter_nonzero_delta
+        and vllm_shift_checked
         and shift_changed
         and step2_kl is not None
         and step2_kl <= max_mismatch_kl
     )
+
+    def _ref_ratio(kl: float | None) -> float | None:
+        if kl is None or prime_rl_reference_mismatch_kl <= 0:
+            return None
+        return round(float(kl) / float(prime_rl_reference_mismatch_kl), 2)
 
     step_times = [float(v["seconds"]) for _, v in sorted(trainer_steps.items()) if "seconds" in v]
     mean_sec = (sum(step_times) / len(step_times)) if step_times else None
@@ -979,8 +1087,16 @@ def evaluate_dryrun5_gates(
         "gate1_step1_pre_update_mismatch": {
             "step1_mismatch_kl": step1_kl,
             "step1_masked_token_fraction": step1_masked,
+            "prime_rl_reference_mismatch_kl": prime_rl_reference_mismatch_kl,
+            "step1_within_prime_rl_ref": (
+                bool(step1_kl <= prime_rl_reference_mismatch_kl) if step1_kl is not None else False
+            ),
+            "step1_vs_prime_rl_ref_ratio": _ref_ratio(step1_kl),
             "per_step_mismatch_kl": {
                 str(k): trainer_steps[k].get("mismatch_kl") for k in sorted(trainer_steps)
+            },
+            "per_step_vs_prime_rl_ref_ratio": {
+                str(k): _ref_ratio(trainer_steps[k].get("mismatch_kl")) for k in sorted(trainer_steps)
             },
             "per_step_masked_fraction": {
                 str(k): trainer_steps[k].get("masked_token_fraction") for k in sorted(trainer_steps)
@@ -993,6 +1109,13 @@ def evaluate_dryrun5_gates(
             "step1_adapter_nonzero_delta": step1_adapter_nonzero_delta,
             "step1_adapter_info": step1_adapter_info,
             "step2_mismatch_kl": step2_kl,
+            "prime_rl_reference_mismatch_kl": prime_rl_reference_mismatch_kl,
+            "step2_within_prime_rl_ref": (
+                bool(step2_kl <= prime_rl_reference_mismatch_kl) if step2_kl is not None else False
+            ),
+            "step2_vs_prime_rl_ref_ratio": _ref_ratio(step2_kl),
+            "vllm_shift_checked": vllm_shift_checked,
+            "vllm_shift_changed": shift_changed,
             "vllm_post_update_logprob_shift": vllm_post_update_logprob_shift,
             "passed": gate2_passed,
         },
@@ -1071,7 +1194,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out-json", type=Path, required=True)
     parser.add_argument("--seq-len", type=int, default=32768)
     parser.add_argument("--replay-count", type=int, default=20)
-    parser.add_argument("--gpu-hourly-rate-usd", type=float, default=6.00)
+    parser.add_argument("--gpu-hourly-rate-usd", type=float, default=8.75)
     args = parser.parse_args(raw_argv)
 
     trainer_logs = _sort_attempt_paths(list((args.run_dir / "logs").glob("attempt_*/trainer.log")))
