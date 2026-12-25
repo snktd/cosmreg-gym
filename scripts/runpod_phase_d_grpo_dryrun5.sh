@@ -374,6 +374,13 @@ if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
           done
         fi
         cp -f "${wd_run}/monitors/file/metrics.jsonl" "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
+        if [[ -d "${wd_run}/monitors/file/traces/stream" && -x "${PRIME_RL_DIR}/.venv/bin/python" ]]; then
+          PYTHONPATH="${REPO_DIR}/src:${REPO_DIR}/scripts" timeout -k 5 60 "${PRIME_RL_DIR}/.venv/bin/python" -c "
+from pathlib import Path
+import verify_phase_d_dryrun5 as dr5
+dr5.stage_all_traces_gzip(Path('${wd_run}/monitors/file/traces/stream'), Path('${UPLOAD_DIR}'))
+" 2>/dev/null || true
+        fi
       fi
       write_timings_json "${TIMINGS_JSON}"
     fi
