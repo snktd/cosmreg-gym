@@ -685,6 +685,7 @@ def _build_multi_oil_allergen_axis(
                 ExpectedMissingDocument(
                     doc_type="fragrance_allergen_cert",
                     canonical_target=f"{disp_name.upper()} LOT {v_lot}",
+                    accepted_target_tokens=[v_lot],
                     jurisdiction=Jurisdiction.EU,
                     blocking_reason=(
                         f"Active Reg (EU) 2023/1545 GC-MS fragrance allergen certificate for "
