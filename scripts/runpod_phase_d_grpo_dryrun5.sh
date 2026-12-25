@@ -51,12 +51,23 @@ TORCH_EXTENSIONS_DIR="/root/.cache/torch_extensions"
 FLASHINFER_WORKSPACE_BASE="/root/.cache/flashinfer"
 TMPDIR="/tmp"
 MODEL_DIR="${MODEL_DIR:-/workspace/merged/sft_v3_step160_bf16}"
-RUN_ROOT="${RUN_ROOT:-/workspace/runs/stage3}"
+PERSIST_RUN_ROOT="${RUN_ROOT:-/workspace/runs/stage3}"
+USE_LOCAL_RUN_DIR="${USE_LOCAL_RUN_DIR:-1}"
+SHM_INIT_FREE_GB="$(df -BG --output=avail /dev/shm 2>/dev/null | tail -n 1 | tr -dc '0-9' || echo 0)"
+if [[ "${USE_LOCAL_RUN_DIR}" == "1" && -n "${SHM_INIT_FREE_GB}" && "${SHM_INIT_FREE_GB}" -ge 140 ]]; then
+  # On RunPod Object Store (FUSE.GEESEFS), writing one 18 GiB DCP checkpoint takes ~7 min
+  # (5 steps x 7 min = 35 min wasted). Writing the 5-step dry run into /dev/shm RAM takes
+  # ~3s per checkpoint and leaves >120 GiB RAM free; compact (<10 MB) logs/reports are saved
+  # to /workspace/phase_d_dryrun5_upload/ both on completion and in cleanup().
+  RUN_ROOT="/dev/shm/phase_d_runs"
+else
+  RUN_ROOT="${PERSIST_RUN_ROOT}"
+fi
 RUN_NAME="${RUN_NAME_OVERRIDE:-cosmreg-v024-grpo-qwen35-9b-lora-dryrun5}"
 RUN_DIR="${RUN_ROOT}/${RUN_NAME}"
 RL_TOML_REL="configs/stage3/rl_grpo_qwen3_5_9b_dryrun5.toml"
-RL_LOG="${RUN_ROOT}/${RUN_NAME}_rl.log"
-REPORT_JSON="${RUN_ROOT}/phase_d_dryrun5_gate_report.json"
+RL_LOG="${PERSIST_RUN_ROOT}/${RUN_NAME}_rl.log"
+REPORT_JSON="${PERSIST_RUN_ROOT}/phase_d_dryrun5_gate_report.json"
 SHIFT_JSON="${RUN_DIR}/step1_vllm_shift.json"
 UPLOAD_DIR="${UPLOAD_DIR:-/workspace/phase_d_dryrun5_upload}"
 VRAM_LOG="/tmp/phase_d_dryrun5_vram.log"
@@ -104,8 +115,21 @@ cleanup() {
     kill "${VRAM_MON_PID}" 2>/dev/null || true
     wait "${VRAM_MON_PID}" 2>/dev/null || true
   fi
-  echo "=== Final /workspace disk usage ==="
-  df -h /workspace || true
+  # Always persist compact logs & metrics from /dev/shm onto /workspace before pod stop
+  if [[ -d "${RUN_DIR}" && -d "/workspace" ]]; then
+    mkdir -p "${UPLOAD_DIR}" 2>/dev/null || true
+    local latest_att
+    latest_att="$(ls -dt "${RUN_DIR}"/logs/attempt_* 2>/dev/null | head -n 1 || true)"
+    if [[ -n "${latest_att}" ]]; then
+      for lf in trainer.log orchestrator.log inference.log router.log; do
+        cp -f "${latest_att}/${lf}" "${UPLOAD_DIR}/${lf}" 2>/dev/null || true
+      done
+    fi
+    cp -f "${RUN_DIR}/monitors/file/metrics.jsonl" "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
+    cp -f "${SHIFT_JSON}" "${UPLOAD_DIR}/step1_vllm_shift.json" 2>/dev/null || true
+  fi
+  echo "=== Final /workspace & /dev/shm disk usage ==="
+  df -h /workspace /dev/shm || true
   if [[ "${AUTO_STOP_POD}" == "1" && -n "${RUNPOD_POD_ID:-}" ]]; then
     echo "AUTO_STOP_POD=1 (exit=${exit_code}): stopping RunPod pod ${RUNPOD_POD_ID}..."
     if command -v runpodctl >/dev/null 2>&1; then
@@ -157,6 +181,21 @@ if [[ "${MAX_RUNTIME_SECONDS}" -gt 0 ]]; then
     kill -TERM "${MAIN_PID}" 2>/dev/null || true
     sleep 5
     _kill_descendants KILL "${MAIN_PID}"
+
+    # Preserve compact logs/metrics from /dev/shm to /workspace before stopping the pod
+    if [[ -d "/workspace" ]]; then
+      mkdir -p "${UPLOAD_DIR}" 2>/dev/null || true
+      wd_run="$(ls -dt "${RUN_ROOT}"/"${RUN_NAME}"* 2>/dev/null | head -n 1 || true)"
+      if [[ -n "${wd_run}" && -d "${wd_run}" ]]; then
+        wd_att="$(ls -dt "${wd_run}"/logs/attempt_* 2>/dev/null | head -n 1 || true)"
+        if [[ -n "${wd_att}" ]]; then
+          for lf in trainer.log orchestrator.log inference.log router.log; do
+            cp -f "${wd_att}/${lf}" "${UPLOAD_DIR}/${lf}" 2>/dev/null || true
+          done
+        fi
+        cp -f "${wd_run}/monitors/file/metrics.jsonl" "${UPLOAD_DIR}/metrics.jsonl" 2>/dev/null || true
+      fi
+    fi
 
     if [[ "${AUTO_STOP_POD}" == "1" && -n "${RUNPOD_POD_ID:-}" ]] && command -v runpodctl >/dev/null 2>&1; then
       echo "WATCHDOG: Calling runpodctl stop pod ${RUNPOD_POD_ID} directly..." >&2
@@ -282,7 +321,7 @@ if [[ -e "${RUN_DIR}" ]]; then
   else
     RUN_NAME="${RUN_NAME}-$(date -u +%Y%m%d_%H%M%S)"
     RUN_DIR="${RUN_ROOT}/${RUN_NAME}"
-    RL_LOG="${RUN_ROOT}/${RUN_NAME}_rl.log"
+    RL_LOG="${PERSIST_RUN_ROOT}/${RUN_NAME}_rl.log"
     SHIFT_JSON="${RUN_DIR}/step1_vllm_shift.json"
     echo "  NOTE: Prior 0-checkpoint run dir detected; switched to fresh RUN_NAME=${RUN_NAME} (RUN_DIR=${RUN_DIR})."
   fi
@@ -294,7 +333,7 @@ if [[ "${PREFLIGHT_FAIL}" != "0" ]]; then
 fi
 echo "Preflight PASSED."
 
-mkdir -p "${HF_HOME}" "${RUN_ROOT}" "${UPLOAD_DIR}"
+mkdir -p "${HF_HOME}" "${PERSIST_RUN_ROOT}" "${RUN_ROOT}" "${UPLOAD_DIR}"
 
 # ---------------------------------------------------------------------------
 # [1/5] Setup uv & cosmreg-gym (@ stage3-phase34)
@@ -342,6 +381,16 @@ echo "Verified prime-rl HEAD=${ACTUAL_PRIME_HEAD}"
 if [[ "${SKIP_INSTALL}" == "1" && -x "${PRIME_RL_DIR}/.venv/bin/rl" && -x "${PRIME_RL_DIR}/.venv/bin/vllm-router" ]]; then
   echo "  SKIP_INSTALL=1: reusing existing ${PRIME_RL_DIR}/.venv (already verified @ ${ACTUAL_PRIME_HEAD})."
 else
+  # Ensure ninja + MAX_JOBS are present so mamba-ssm compiles CUDA kernels in parallel (~2-3 min vs 15-20 min)
+  if ! command -v ninja >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ninja-build || true
+  fi
+  CPU_CORES="$(nproc 2>/dev/null || echo 8)"
+  if [[ "${CPU_CORES}" -gt 16 ]]; then
+    CPU_CORES=16
+  fi
+  export MAX_JOBS="${MAX_JOBS:-${CPU_CORES}}"
+  echo "  Build settings: ninja=$(command -v ninja || echo absent) | MAX_JOBS=${MAX_JOBS}"
   (
     cd "${PRIME_RL_DIR}"
     GIT_CONFIG_COUNT=1 \
@@ -458,11 +507,13 @@ print('Verified verifiers.v1 taskset plugin:', ts_cls)
 # 3. Parse RLConfig under prime-rl@ae84c92 schema & enforce strict seed / model / GPU invariants
 toml_path = Path('${RL_TOML}')
 assert toml_path.is_file(), f'Missing RL TOML: {toml_path}'
-sys.argv = ['rl', '@', str(toml_path), '--model.name', '${SERVED_MODEL_DIR}', '--run.name', '${RUN_NAME}', '--no-dashboard']
+sys.argv = ['rl', '@', str(toml_path), '--output-dir', '${RUN_ROOT}', '--model.name', '${SERVED_MODEL_DIR}', '--run.name', '${RUN_NAME}', '--no-dashboard']
 rc = cli(RLConfig)
 assert rc.mode == 'rl', f'Expected mode=rl, got {rc.mode}'
 assert rc.max_steps == 5, f'Expected max_steps=5 for dryrun5, got {rc.max_steps}'
 assert rc.model.name == '${SERVED_MODEL_DIR}', f'Expected model.name=${SERVED_MODEL_DIR}, got {rc.model.name}'
+assert str(rc.output_dir) == '${RUN_ROOT}', f'Expected output_dir=${RUN_ROOT}, got {rc.output_dir}'
+assert str(rc.run_dir) == '${RUN_DIR}', f'Expected run_dir=${RUN_DIR}, got {rc.run_dir}'
 assert rc.deployment.gpus_per_node == 2 and rc.deployment.num_train_gpus == 1 and rc.deployment.num_infer_gpus == 1
 assert rc.trainer.model.compile is None, f'Expected compile=None, got {rc.trainer.model.compile!r}'
 assert rc.trainer.model.lora is not None and rc.trainer.model.lora.merge_for_inference is False
@@ -530,7 +581,7 @@ echo "Verified prime-rl --dry-run config materialization end-to-end."
 # ---------------------------------------------------------------------------
 # [4/5] Launch 5-Step GRPO Dry Run + Continuous Per-GPU VRAM Monitor
 # ---------------------------------------------------------------------------
-echo "[4/5] Launching prime-rl 5-step GRPO dry run (${RL_TOML}, model=${SERVED_MODEL_DIR}, run.name=${RUN_NAME}) -> ${RL_LOG}..."
+echo "[4/5] Launching prime-rl 5-step GRPO dry run (${RL_TOML}, output_dir=${RUN_ROOT}, model=${SERVED_MODEL_DIR}, run.name=${RUN_NAME}) -> ${RL_LOG}..."
 rm -f "${VRAM_LOG}"
 (
   while true; do
@@ -558,7 +609,7 @@ RL_RC=0
     RL_EXTRA_ARGS+=(--clean)
   fi
   set +e
-  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --model.name "${SERVED_MODEL_DIR}" --run.name "${RUN_NAME}" --no-dashboard "${RL_EXTRA_ARGS[@]}" 2>&1 | tee "${RL_LOG}"
+  "${PRIME_RL_DIR}/.venv/bin/rl" @ "${RL_TOML}" --output-dir "${RUN_ROOT}" --model.name "${SERVED_MODEL_DIR}" --run.name "${RUN_NAME}" --no-dashboard "${RL_EXTRA_ARGS[@]}" 2>&1 | tee "${RL_LOG}"
   exit "${PIPESTATUS[0]}"
 ) || RL_RC=$?
 
