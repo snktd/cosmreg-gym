@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
+import os
+import re
+import shutil
+import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +27,7 @@ from cosmreg.metrics import (
     extract_submitted_violation_count,
 )
 from cosmreg.rules.engine import RuleEngine
+from cosmreg.verifier import DeterministicVerifier
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SCRIPTS_DIR = _REPO_ROOT / "scripts"
@@ -3268,4 +3275,702 @@ def test_phase_d_pilot_eval_dual_strict_and_fixed_report_and_launcher(tmp_path: 
     assert '"val" 100000 120' in eval_sh
     assert "eval_phase_d_pilot_report.py" in eval_sh
     assert "--split ood_test" not in eval_sh
+
+
+def test_phase_e_find_json_pipefail_fix(tmp_path: Path) -> None:
+    """Verify _find_json in BOTH pilot and Phase E eval scripts succeeds under set -euo pipefail when only .json exists."""
+    repo_root = Path(__file__).resolve().parents[1]
+    for rel_script in (
+        "scripts/runpod_phase_d_pilot_eval.sh",
+        "scripts/runpod_phase_e_ood_eval.sh",
+    ):
+        script_text = (repo_root / rel_script).read_text(encoding="utf-8")
+        m = re.search(r"_find_json\(\)\s*\{.*?\n\}", script_text, flags=re.DOTALL)
+        assert m is not None, f"_find_json() not found in {rel_script}"
+        fn_def = m.group(0)
+        assert "head -n 1 || true" in fn_def, f"Missing `|| true` pipefail fix in {rel_script}"
+
+        # Case 1: ONLY .json exists (no .json.gz) — this previously crashed under set -euo pipefail with exit 2
+        d_only_json = tmp_path / f"{Path(rel_script).stem}_only_json"
+        d_only_json.mkdir()
+        f_json = d_only_json / "gate3_val_result.json"
+        f_json.write_text("{}\n", encoding="utf-8")
+        res1 = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", f"{fn_def}\nout=$(_find_json '{d_only_json}')\nprintf '%s' \"$out\""],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res1.returncode == 0, f"{rel_script} _find_json failed on .json-only dir: {res1.stderr}"
+        assert res1.stdout == str(f_json)
+
+        # Case 2: ONLY .json.gz exists
+        d_only_gz = tmp_path / f"{Path(rel_script).stem}_only_gz"
+        d_only_gz.mkdir()
+        f_gz = d_only_gz / "gate3_val_result.json.gz"
+        f_gz.write_bytes(b"gz")
+        res2 = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", f"{fn_def}\nout=$(_find_json '{d_only_gz}')\nprintf '%s' \"$out\""],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res2.returncode == 0, f"{rel_script} _find_json failed on .json.gz-only dir: {res2.stderr}"
+        assert res2.stdout == str(f_gz)
+
+        # Case 3: BOTH exist -> returns a valid match cleanly with exit 0
+        d_both = tmp_path / f"{Path(rel_script).stem}_both"
+        d_both.mkdir()
+        f_both_json = d_both / "a.json"
+        f_both_json.write_text("{}\n", encoding="utf-8")
+        f_both_gz = d_both / "a.json.gz"
+        f_both_gz.write_bytes(b"gz")
+        res3 = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", f"{fn_def}\nout=$(_find_json '{d_both}')\nprintf '%s' \"$out\""],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res3.returncode == 0
+        assert res3.stdout in {str(f_both_gz), str(f_both_json)}
+
+        # Case 4: empty dir -> exit 0, empty string (no unhandled ls exit 2)
+        d_empty = tmp_path / f"{Path(rel_script).stem}_empty"
+        d_empty.mkdir()
+        res4 = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", f"{fn_def}\nout=$(_find_json '{d_empty}')\nprintf '%s' \"$out\""],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res4.returncode == 0
+        assert res4.stdout == ""
+
+
+def test_phase_e_ood_report_format_and_no_pass_fail_gate(tmp_path: Path) -> None:
+    """Verify report-only Phase E report structure (strict+fixed, 3 models, paired CIs, 4 OOD families, NO gate) using val seeds only."""
+    import eval_phase_e_ood_report as ood_rep
+
+    from cosmreg.generator.splits import ALL_OOD_FAMILIES, OOD_HOLDOUT_RULE_IDS
+    from cosmreg.harness import _build_oracle_audit
+    from cosmreg.schemas import MissingDocumentItem, Verdict
+
+    # Static OOD family rule mapping covers the exact 5 OOD holdout rule IDs across all 4 families
+    assert tuple(ood_rep.OOD_FAMILY_RULE_IDS.keys()) == ALL_OOD_FAMILIES
+    mapped_rules = {rid for rids in ood_rep.OOD_FAMILY_RULE_IDS.values() for rid in rids}
+    assert mapped_rules == set(OOD_HOLDOUT_RULE_IDS)
+
+    # Use ONLY val seeds (never ood_test!) to verify 3-model scoring, paired CIs, and report-only rendering
+    engine = RuleEngine()
+    gen = CosmRegScenarioGenerator(rule_engine=engine, default_difficulty="messy_compound", default_split="val")
+    verifier = DeterministicVerifier(engine)
+
+    sc_ie = gen.generate(seed=100000, difficulty="messy_compound", split="val")
+    sc_decoy = next(
+        s
+        for seed in range(100001, 100050)
+        if engine.evaluate((s := gen.generate(seed=seed, difficulty="messy_compound", split="val")).resolved_state).overall_verdict
+        == Verdict.COMPLIANT
+    )
+    sc_nc = next(
+        s
+        for seed in range(100001, 100050)
+        if engine.evaluate((s := gen.generate(seed=seed, difficulty="messy_compound", split="val")).resolved_state).overall_verdict
+        == Verdict.NON_COMPLIANT
+    )
+    seed_decoy = int(sc_decoy.scenario_id.split("-")[-1])
+    seed_nc = int(sc_nc.scenario_id.split("-")[-1])
+
+    gt_ie = engine.evaluate(sc_ie.resolved_state)
+    exp_ie = gt_ie.expected_missing_documents[0]
+    v_lot = exp_ie.canonical_target.split(" LOT ")[-1].strip()
+    mat = exp_ie.canonical_target.split(" LOT ")[0].strip()
+
+    oracle_ie = _build_oracle_audit(sc_ie, engine)
+    alt_ie = oracle_ie.model_copy(
+        update={
+            "missing_blocking_documents": [
+                MissingDocumentItem(
+                    doc_type=exp_ie.doc_type,
+                    jurisdiction=exp_ie.jurisdiction,
+                    target_substance_or_lot=f"{v_lot} ({mat})",
+                    blocking_reason=exp_ie.blocking_reason,
+                )
+            ]
+        }
+    )
+    oracle_decoy = _build_oracle_audit(sc_decoy, engine)
+    oracle_nc = _build_oracle_audit(sc_nc, engine)
+    wrong_nc = oracle_nc.model_copy(update={"overall_verdict": Verdict.COMPLIANT, "violations": []})
+
+    def _make_row(seed: int, sc: Any, audit: Any) -> dict[str, Any]:
+        vr = verifier.verify(sc, audit)
+        return {
+            "seed": seed,
+            "rollout_idx": 0,
+            "scenario_id": sc.scenario_id,
+            "trajectory_metrics": {"submitted": True, "trajectory_penalty": 0.0, "turns_used": 7, "tool_calls_used": 20},
+            "turn_metadata": [{"reasoning": "audit reasoning"}],
+            "usage": {"output_tokens": 1200},
+            "verification": vr.model_dump(mode="json"),
+            "tool_history": [{"tool_name": "submit_audit", "arguments": audit.model_dump(mode="json"), "result": {"submitted": True}}],
+        }
+
+    def _payload(model_name: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "benchmark_version": "0.2.5",
+            "git_commit": "0aa1718",
+            "git_dirty": False,
+            "eval_config": {"model": model_name, "vllm_version": "0.35.0", "chat_template_sha256": "a4aee8af"},
+            "scenarios": rows,
+        }
+
+    # base fails both real seeds; v3 passes alt_ie (fixed only) + wrong_nc fails; grpo passes all 3 (strict & fixed)
+    base_p = _payload("Qwen/Qwen3.5-9B", [_make_row(100000, sc_ie, wrong_nc), _make_row(seed_decoy, sc_decoy, oracle_decoy), _make_row(seed_nc, sc_nc, wrong_nc)])
+    v3_p = _payload("sft_v3_step160", [_make_row(100000, sc_ie, alt_ie), _make_row(seed_decoy, sc_decoy, oracle_decoy), _make_row(seed_nc, sc_nc, wrong_nc)])
+    grpo_p = _payload("grpo_step30", [_make_row(100000, sc_ie, oracle_ie), _make_row(seed_decoy, sc_decoy, oracle_decoy), _make_row(seed_nc, sc_nc, oracle_nc)])
+
+    rep = ood_rep.build_phase_e_ood_report(
+        base_payload=base_p,
+        v3_payload=v3_p,
+        grpo_payload=grpo_p,
+        split="val",
+        base_model_revision="c202236235762e1c871ad0ccb60c8ee5ba337b9a",
+        n_bootstrap=400,
+        engine=engine,
+    )
+    assert rep["report_only"] is True
+    assert rep["has_pass_fail_gate"] is False
+    assert "all_gates_passed" not in rep
+    assert "gates" not in rep["strict"] and "gates" not in rep["fixed"]
+    assert rep["strict"]["models"]["base"]["real_violation"]["passed"] == 0
+    assert rep["strict"]["models"]["sft_v3_step160"]["real_violation"]["passed"] == 0
+    assert rep["fixed"]["models"]["sft_v3_step160"]["real_violation"]["passed"] == 1
+    assert rep["strict"]["models"]["grpo_step30"]["real_violation"]["passed"] == 2
+    assert rep["fixed"]["models"]["grpo_step30"]["real_violation"]["passed"] == 2
+    for mode in ("strict", "fixed"):
+        assert set(rep[mode]["paired_comparisons"].keys()) == {"grpo_vs_v3", "v3_vs_base", "grpo_vs_base"}
+        for mkey in ("base", "sft_v3_step160", "grpo_step30"):
+            assert set(rep[mode]["models"][mkey]["per_ood_family"].keys()) == set(ALL_OOD_FAMILIES)
+
+    md = ood_rep.render_phase_e_ood_markdown(rep)
+    assert "REPORT-ONLY" in md and "No Pass/Fail Gate" in md
+    assert "| Gate |" not in md and "**PASS**" not in md and "**FAIL**" not in md
+    assert "**GRPO step 30 vs. SFT v3**" in md
+    assert "**SFT v3 vs. Base Qwen3.5-9B**" in md
+    for fam in ALL_OOD_FAMILIES:
+        assert f"`{fam}`" in md
+
+    # Verify stage_trajectory_under_10mb single-file and auto-sharding (< 10 MB upload cap) round-trip cleanly
+    src_json = tmp_path / "base_val_raw.json"
+    src_json.write_text(json.dumps(base_p), encoding="utf-8")
+    up_single = tmp_path / "up_single"
+    staged_single = ood_rep.stage_trajectory_under_10mb(src_json, up_single, "base_val_k1", max_bytes=9_500_000)
+    assert len(staged_single) == 1
+    assert Path(staged_single[0]["path"]).name == "base_val_k1.json.gz"
+    assert ood_rep.load_trajectory_payloads([Path(staged_single[0]["path"])])["scenarios"] == base_p["scenarios"]
+
+    # Force auto-sharding below single gzip size so 3 scenarios split into >= 2 parts and round-trip identically
+    single_sz = int(staged_single[0]["bytes"])
+    up_sharded = tmp_path / "up_sharded"
+    staged_parts = ood_rep.stage_trajectory_under_10mb(
+        src_json, up_sharded, "base_val_k1", max_bytes=max(1, single_sz - 1)
+    )
+    assert len(staged_parts) >= 2
+    assert all("_part" in Path(p["path"]).name for p in staged_parts)
+    reconstructed = ood_rep.load_trajectory_payloads([Path(p["path"]) for p in staged_parts])
+    assert reconstructed["scenarios"] == base_p["scenarios"]
+
+
+def _build_fake_phase_e_harness(
+    tmp_path: Path,
+    *,
+    hf_port: int,
+    vllm_port: int,
+    fake_delay_s: float = 0.0,
+) -> dict[str, Any]:
+    """Create an isolated $0 local test fixture for scripts/runpod_phase_e_ood_eval.sh."""
+    repo_root = Path(__file__).resolve().parents[1]
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    fake_bin = tmp_path / "fake_bin"
+    fake_bin.mkdir()
+    stop_log = tmp_path / "runpodctl_stops.log"
+    server_log = tmp_path / "server_lifecycle.jsonl"
+
+    # 1. Fake nvidia-smi (H100 80GB, driver 595, CUDA 13.2)
+    fake_nv = fake_bin / "nvidia-smi"
+    fake_nv.write_text(
+        "#!/usr/bin/env bash\n"
+        "if [[ \"$*\" == *\"--query-gpu=index,name,driver_version,memory.total\"* ]]; then\n"
+        "  echo '0, NVIDIA H100 80GB HBM3, 595.112.07, 81559 MiB'\n"
+        "elif [[ \"$*\" == *\"--query-gpu=driver_version\"* ]]; then\n"
+        "  echo '595.112.07'\n"
+        "else\n"
+        "  echo '| NVIDIA-SMI 595.112.07   Driver Version: 595.112.07   CUDA Version: 13.2 |'\n"
+        "fi\n",
+        encoding="utf-8",
+    )
+    fake_nv.chmod(0o755)
+
+    # 2. Fake runpodctl recording pod stop calls
+    fake_rp = fake_bin / "runpodctl"
+    fake_rp.write_text(
+        f"#!/usr/bin/env bash\n"
+        f"echo \"$*\" >> '{stop_log}'\n"
+        f"echo \"pod \\\"$3\\\" stopped\"\n",
+        encoding="utf-8",
+    )
+    fake_rp.chmod(0o755)
+
+    # 3. Local bare git remote containing current working-tree scripts so git ls-remote/clone/checkout run for real
+    remote_repo = tmp_path / "remote_cosmreg.git"
+    seed_work = tmp_path / "seed_work"
+    seed_work.mkdir()
+    for rel in (
+        ".gitignore",
+        "pyproject.toml",
+        "scripts/eval_stage3_checkpoint.py",
+        "scripts/eval_phase_d_pilot_report.py",
+        "scripts/eval_phase_e_ood_report.py",
+        "scripts/compare_checkpoints.py",
+        "scripts/persist_grpo_adapters.py",
+        "scripts/runpod_phase_e_ood_eval.sh",
+    ):
+        dst = seed_work / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo_root / rel, dst)
+    shutil.copytree(repo_root / "src", seed_work / "src")
+    shutil.copytree(repo_root / "data", seed_work / "data")
+    subprocess.run(["git", "init", "-b", "stage3-phase34"], cwd=seed_work, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@local"], cwd=seed_work, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=seed_work, check=True)
+    subprocess.run(["git", "add", "."], cwd=seed_work, check=True)
+    subprocess.run(["git", "commit", "-m", "fixture"], cwd=seed_work, check=True, capture_output=True)
+    commit_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=seed_work, text=True).strip()
+    subprocess.run(["git", "clone", "--bare", str(seed_work), str(remote_repo)], check=True, capture_output=True)
+
+    # 4. Fake merged v3 model dir + valid merge_parity_report.json
+    model_dir = ws / "merged" / "sft_v3_step160_bf16"
+    model_dir.mkdir(parents=True)
+    (model_dir / "model.safetensors.index.json").write_text('{"weight_map": {}}\n', encoding="utf-8")
+    (model_dir / "merge_parity_report.json").write_text(
+        json.dumps({"parity_gate": {"passed": True, "merged_val_loss": 0.0021}}) + "\n",
+        encoding="utf-8",
+    )
+
+    # 5. Fake GRPO step_30 LoRA adapter + real SHA-256 + adapter_manifest.json
+    adapter_root = ws / "adapters" / "cosmreg-v025-grpo-qwen35-9b-lora-pilot30"
+    step30_dir = adapter_root / "step_30"
+    step30_dir.mkdir(parents=True)
+    adapter_bytes = b"FAKE_GRPO_STEP30_SAFETENSORS_BYTES_0123456789" * 64
+    cfg_bytes = b'{"peft_type": "LORA", "r": 32, "lora_alpha": 64.0}\n'
+    (step30_dir / "adapter_model.safetensors").write_bytes(adapter_bytes)
+    (step30_dir / "adapter_config.json").write_bytes(cfg_bytes)
+    adapter_sha = hashlib.sha256(adapter_bytes).hexdigest()
+    cfg_sha = hashlib.sha256(cfg_bytes).hexdigest()
+    manifest = {
+        "schema_version": 1,
+        "dest_dir": str(adapter_root),
+        "newest_saved_step": 30,
+        "adapters": {
+            "30": {
+                "step": 30,
+                "verified": True,
+                "files": {
+                    "adapter_model.safetensors": {"bytes": len(adapter_bytes), "sha256": adapter_sha, "verified": True},
+                    "adapter_config.json": {"bytes": len(cfg_bytes), "sha256": cfg_sha, "verified": True},
+                },
+            }
+        },
+    }
+    (adapter_root / "adapter_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    # 6. Fake vLLM venv (python returns vllm==0.35.0 & expected chat_template SHA; vllm launches real OpenAI HTTP server)
+    vllm_venv = tmp_path / "fake_vllm_venv"
+    vllm_bin = vllm_venv / "bin"
+    vllm_bin.mkdir(parents=True)
+
+    fake_vllm_server_py = tmp_path / "fake_vllm_server.py"
+    fake_vllm_server_py.write_text(
+        "import json, os, signal, sys, time\n"
+        "from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "port = 8000\n"
+        "served = []\n"
+        "revision = None\n"
+        "tok_revision = None\n"
+        "enable_lora = '--enable-lora' in args\n"
+        "i = 0\n"
+        "while i < len(args):\n"
+        "    if args[i] == '--port': port = int(args[i+1]); i += 2\n"
+        "    elif args[i] == '--served-model-name': served.append(args[i+1]); i += 2\n"
+        "    elif args[i] == '--lora-modules':\n"
+        "        for spec in args[i+1].split():\n"
+        "            served.append(spec.split('=', 1)[0])\n"
+        "        i += 2\n"
+        "    elif args[i] == '--revision': revision = args[i+1]; i += 2\n"
+        "    elif args[i] == '--tokenizer-revision': tok_revision = args[i+1]; i += 2\n"
+        "    else: i += 1\n"
+        "log_path = Path(os.environ['FAKE_SERVER_LIFECYCLE_LOG'])\n"
+        "delay_s = float(os.environ.get('FAKE_SERVER_DELAY_S', '0.0'))\n"
+        "def _rec(ev):\n"
+        "    with log_path.open('a', encoding='utf-8') as fh:\n"
+        "        fh.write(json.dumps({'event': ev, 'pid': os.getpid(), 'served': served, 'enable_lora': enable_lora, 'revision': revision, 'tokenizer_revision': tok_revision, 'args': args}) + '\\n')\n"
+        "_rec('start')\n"
+        "class H(BaseHTTPRequestHandler):\n"
+        "    def log_message(self, fmt, *a): pass\n"
+        "    def do_GET(self):\n"
+        "        if self.path == '/v1/models':\n"
+        "            body = json.dumps({'object': 'list', 'data': [{'id': m, 'object': 'model'} for m in served]}).encode()\n"
+        "            self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)\n"
+        "        else:\n"
+        "            self.send_response(404); self.end_headers()\n"
+        "    def do_POST(self):\n"
+        "        if delay_s > 0:\n"
+        "            time.sleep(delay_s)\n"
+        "        n = int(self.headers.get('Content-Length', '0'))\n"
+        "        req = json.loads(self.rfile.read(n).decode('utf-8'))\n"
+        "        model = req.get('model', '')\n"
+        "        verdict = 'COMPLIANT'\n"
+        "        if 'grpo' in model:\n"
+        "            verdict = 'COMPLIANT'\n"
+        "        elif 'v3' in model:\n"
+        "            verdict = 'COMPLIANT'\n"
+        "        audit = {\n"
+        "            'overall_verdict': verdict,\n"
+        "            'eu_market_verdict': verdict,\n"
+        "            'us_market_verdict': verdict,\n"
+        "            'violations': [],\n"
+        "            'missing_blocking_documents': [],\n"
+        "            'resolved_ingredients': [],\n"
+        "            'summary': f'Fake audit from {model}',\n"
+        "        }\n"
+        "        resp = {\n"
+        "            'id': 'chatcmpl-fake',\n"
+        "            'object': 'chat.completion',\n"
+        "            'model': model,\n"
+        "            'choices': [{'index': 0, 'finish_reason': 'tool_calls', 'message': {\n"
+        "                'role': 'assistant', 'content': None, 'reasoning_content': f'Auditing with {model}.',\n"
+        "                'tool_calls': [{'id': 'call_0', 'type': 'function', 'function': {'name': 'submit_audit', 'arguments': json.dumps(audit)}}],\n"
+        "            }}],\n"
+        "            'usage': {'prompt_tokens': 100, 'completion_tokens': 40, 'total_tokens': 140},\n"
+        "        }\n"
+        "        body = json.dumps(resp).encode()\n"
+        "        self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)\n"
+        "srv = ThreadingHTTPServer(('127.0.0.1', port), H)\n"
+        "def _stop(signum, frame):\n"
+        "    _rec('stop')\n"
+        "    os._exit(0)\n"
+        "signal.signal(signal.SIGTERM, _stop)\n"
+        "signal.signal(signal.SIGINT, _stop)\n"
+        "srv.serve_forever()\n",
+        encoding="utf-8",
+    )
+
+    fake_vllm_py = vllm_bin / "python"
+    fake_vllm_py.write_text(
+        "#!/usr/bin/env bash\n"
+        "if [[ \"$*\" == *\"vllm.__version__\"* ]]; then\n"
+        "  echo '0.35.0'\n"
+        "elif [[ \"$*\" == *\"chat_template\"* ]]; then\n"
+        "  echo 'a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715'\n"
+        "else\n"
+        f"  exec '{sys.executable}' \"$@\"\n"
+        "fi\n",
+        encoding="utf-8",
+    )
+    fake_vllm_py.chmod(0o755)
+
+    fake_vllm_cli = vllm_bin / "vllm"
+    fake_vllm_cli.write_text(
+        f"#!/usr/bin/env bash\nexec '{sys.executable}' '{fake_vllm_server_py}' \"$@\"\n",
+        encoding="utf-8",
+    )
+    fake_vllm_cli.chmod(0o755)
+
+    env = os.environ.copy()
+    for _tok_k in ("GITHUB_TOKEN", "GH_TOKEN", "HF_TOKEN"):
+        env.pop(_tok_k, None)
+    env.update(
+        {
+            "PATH": f"{fake_bin}:{env.get('PATH', '')}",
+            "FAKE_SERVER_LIFECYCLE_LOG": str(server_log),
+            "FAKE_SERVER_DELAY_S": str(fake_delay_s),
+            "REPO_COMMIT": commit_sha,
+            "COSMREG_REPO": f"file://{remote_repo}",
+            "HF_PREFLIGHT_URL": f"http://127.0.0.1:{hf_port}/config.json",
+            "WORKSPACE_ROOT": str(ws),
+            "ROOT_DISK_PATH": str(tmp_path),
+            "SHM_DISK_PATH": str(tmp_path / "shm"),
+            "REPO_DIR": str(tmp_path / "checked_out_repo"),
+            "VLLM_VENV": str(vllm_venv),
+            "HF_HOME_OVERRIDE": str(tmp_path / "hf_cache"),
+            "VLLM_PORT": str(vllm_port),
+            "VLLM_LOG_1": str(tmp_path / "vllm1.log"),
+            "VLLM_LOG_2": str(tmp_path / "vllm2.log"),
+            "LOCK_FILE": str(tmp_path / "phase_e.lock"),
+            "EXPECTED_ADAPTER_SHA256": adapter_sha,
+            "EXPECTED_ADAPTER_BYTES": str(len(adapter_bytes)),
+            "MIN_ROOT_FREE_GB": "1",
+            "MIN_WORKSPACE_FREE_GB": "1",
+            "MIN_SHM_FREE_GB": "1",
+            "EVAL_SPLIT": "val",
+            "EVAL_SEED_START": "100000",
+            "EVAL_COUNT": "4",
+            "ROLLOUTS": "2",
+            "CONCURRENCY": "2",
+            "N_BOOTSTRAP": "200",
+            "SKIP_COSMREG_SYNC": "1",
+            "EVAL_PYTHON": sys.executable,
+            "VLLM_POLL_INTERVAL_S": "1",
+            "VLLM_READY_TIMEOUT_S": "30",
+            "WATCHDOG_KILL_GRACE_SECONDS": "1",
+            "AUTO_STOP_POD": "1",
+            "RUNPOD_POD_ID": "fake-phase-e-pod",
+        }
+    )
+    (tmp_path / "shm").mkdir()
+
+    return {
+        "env": env,
+        "ws": ws,
+        "model_dir": model_dir,
+        "step30_dir": step30_dir,
+        "fake_bin": fake_bin,
+        "stop_log": stop_log,
+        "server_log": server_log,
+        "upload_dir": ws / "phase_e_ood_test_upload",
+        "out_root": ws / "results" / "stage3" / "phase_e_ood_test_eval",
+    }
+
+
+def _pick_free_port() -> int:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def test_phase_e_ood_runner_preflight_fast_fail_checks(tmp_path: Path) -> None:
+    """Verify Phase E preflight fails in < 60s before any install when GitHub, HF, adapter SHA, model, GPU, or disk is bad."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    hf_port = _pick_free_port()
+
+    class _HFHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *a: Any) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            if self.path == "/config.json":
+                body = b'{"model_type": "qwen3_5"}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif self.path == "/gh_user_401":
+                self.send_response(401)
+                self.end_headers()
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+    hf_srv = ThreadingHTTPServer(("127.0.0.1", hf_port), _HFHandler)
+    th = threading.Thread(target=hf_srv.serve_forever, daemon=True)
+    th.start()
+
+    try:
+        script_path = Path(__file__).resolve().parents[1] / "scripts" / "runpod_phase_e_ood_eval.sh"
+        fx = _build_fake_phase_e_harness(tmp_path, hf_port=hf_port, vllm_port=_pick_free_port())
+
+        cases: list[tuple[str, dict[str, str], str]] = [
+            ("bad_github_repo", {"COSMREG_REPO": f"file://{tmp_path / 'does_not_exist.git'}"}, "GitHub access check failed"),
+            (
+                "bad_github_token",
+                {"GITHUB_TOKEN": "invalid_token_for_test", "GITHUB_AUTH_PREFLIGHT_URL": f"http://127.0.0.1:{hf_port}/gh_user_401"},
+                "GitHub login/token check failed",
+            ),
+            ("bad_pinned_commit", {"REPO_COMMIT": "deadbeef" * 5}, "Pinned commit"),
+            ("bad_hf", {"HF_PREFLIGHT_URL": f"http://127.0.0.1:{hf_port}/missing_revision"}, "Hugging Face base model revision"),
+            ("bad_adapter_sha", {"EXPECTED_ADAPTER_SHA256": "0" * 64}, "Adapter SHA-256 mismatch"),
+            ("bad_model_dir", {"MODEL_DIR": str(tmp_path / "missing_model")}, "Missing model.safetensors.index.json"),
+            ("low_disk", {"MIN_ROOT_FREE_GB": "999999"}, "free"),
+        ]
+        for name, overrides, expected_err in cases:
+            case_env = dict(fx["env"])
+            case_env["AUTO_STOP_POD"] = "0"
+            case_env["LOCK_FILE"] = str(tmp_path / f"lock_{name}.lock")
+            case_env.update(overrides)
+            t0 = time.monotonic()
+            res = subprocess.run(
+                ["bash", str(script_path)],
+                env=case_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            dt = time.monotonic() - t0
+            assert res.returncode != 0, f"Preflight case {name} unexpectedly succeeded!"
+            assert dt < 15.0, f"Preflight case {name} took too long ({dt:.1f}s >= 15s)!"
+            assert expected_err in res.stderr, f"Case {name}: expected {expected_err!r} in stderr:\n{res.stderr}"
+            assert not fx["server_log"].exists(), f"Case {name} launched a server despite preflight failure!"
+
+        # Also verify missing GPU fails preflight fast
+        bad_nv_bin = tmp_path / "bad_nv_bin"
+        bad_nv_bin.mkdir()
+        (bad_nv_bin / "nvidia-smi").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+        (bad_nv_bin / "nvidia-smi").chmod(0o755)
+        gpu_env = dict(fx["env"])
+        gpu_env["AUTO_STOP_POD"] = "0"
+        gpu_env["LOCK_FILE"] = str(tmp_path / "lock_bad_gpu.lock")
+        gpu_env["PATH"] = f"{bad_nv_bin}:{gpu_env['PATH']}"
+        res_gpu = subprocess.run(["bash", str(script_path)], env=gpu_env, capture_output=True, text=True, timeout=30, check=False)
+        assert res_gpu.returncode != 0
+        assert "No GPU detected" in res_gpu.stderr
+    finally:
+        hf_srv.shutdown()
+        hf_srv.server_close()
+
+
+def test_phase_e_ood_runner_full_e2e_and_timecap_watchdog_with_fake_server(tmp_path: Path) -> None:
+    """Prove Phase E runner locally at $0 with fake OpenAI server on val seeds (NEVER ood_test):
+    (A) Full 3-model two-server run (v3 + GRPO LoRA on Server 1, base last on Server 2, report-only output, <10 MB uploads, auto-stop)
+    (B) Time-cap watchdog run (kills server + eval, preserves resumable .checkpoint.jsonl + partial_progress.json, calls runpodctl stop pod).
+    """
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    hf_port = _pick_free_port()
+
+    class _HFHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *a: Any) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            if self.path == "/config.json":
+                body = b'{"model_type": "qwen3_5"}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+    hf_srv = ThreadingHTTPServer(("127.0.0.1", hf_port), _HFHandler)
+    th = threading.Thread(target=hf_srv.serve_forever, daemon=True)
+    th.start()
+
+    script_path = Path(__file__).resolve().parents[1] / "scripts" / "runpod_phase_e_ood_eval.sh"
+
+    try:
+        # --- (A) Full E2E 3-model two-server run on val seeds 100000..100003 (k=2, NEVER ood_test) ---
+        full_dir = tmp_path / "full_run"
+        full_dir.mkdir()
+        fx_full = _build_fake_phase_e_harness(full_dir, hf_port=hf_port, vllm_port=_pick_free_port(), fake_delay_s=0.0)
+        fx_full["env"]["MAX_RUNTIME_SECONDS"] = "180"
+
+        res_full = subprocess.run(
+            ["bash", str(script_path)],
+            env=fx_full["env"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        assert res_full.returncode == 0, f"Full E2E fake run failed:\nSTDOUT:\n{res_full.stdout}\nSTDERR:\n{res_full.stderr}"
+
+        # Assert two-server lifecycle: Server 1 (v3 + GRPO LoRA, unmerged) FIRST, stopped, then Server 2 (base @ pinned revision) LAST
+        events = [json.loads(ln) for ln in fx_full["server_log"].read_text(encoding="utf-8").splitlines() if ln.strip()]
+        starts = [e for e in events if e["event"] == "start"]
+        assert len(starts) == 2, f"Expected exactly 2 server launches, got {events}"
+        assert starts[0]["enable_lora"] is True
+        assert set(starts[0]["served"]) == {"sft_v3_step160", "grpo_step30"}
+        assert starts[1]["enable_lora"] is False
+        assert starts[1]["served"] == ["Qwen/Qwen3.5-9B"]
+        assert starts[1]["revision"] == "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
+        assert starts[1]["tokenizer_revision"] == "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
+
+        # Assert report-only outputs, exact replay, no pass/fail gate, all < 10 MB, zero ood_test seeds
+        up = fx_full["upload_dir"]
+        rep_json = json.loads((up / "ood_test_report_only.json").read_text(encoding="utf-8"))
+        rep_md = (up / "ood_test_report_only.md").read_text(encoding="utf-8")
+        assert rep_json["report_only"] is True
+        assert rep_json["has_pass_fail_gate"] is False
+        assert rep_json["split"] == "val"
+        assert rep_json["seeds"] == {"count": 4, "min_seed": 100000, "max_seed": 100003}
+        assert "REPORT-ONLY" in rep_md and "| Gate |" not in rep_md
+        for mkey in ("base", "sft_v3_step160", "grpo_step30"):
+            m = rep_json["fixed"]["models"][mkey]
+            assert m["rollouts"] == 8
+            assert m["stored_replay_reward_matches"] == 8
+            assert m["stored_replay_pass_matches"] == 8
+
+        expected_uploads = {
+            "ood_test_report_only.json",
+            "ood_test_report_only.md",
+            "v3_val_k2.json.gz",
+            "grpo_step30_val_k2.json.gz",
+            "base_val_k2.json.gz",
+            "vllm_server1_v3_grpo.log.gz",
+            "vllm_server2_base.log.gz",
+            "partial_progress.json",
+        }
+        actual_uploads = {p.name for p in up.iterdir() if p.is_file()}
+        assert expected_uploads.issubset(actual_uploads), f"Missing uploads: {expected_uploads - actual_uploads}"
+        for p in up.iterdir():
+            if p.is_file():
+                assert p.stat().st_size < 10_000_000, f"Upload file {p.name} >= 10 MB!"
+        for gz_name in ("v3_val_k2.json.gz", "grpo_step30_val_k2.json.gz", "base_val_k2.json.gz"):
+            with gzip.open(up / gz_name, "rt", encoding="utf-8") as gz_fh:
+                payload = json.loads(gz_fh.read())
+            assert all(100000 <= int(r["seed"]) <= 100003 for r in payload["scenarios"])
+
+        assert "stop pod fake-phase-e-pod" in fx_full["stop_log"].read_text(encoding="utf-8")
+
+        # --- (B) Time-cap watchdog run (kills hung/slow eval, preserves resumable .checkpoint.jsonl, calls runpodctl stop pod) ---
+        wd_dir = tmp_path / "watchdog_run"
+        wd_dir.mkdir()
+        fx_wd = _build_fake_phase_e_harness(wd_dir, hf_port=hf_port, vllm_port=_pick_free_port(), fake_delay_s=1.2)
+        fx_wd["env"]["MAX_RUNTIME_SECONDS"] = "7"
+        fx_wd["env"]["RUNPOD_POD_ID"] = "fake-phase-e-watchdog"
+        fx_wd["env"]["EVAL_COUNT"] = "6"
+        fx_wd["env"]["ROLLOUTS"] = "2"
+        fx_wd["env"]["CONCURRENCY"] = "1"
+
+        t_wd0 = time.monotonic()
+        res_wd = subprocess.run(
+            ["bash", str(script_path)],
+            env=fx_wd["env"],
+            capture_output=True,
+            text=True,
+            start_new_session=True,
+            timeout=45,
+            check=False,
+        )
+        wd_elapsed = time.monotonic() - t_wd0
+        assert res_wd.returncode != 0, "Watchdog run should terminate non-zero on timeout!"
+        assert wd_elapsed < 25.0, f"Watchdog failed to interrupt slow eval promptly ({wd_elapsed:.1f}s)!"
+        assert fx_wd["stop_log"].is_file() and "stop pod fake-phase-e-watchdog" in fx_wd["stop_log"].read_text(encoding="utf-8")
+
+        # Resumable partial .checkpoint.jsonl MUST be preserved on workspace along with partial_progress.json
+        ckpt_files = list((fx_wd["out_root"] / "v3_ood_k4").glob("*.checkpoint.jsonl"))
+        assert ckpt_files, f"Expected resumable .checkpoint.jsonl preserved under {fx_wd['out_root'] / 'v3_ood_k4'}"
+        saved_lines = [ln for ln in ckpt_files[0].read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(saved_lines) >= 1, "Expected at least 1 completed rollout saved in .checkpoint.jsonl before timeout!"
+
+        partial_json = json.loads((fx_wd["upload_dir"] / "partial_progress.json").read_text(encoding="utf-8"))
+        assert partial_json["models"]["v3_ood_k4"]["checkpoint_rollouts_saved"] >= 1
+        assert (fx_wd["upload_dir"] / "vllm_server1_v3_grpo.log.gz").is_file()
+    finally:
+        hf_srv.shutdown()
+        hf_srv.server_close()
+
 

@@ -327,7 +327,7 @@ _run_one_eval "${LORA_SERVED_NAME}" "grpo_step${ADAPTER_STEP}_lora" "train" 5000
 # [5/5] Run dual Strict (v0.2.4) + Fixed (v0.2.5) paired gate report & stage <10 MB upload files
 _find_json() {
   local dir="$1"
-  ls "${dir}"/*.json.gz "${dir}"/*.json 2>/dev/null | head -n 1
+  ls "${dir}"/*.json.gz "${dir}"/*.json 2>/dev/null | head -n 1 || true
 }
 V3_VAL_JSON="$(_find_json "${OUT_ROOT}/v3_val_k4")"
 GRPO_VAL_JSON="$(_find_json "${OUT_ROOT}/grpo_step${ADAPTER_STEP}_val_k4")"
